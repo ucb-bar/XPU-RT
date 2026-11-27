@@ -25,7 +25,8 @@ for p in sorted(glob.glob("/scratch2/dima/k3_mmrt/work/res/*.json")):
     ua = statistics.mean(u[f"cpu{i}"] for i in range(8, 16)) if u else None
     armname = {"c1": "c1 (hand, node procs)", "fixed": "emu (node table, procs)"}.get(arm, arm)
     if kind == "w":
-        armname = {"iso1": "W-iso shed", "iso0": "W-iso noshed", "int1": "W-int shed", "int0": "W-int noshed"}[arm]
+        armname = {"iso1": "W-iso shed", "iso0": "W-iso noshed", "int1": "W-int shed", "int0": "W-int noshed",
+                   "fiso1": "W-iso shed FIFO", "fint1": "W-int shed FIFO", "fint0": "W-int noshed FIFO"}[arm]
     R[(st, rt, armname)].append({"nodes": nodes, "pa": pa, "ux": ux, "ua": ua})
 ORDER = ["loco", "viplanner", "clipseg", "da2_depth_2hz", "smolvla"]
 def agg(vals):

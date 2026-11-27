@@ -111,3 +111,23 @@ the declared rates, and at pre-declared reduced rates (results/REDUCED_RATES.md,
 Metrics as scripts/anarun.py of the smoke study: per node misses (end > nominal release + D), dropped jobs,
 response p50/p99 of completed jobs, student start jitter and completion-interval sd, path age at student start (now -
 start of the newest completed ViPlanner job), per-core utilisation (/proc/stat).
+
+## 6. Changes after the first board sessions (2026-11-27)
+
+- **Interference model, as fitted.** The rank-1 split with pi measured only on the reference victim under-predicted
+  ViPlanner as a victim (the student presses little on another student but much on ViPlanner): held-out MAE 0.061,
+  23/48 under by > 5 %. Final model: (a) a directly measured pair (victim model, kind, width bucket, aggressor model,
+  kind, width) is used as is; (b) otherwise rank-1 with pi refitted as the median over every observation (both
+  directions) of (s - 1) / (sigma * width ratio): residual MAE 0.025, max 0.10, 8/48 under by > 5 % (in-sample for
+  pi). Fixed point: the round with the fewest solver window misses is kept (the monotone max can make later rounds
+  worse); at most 4 rounds.
+- **RT policy (Dima, 2026-11-27).** FIFO only for schedules / end-to-end runs, only through
+  /root/dima_k3_watch/k3_rt_run.sh (RLIMIT_RTTIME: SIGXCPU after 200 ms of RT CPU without a blocking call, SIGKILL
+  at 500 ms). Because RLIMIT_RTTIME counts compute, under --fifo every walker thread sleeps 1 us at an op or fork
+  boundary once 50 ms have passed since it last blocked (`rt_breath`, --breath-ms), and threads raise their
+  priority only after the models are prepared. The own chrt-99 watchdog is dropped (the launcher has the hard
+  timeout). SCHED_OTHER is the default; FIFO arms run after the SCHED_OTHER arms.
+- **Numerics (board, s3/s4).** Walker on 4 X100 = standalone k3ir on 4 X100, byte for byte, all five models.
+  Groups alternating X100/A100: ViPlanner byte-equal; CLIPSeg, DA-V2, SmolVLA differ from either standalone
+  reference by less than the two standalone kinds differ from each other (max error / max |output|: CLIPSeg 1.8-2.5 %
+  vs 2.7 %, DA-V2 3.2-3.8 % vs 4.1 %, SmolVLA 1.1-1.2 % vs 1.9 %): the kinds' kernel numerics, not the walker.
