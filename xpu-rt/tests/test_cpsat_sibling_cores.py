@@ -265,3 +265,25 @@ if __name__ == "__main__":
         fn()
         print(f"  ok  {fn.__name__}")
     print(f"{len(fns)} passed")
+
+
+def test_integerize_honours_the_transfer_to_a_successor():
+    """A successor on another machine starts after its predecessor's end plus
+    the transfer, as in the CP-SAT model (1231c08). Before the fix the replay
+    kept only end[p] -> start[i], so a float start inside the transfer gap made
+    the hint infeasible and CP-SAT solved cold."""
+    machines, combos = build_machine_combinations({"CPU_P": 2})
+    a = Operation(processing_times=[10.0, INF, INF], operation_id="a")
+    b = Operation(processing_times=[INF, INF, 10.0], predecessors=[a], operation_id="b")
+    tr = np.zeros((len(machines), len(machines)))
+    tr[0, 1] = tr[1, 0] = 0.5
+    w = Workload(operations=[a, b], machines=machines, transfer_times=tr, machine_combinations=combos)
+    ctx = DecoderContext(w)
+    dur_int = build_payload(ctx, time_limit=1.0)["dur"]
+    alpha = np.zeros((2, 3))
+    alpha[0, SOLO0] = 1.0
+    alpha[1, SOLO1] = 1.0
+    # float start of b exactly at a's end: inside the 0.5 transfer gap
+    starts, ends = _integerize(ctx, np.array([0.0, 10.0]), alpha, dur_int)
+    assert starts == [0, 10500], starts
+    assert ends == [10000, 20500], ends
