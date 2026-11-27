@@ -113,7 +113,26 @@ def cmd_fit(A):
             ref = sigma[REF_V].get(f"{o['k']}4_other")
             if ref and ref > 0.01:
                 pi.setdefault(o["a"], {})[o["ka"]] = round((o["s_victim"] - 1) / ref, 4)
-    model = {"sigma": sigma, "pi": pi}
+    # pi refit: median over every observation (both directions) whose victim sensitivity is known
+    samples = collections.defaultdict(list)
+    for o in obs.values():
+        for v, k, w, ag, ka, wa, meas in ((o["v"], o["k"], o["w"], o["a"], o["ka"], o["wa"], o["s_victim"]),
+                                          (o["a"], o["ka"], o["wa"], o["v"], o["k"], o["w"], o["s_aggr"])):
+            rel = "same" if k == ka else "other"
+            if rel == "same" and w == 8:
+                continue
+            sg = sigma.get(v, {}).get(f"{k}{8 if w == 8 else 4}_{rel}")
+            W = 8 - w if rel == "same" else 8
+            if sg and sg > 0.02:
+                samples[(ag, ka)].append((meas - 1) / (sg * min(1.0, wa / W)))
+    pi_all = {}
+    for (ag, ka), L in samples.items():
+        pi_all.setdefault(ag, {})[ka] = round(statistics.median(L), 4)
+    pairs = {}
+    for o in obs.values():
+        pairs[pair_key(o["v"], o["k"], o["w"], o["a"], o["ka"], o["wa"])] = o["s_victim"]
+        pairs[pair_key(o["a"], o["ka"], o["wa"], o["v"], o["k"], o["w"])] = o["s_aggr"]
+    model = {"sigma": sigma, "pi": pi_all, "pi_refvictim": pi, "pairs": pairs}
     # validation: every observation's both directions predicted by the model
     val = []
     for name, o in obs.items():
@@ -122,7 +141,7 @@ def cmd_fit(A):
                 v, k, w, a, ka, wa, meas = o["v"], o["k"], o["w"], o["a"], o["ka"], o["wa"], o["s_victim"]
             else:
                 v, k, w, a, ka, wa, meas = o["a"], o["ka"], o["wa"], o["v"], o["k"], o["w"], o["s_aggr"]
-            pred = predict(model, v, k, w, a, ka, wa)
+            pred = predict(model, v, k, w, a, ka, wa, use_pairs=False)
             if pred is not None:
                 val.append({"name": name, "side": side, "fit_input": side == "victim" and o["tag"] != "val",
                             "meas": meas, "pred": round(pred, 4), "err": round(pred - meas, 4)})
@@ -136,7 +155,15 @@ def cmd_fit(A):
     print(json.dumps(summ))
 
 
-def predict(model, v, k, w, a, ka, wa):
+def pair_key(v, k, w, a, ka, wa):
+    return f"{v}|{k}{8 if w == 8 else 4}|{a}|{ka}{wa}"
+
+
+def predict(model, v, k, w, a, ka, wa, use_pairs=True):
+    if use_pairs and model.get("pairs"):
+        d = model["pairs"].get(pair_key(v, k, w, a, ka, wa))
+        if d is not None:
+            return max(1.0, d)
     rel = "same" if k == ka else "other"
     wk = 8 if w == 8 else 4
     if rel == "same" and w == 8:
