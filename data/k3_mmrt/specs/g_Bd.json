@@ -1,0 +1,91 @@
+{
+ "_comment": "k3_mmrt group-level spec: k3_stacks stack B: SmolVLA subgoal selection -> ViPlanner (goal) -> locomotion student. As specified B has no segmentation node, so ViPlanner's semantic channel has no source; adding CLIPSeg makes B = A + SmolVLA (not run).. Node granularity: each node is one dispatch (one harness_k3ir job on a pool of 1/2/4/8 cores of one kind); profiles measured on the K3 board 2026-11-27; solve with XPURT_GEN_ROOT=<k3_stacks>/work/gen_stacks. cpu_p = X100 (CPUs 0-7), cpu_e = A100 (CPUs 8-15). Dispatches are op groups (k3ir mm, k3_mmrt/DESIGN.md); profiles per group, width and kind.",
+ "hyperperiod_ms": 1000.0,
+ "hardware": {
+  "machines": {
+   "cpu_p": 8,
+   "cpu_e": 8
+  },
+  "profile_hw": {
+   "cpu_p": "ime_k3_x100",
+   "cpu_e": "ime_k3_a100"
+  },
+  "profile": {
+   "target": "spacemit_k3",
+   "topo_tag_override": false,
+   "gen_root": "gen"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": false,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "smolvla": {
+   "id": 0,
+   "identifier": "smolvla",
+   "dispatch_deps_path": "gen/vmfb/smolvla/spacemit_k3/rvv_k3/smolvla.int8/smolvla.int8_dispatch_graph.json",
+   "period": 1000.0,
+   "window_duration": 1000.0,
+   "num_instances": 1
+  },
+  "viplanner": {
+   "id": 1,
+   "identifier": "viplanner",
+   "dispatch_deps_path": "gen/vmfb/viplanner/spacemit_k3/rvv_k3/viplanner.int8/viplanner.int8_dispatch_graph.json",
+   "period": 200.0,
+   "window_duration": 200.0,
+   "num_instances": 5
+  },
+  "loco": {
+   "id": 2,
+   "identifier": "loco",
+   "dispatch_deps_path": "gen/vmfb/loco/spacemit_k3/rvv_k3/loco.int8/loco.int8_dispatch_graph.json",
+   "period": 20.0,
+   "window_duration": 20.0,
+   "num_instances": 50
+  }
+ },
+ "edges": [
+  {
+   "from": "smolvla",
+   "to": "viplanner"
+  },
+  {
+   "from": "viplanner",
+   "to": "loco"
+  }
+ ],
+ "_timing": {
+  "smolvla": {
+   "rate_hz": 1,
+   "deadline_ms": 1000,
+   "staleness_ms": 2000,
+   "why": "subgoal selection, 0.5-2 Hz in the brief; 1 Hz with an implicit deadline. No timing map exists for a subgoal node; a 2 s budget is a placeholder (open).",
+   "profile": "SmolVLA chunk (L6 prompt), mixed all-int8 linears, --pool 1 --attn 7, one cluster"
+  },
+  "viplanner": {
+   "rate_hz": 5,
+   "deadline_ms": 200,
+   "staleness_ms": 400,
+   "why": "5 Hz is the fastest rate one cluster sustains (8 A100 132 ms, 4 A100 213 ms > 100 ms for 10 Hz); the path covers ~5 m, so the locomotion layer tracks it between updates. Budget 400 ms on path age at use (one period + one deadline). The forest map's reactive navigator (DroNet) lost success at a 160 ms interval or +200 ms delay (N_r8 -0.08, N_d200 -0.11) and was flat at 80 ms (N_r4); ViPlanner cannot reach that age on the K3.",
+   "profile": "ViPlanner 360x640 mixed int8+fp16, NHWC pass, --pool 1"
+  },
+  "loco": {
+   "rate_hz": 50,
+   "deadline_ms": 20,
+   "staleness_ms": null,
+   "why": "low-level legged control at 50 Hz (the student's training rate), 5 DDPM steps (C354: 5 steps about the same action error as 10); a late action is a missed control tick: hard 20 ms.",
+   "profile": "diffusion locomotion student int8, 5 DDPM steps, --pool 1 --fuse-rowq --attn 1"
+  }
+ }
+}
