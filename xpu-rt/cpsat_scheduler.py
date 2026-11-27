@@ -78,8 +78,16 @@ def _integerize(ctx, t, alpha, dur_int) -> tuple[list[int], list[int]] | None:
             return None
         floor = _ceil(t[i])
         floor = max(floor, _ceil(ctx.min_start[i]))
+        # Precedence in the CP-SAT model includes the transfer from the
+        # predecessor's first machine (build_payload's "transfer", rounded the
+        # same way). Without it the replay kept only end[p] -> start[i]; the
+        # outward rounding of durations then let a successor start a few us
+        # inside its transfer gap, CP-SAT reported the hint "complete, but
+        # infeasible" and solved cold (53 such edges on a 678-op, 16-unit
+        # workload whose float schedule met every deadline: hetero_scale).
         for p in ctx.pred[i]:
-            floor = max(floor, ends[p])
+            xfer = int(round(float(ctx.transfer[ctx.first_machine[combos[p]]][ctx.first_machine[c]]) * _SCALE))
+            floor = max(floor, ends[p] + xfer)
         # A combination occupies EVERY machine in it, so availability has to be
         # tracked per machine. Keying it by the FIRST machine of each
         # conflicting combination cannot express "CPU_P#1 is busy": once
