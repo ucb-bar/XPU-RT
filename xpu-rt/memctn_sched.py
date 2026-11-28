@@ -103,7 +103,7 @@ class Ledger:
         for k, a in enumerate(pts):
             b = pts[k + 1] if k + 1 < len(pts) else float("inf")
             mid = a + 1e-6
-            L = sum(self.M.coupling(dem, d) * d.p for s, e, d in cand if s <= mid < e)
+            L = sum(self.M.contrib(dem, d) for s, e, d in cand if s <= mid < e)
             s_ = self.M.slowdown_at(dem, L)
             span = b - a
             if work * s_ <= span + _EPS:
@@ -114,7 +114,7 @@ class Ledger:
 
     def harm(self, dem, start: float, d: float) -> float:
         """Extra time (ms, first order) the dispatch would add to the committed dispatches it overlaps."""
-        if dem is None or dem.p <= 0.0 or not self.items:
+        if dem is None or (dem.p <= 0.0 and dem.q <= 0.0) or not self.items:
             return 0.0
         h = 0.0
         for s, e, dj in self._overlapping(start, start + d):
@@ -122,7 +122,7 @@ class Ledger:
                 continue
             ov = min(e, start + d) - max(s, start)
             if ov > 0:
-                h += ov * (self.M.slowdown_at(dj, self.M.coupling(dj, dem) * dem.p) - 1.0)
+                h += ov * (self.M.slowdown_at(dj, self.M.contrib(dj, dem)) - 1.0)
         return h
 
     def commit(self, dem, start: float, end: float):
@@ -301,7 +301,7 @@ def retime(M: MemModel, cpus, T, dem, preds, gate, order_t, net, inst, deadline,
             L = 0.0
             for h in running:
                 if h != g and dem[h % n] is not None:
-                    L += M.coupling(dg, dem[h % n]) * dem[h % n].p
+                    L += M.contrib(dg, dem[h % n])
             s[a] = M.slowdown_at(dg, L)
         r = np.array([rem[g] for g in running])
         tf = r * s

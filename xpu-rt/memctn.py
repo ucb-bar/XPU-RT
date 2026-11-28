@@ -2,17 +2,20 @@
 
 A dispatch d -- one op group of a model on a gang of cores of one kind -- is described by a `Demand`:
 
-    p_d   pressure it puts on the shared memory path while it runs (GB/s-equivalent):
+    p_d   pressure it puts on the shared memory path while it runs (GB/s-equivalent; with "bytes_w" the reads and
+          the writes are weighed separately, p_d = (pi * read MB + pi_w[kind] * write MB) / T_d):
           p_d = pi[model][kind] * bytes[model][group] / T_d
           bytes = compulsory DRAM bytes of the group (roofline accounting), T_d = isolated duration on that gang;
           pi = fitted share of those bytes that reaches the shared path (L2 reuse, prefetch, write-back).
     mu_d  sensitivity: slowdown per unit of phi(load), fitted per (model, kind, width bucket).
+    q_d   L2 intensity: GMAC of the group / T_d (operand streaming through the shared L2 of a cluster).
     kind, clusters   core kind ("X" / "A") and the L2 clusters (cpu // 4) the gang touches.
 
 The load a victim v sees from the set R of other running dispatches is
 
-    L_v = sum_{a in R} c(v, a) * p_a,   c = 1 across kinds, rho[kind] same kind / other L2 cluster,
+    L_v = sum_{a in R} c(v, a) * p_a,   c = cross[kind] across kinds (default 1), rho[kind] same kind / other L2 cluster,
                                         rho_l2[kind] same kind sharing an L2 cluster
+          + sum_{a sharing an L2 cluster with v} lam_l2[kind] * q_a      (per-cluster L2 bandwidth)
 
 and its instantaneous slowdown (time dilation) is
 
@@ -39,6 +42,7 @@ class Demand:
     mu: float           # sensitivity
     kind: str           # "X" or "A"
     clusters: frozenset  # L2 cluster ids
+    q: float = 0.0      # L2 intensity (GMAC/s of the group's IME / vector work: operand streaming through L2)
 
 
 def width_bucket(w: int) -> str:
@@ -50,10 +54,15 @@ class MemModel:
         self.P = params
         self.kappa = float(params["kappa"])
         self.rho = {k: float(params["rho"][k]) for k in KINDS}
+        self.cross = {k: float(params.get("cross", {}).get(k, 1.0)) for k in KINDS}   # other-kind coupling
         self.rho_l2 = {k: float(params.get("rho_l2", params["rho"])[k]) for k in KINDS}
         self.pi = params["pi"]
         self.mu = params["mu"]
         self.bytes = params["bytes"]
+        self.gmacs = params.get("gmacs", {})
+        self.bytes_w = params.get("bytes_w", {})      # write MB per group (then "bytes" holds the reads)
+        self.pi_w = {k: float(params.get("pi_w", {}).get(k, 0.0)) for k in KINDS}
+        self.lam_l2 = {k: float(params.get("lam_l2", {}).get(k, 0.0)) for k in KINDS}
         self.cluster_size = int(params.get("cluster_size", 4))
         self.smax = float(params.get("smax", 3.0))       # cap on the instantaneous slowdown (extrapolation guard)
         self._knee = 0.8 * self.kappa
@@ -72,16 +81,30 @@ class MemModel:
         mb = float(b[group]) if b is not None and group < len(b) else 0.0
         pi = float(self.pi.get(model, {}).get(kind, 0.0))
         p = pi * mb / t_iso if t_iso > 0 else 0.0          # MB / ms = GB/s
+        bw = self.bytes_w.get(model)
+        if bw is not None and group < len(bw) and t_iso > 0:   # writes weigh by their own share (source kind)
+            p += self.pi_w[kind] * float(bw[group]) / t_iso
         mu = float(self.mu.get(model, {}).get(f"{kind}{width_bucket(w)}", 0.0))
-        return Demand(p=p, mu=mu, kind=kind, clusters=frozenset(c // self.cluster_size for c in cpus))
+        g2 = self.gmacs.get(model)
+        q = (1000.0 * float(g2[group]) / t_iso) if (g2 is not None and group < len(g2) and t_iso > 0) else 0.0
+        return Demand(p=p, mu=mu, kind=kind, clusters=frozenset(c // self.cluster_size for c in cpus), q=q)
 
     # --- interaction ----------------------------------------------------------------------------------------
     def coupling(self, v: Demand, a: Demand) -> float:
         if v.kind != a.kind:
-            return 1.0
+            return self.cross[v.kind]
         if v.clusters & a.clusters:
             return self.rho_l2[v.kind]
         return self.rho[v.kind]
+
+    def contrib(self, v: Demand, a: Demand) -> float:
+        """Load a puts on victim v: its memory-path pressure through the coupling, plus, when the two share an
+        L2 cluster, its L2 operand-streaming intensity (the per-cluster L2 bandwidth is a resource of its own:
+        k3_hwchar, ~42 GB/s per X100 cluster at 4 IME cores)."""
+        L = self.coupling(v, a) * a.p
+        if a.q > 0.0 and v.kind == a.kind and (v.clusters & a.clusters):
+            L += self.lam_l2[v.kind] * a.q
+        return L
 
     def phi(self, L: float) -> float:
         if L <= 0.0:
@@ -94,7 +117,7 @@ class MemModel:
         return min(1.0 + v.mu * self.phi(L), self.smax)
 
     def load(self, v: Demand, others) -> float:
-        return sum(self.coupling(v, a) * a.p for a in others)
+        return sum(self.contrib(v, a) for a in others)
 
     def tail(self, model: str, kind: str) -> float:
         """Tail allowance: a high quantile of measured / predicted duration (run-to-run variation the mean model
