@@ -1,0 +1,68 @@
+[
+ {
+  "name": "r_Ar_c1_1",
+  "stack": "A",
+  "arm": "c1",
+  "nodes": {
+   "loco": {
+    "jobs": 1500,
+    "misses": 19,
+    "miss_pct": 1.3,
+    "resp_ms_med": 9.56,
+    "resp_ms_p99": 20.36,
+    "resp_ms_max": 30.14,
+    "exec_ms_med": 9.49,
+    "exec_ms_p99": 18.97,
+    "exec_over_deadline_pct": 0.5,
+    "start_jitter_ms_sd": 0.606,
+    "start_jitter_ms_range": 10.125,
+    "completion_interval_ms_sd": 2.644
+   },
+   "viplanner": {
+    "jobs": 60,
+    "misses": 0,
+    "miss_pct": 0.0,
+    "resp_ms_med": 127.75,
+    "resp_ms_p99": 129.68,
+    "resp_ms_max": 130.06,
+    "exec_ms_med": 127.66,
+    "exec_ms_p99": 129.59,
+    "exec_over_deadline_pct": 0.0
+   },
+   "clipseg": {
+    "jobs": 60,
+    "misses": 0,
+    "miss_pct": 0.0,
+    "resp_ms_med": 341.37,
+    "resp_ms_p99": 395.29,
+    "resp_ms_max": 436.87,
+    "exec_ms_med": 341.31,
+    "exec_ms_p99": 395.22,
+    "exec_over_deadline_pct": 0.0
+   }
+  },
+  "path_age_ms": {
+   "med": 380.0,
+   "p99": 620.1,
+   "max": 626.2
+  },
+  "cpu_util_pct": {
+   "cpu0": 55.5,
+   "cpu1": 99.4,
+   "cpu2": 99.4,
+   "cpu3": 99.4,
+   "cpu4": 68.8,
+   "cpu5": 80.5,
+   "cpu6": 80.7,
+   "cpu7": 80.6,
+   "cpu8": 24.8,
+   "cpu9": 45.1,
+   "cpu10": 45.9,
+   "cpu11": 45.8,
+   "cpu12": 45.3,
+   "cpu13": 44.8,
+   "cpu14": 45.4,
+   "cpu15": 45.2
+  }
+ }
+]
