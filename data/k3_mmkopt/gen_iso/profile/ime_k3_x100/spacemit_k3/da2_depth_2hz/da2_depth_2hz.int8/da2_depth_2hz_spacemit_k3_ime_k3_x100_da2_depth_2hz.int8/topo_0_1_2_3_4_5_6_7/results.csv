@@ -1,0 +1,13 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,da2_depth_2hz$dispatch_0_ime_k3_x100_k3ir_group,,,20.737600,ms,20737600.0,0,,k3,k3ir_group,node=da2_depth_2hz group=0,0,3,0,harness_k3ir
+1,da2_depth_2hz$dispatch_1_ime_k3_x100_k3ir_group,,,22.128000,ms,22128000.0,0,,k3,k3ir_group,node=da2_depth_2hz group=1,0,3,0,harness_k3ir
+2,da2_depth_2hz$dispatch_2_ime_k3_x100_k3ir_group,,,22.311300,ms,22311300.0,0,,k3,k3ir_group,node=da2_depth_2hz group=2,0,3,0,harness_k3ir
+3,da2_depth_2hz$dispatch_3_ime_k3_x100_k3ir_group,,,19.457800,ms,19457800.0,0,,k3,k3ir_group,node=da2_depth_2hz group=3,0,3,0,harness_k3ir
+4,da2_depth_2hz$dispatch_4_ime_k3_x100_k3ir_group,,,16.924100,ms,16924100.0,0,,k3,k3ir_group,node=da2_depth_2hz group=4,0,3,0,harness_k3ir
+5,da2_depth_2hz$dispatch_5_ime_k3_x100_k3ir_group,,,20.214200,ms,20214200.0,0,,k3,k3ir_group,node=da2_depth_2hz group=5,0,3,0,harness_k3ir
+6,da2_depth_2hz$dispatch_6_ime_k3_x100_k3ir_group,,,16.231100,ms,16231100.0,0,,k3,k3ir_group,node=da2_depth_2hz group=6,0,3,0,harness_k3ir
+7,da2_depth_2hz$dispatch_7_ime_k3_x100_k3ir_group,,,16.964000,ms,16964000.0,0,,k3,k3ir_group,node=da2_depth_2hz group=7,0,3,0,harness_k3ir
+8,da2_depth_2hz$dispatch_8_ime_k3_x100_k3ir_group,,,13.533100,ms,13533100.0,0,,k3,k3ir_group,node=da2_depth_2hz group=8,0,3,0,harness_k3ir
+9,da2_depth_2hz$dispatch_9_ime_k3_x100_k3ir_group,,,21.151000,ms,21151000.0,0,,k3,k3ir_group,node=da2_depth_2hz group=9,0,3,0,harness_k3ir
+10,da2_depth_2hz$dispatch_10_ime_k3_x100_k3ir_group,,,12.853900,ms,12853900.0,0,,k3,k3ir_group,node=da2_depth_2hz group=10,0,3,0,harness_k3ir
+11,da2_depth_2hz$dispatch_11_ime_k3_x100_k3ir_group,,,15.817900,ms,15817900.0,0,,k3,k3ir_group,node=da2_depth_2hz group=11,0,3,0,harness_k3ir

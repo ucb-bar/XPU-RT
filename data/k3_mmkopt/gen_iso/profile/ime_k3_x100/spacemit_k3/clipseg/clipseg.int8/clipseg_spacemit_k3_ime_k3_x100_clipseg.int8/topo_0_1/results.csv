@@ -1,0 +1,9 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,clipseg$dispatch_0_ime_k3_x100_k3ir_group,,,58.299200,ms,58299200.0,0,,k3,k3ir_group,node=clipseg group=0,0,3,0,harness_k3ir
+1,clipseg$dispatch_1_ime_k3_x100_k3ir_group,,,61.299600,ms,61299600.0,0,,k3,k3ir_group,node=clipseg group=1,0,3,0,harness_k3ir
+2,clipseg$dispatch_2_ime_k3_x100_k3ir_group,,,62.495800,ms,62495800.0,0,,k3,k3ir_group,node=clipseg group=2,0,3,0,harness_k3ir
+3,clipseg$dispatch_3_ime_k3_x100_k3ir_group,,,76.743400,ms,76743400.0,0,,k3,k3ir_group,node=clipseg group=3,0,3,0,harness_k3ir
+4,clipseg$dispatch_4_ime_k3_x100_k3ir_group,,,60.560900,ms,60560900.0,0,,k3,k3ir_group,node=clipseg group=4,0,3,0,harness_k3ir
+5,clipseg$dispatch_5_ime_k3_x100_k3ir_group,,,64.564400,ms,64564400.0,0,,k3,k3ir_group,node=clipseg group=5,0,3,0,harness_k3ir
+6,clipseg$dispatch_6_ime_k3_x100_k3ir_group,,,63.956600,ms,63956600.0,0,,k3,k3ir_group,node=clipseg group=6,0,3,0,harness_k3ir
+7,clipseg$dispatch_7_ime_k3_x100_k3ir_group,,,49.371200,ms,49371200.0,0,,k3,k3ir_group,node=clipseg group=7,0,3,0,harness_k3ir

@@ -1,0 +1,2 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,smolvla$dispatch_0_ime_k3_x100_k3ir_group,,,619.965600,ms,619965600.0,0,,k3,k3ir_group,node=smolvla group=0,0,3,0,harness_k3ir

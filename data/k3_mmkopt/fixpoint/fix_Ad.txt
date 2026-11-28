@@ -1,0 +1,10 @@
+round 1: max_rel_change=0.5965   -> heft_edf         misses=0    converged makespan=999.75 ms  all-ops=999.75 ms  core-ms=8505.349  hand-offs=25
+round 2: max_rel_change=0.3629   -> heft_edf         misses=3    converged makespan=1023.94 ms  all-ops=1023.94 ms  core-ms=11698.807  hand-offs=1
+round 3: max_rel_change=0.1097   -> heft_edf         misses=0    converged makespan=988.67 ms  all-ops=988.67 ms  core-ms=10336.795  hand-offs=8
+round 4: max_rel_change=0.0648   -> heft_edf         misses=0    converged makespan=988.96 ms  all-ops=988.96 ms  core-ms=10456.612  hand-offs=8
+round 5: max_rel_change=0.0415   -> heft_edf         misses=0    converged makespan=989.04 ms  all-ops=989.04 ms  core-ms=11190.377  hand-offs=0
+round 6: max_rel_change=0.0675   -> heft_edf         misses=0    converged makespan=999.79 ms  all-ops=999.79 ms  core-ms=7637.169  hand-offs=22
+round 7: max_rel_change=0.0540   -> heft_edf         misses=0    converged makespan=999.78 ms  all-ops=999.78 ms  core-ms=7839.426  hand-offs=21
+round 8: max_rel_change=0.0385   -> heft_edf         misses=0    converged makespan=999.82 ms  all-ops=999.82 ms  core-ms=8010.252  hand-offs=20
+residual max(g/f)-1 = 0.2593
+final: rounds=8 table=board/up/tabs/w_int_Ad.txt
