@@ -1,0 +1,87 @@
+{
+ "table": "board/up/tabs/w_mc_C2r.txt",
+ "nodes": {
+  "loco": {
+   "jobs": 1500,
+   "completed": 1500,
+   "late": 0,
+   "dropped": 0,
+   "stopped": 0,
+   "miss_pct": 0.0,
+   "miss_or_drop_pct": 0.0,
+   "drop_pct": 0.0,
+   "resp_ms_p50": 8.28,
+   "resp_ms_p99": 15.83,
+   "resp_ms_max": 16.46,
+   "exec_ms_p50": 8.28,
+   "start_jitter_ms_sd": 0.975,
+   "start_jitter_ms_range": 5.481,
+   "completion_interval_ms_sd": 2.775
+  },
+  "viplanner": {
+   "jobs": 60,
+   "completed": 60,
+   "late": 0,
+   "dropped": 0,
+   "stopped": 0,
+   "miss_pct": 0.0,
+   "miss_or_drop_pct": 0.0,
+   "drop_pct": 0.0,
+   "resp_ms_p50": 270.31,
+   "resp_ms_p99": 271.75,
+   "resp_ms_max": 271.75,
+   "exec_ms_p50": 122.87
+  },
+  "clipseg": {
+   "jobs": 60,
+   "completed": 60,
+   "late": 0,
+   "dropped": 0,
+   "stopped": 0,
+   "miss_pct": 0.0,
+   "miss_or_drop_pct": 0.0,
+   "drop_pct": 0.0,
+   "resp_ms_p50": 159.71,
+   "resp_ms_p99": 161.29,
+   "resp_ms_max": 161.29,
+   "exec_ms_p50": 159.71
+  },
+  "da2_depth_2hz": {
+   "jobs": 30,
+   "completed": 30,
+   "late": 0,
+   "dropped": 0,
+   "stopped": 0,
+   "miss_pct": 0.0,
+   "miss_or_drop_pct": 0.0,
+   "drop_pct": 0.0,
+   "resp_ms_p50": 858.2,
+   "resp_ms_p99": 860.66,
+   "resp_ms_max": 860.66,
+   "exec_ms_p50": 588.12
+  }
+ },
+ "path_age_ms": {
+  "p50": 372.6,
+  "p99": 612.7,
+  "max": 612.8
+ },
+ "cpu_util_pct": {
+  "cpu0": 52.7,
+  "cpu1": 52.7,
+  "cpu2": 52.2,
+  "cpu3": 52.2,
+  "cpu4": 51.8,
+  "cpu5": 51.7,
+  "cpu6": 52.1,
+  "cpu7": 52.0,
+  "cpu8": 81.7,
+  "cpu9": 82.5,
+  "cpu10": 82.4,
+  "cpu11": 82.5,
+  "cpu12": 82.1,
+  "cpu13": 82.4,
+  "cpu14": 82.3,
+  "cpu15": 82.4
+ }
+}
