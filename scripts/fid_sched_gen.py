@@ -21,11 +21,16 @@ ap.add_argument("--burst-ms", type=float, default=6)
 ap.add_argument("--margin", type=float, default=1.1)
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--out", required=True)
+ap.add_argument("--override", action="append", default=[],
+                help="key=cycles, cost-table lookup key, e.g. 'det|w0.25_r160x128_b8|gemmini=610425' (in-app calibration)")
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 F.PLAN_MARGIN = a.margin
 F.SPLIT_ANYTIME = False
-ct = json.load(open(a.cost_table)); spec = json.load(open(a.taskset)); vs = json.load(open(a.values))
+ct = json.load(open(a.cost_table))
+for ov in a.override:
+    k, v = ov.rsplit("=", 1); assert k in ct["lookup"], k; ct["lookup"][k] = int(v)
+spec = json.load(open(a.taskset)); vs = json.load(open(a.values))
 f = a.f_mhz * 1e6
 T = F.tasks_from_cost_table(spec, ct, f); V = F.ValueTable(T, vs); P = F.single_tile_platform()
 tab = F.build_mode_table(T, V, P)

@@ -122,5 +122,36 @@ def fig_policies():
     axs[0].legend(fontsize=5.5, loc="lower left")
     save(fig, "fig_policies")
 
+
+def fig_breakdown(f_mhz=100.0, frame_ms=40.0):
+    """Per-stage cost per 40 ms camera frame at the declared operating point (one tile, f_mhz), mandatory vs full."""
+    L = CT["lookup"]; ms = lambda c: c / (f_mhz * 1e3)
+    stages = [("detector CNN (Gemmini)", "det|w0.25_r160x128_b8|gemmini", "det|w1.00_r160x128_b8|gemmini", 1),
+              ("heatmap decode (Rocket)", "est_decode|default|rocket", "est_decode|default|rocket", 1),
+              ("PnP + association (Rocket)", "est_measure|default|rocket", "est_measure|default|rocket", 1),
+              ("gate filter step x2 (Rocket)", "est_filter_step|default|rocket", "est_filter_step|default|rocket", 2),
+              ("MPC x2 (Saturn)", "mpc|admm_it2|saturn", "mpc|admm_it30|saturn", 2),
+              ("vision planner / 2 (Gemmini)", "planner|S_r128x96_b8|gemmini", "planner|S_r128x96_b8|gemmini", 0.5)]
+    rows = {"mandatory\n(w0.25, 2 iters)": [ms(L[a]) * k for _, a, _, k in stages],
+            "full fidelity\n(w1.0, 30 iters)": [ms(L[b]) * k for _, _, b, k in stages]}
+    fig, ax = plt.subplots(figsize=(6.6, 1.9))
+    for yi, (lab, vals) in enumerate(rows.items()):
+        x0 = 0.0
+        for si, v in enumerate(vals):
+            ax.barh(yi, v, left=x0, color=C[si], height=0.55, edgecolor="white", linewidth=1,
+                    label=stages[si][0] if yi == 0 else None)
+            if v > 2.2:
+                ax.text(x0 + v / 2, yi, f"{v:.1f}", ha="center", va="center", fontsize=6, color="white")
+            x0 += v
+        ax.text(x0 + 0.4, yi, f"{x0:.1f} ms", va="center", fontsize=6.5, color=INK)
+    ax.axvline(frame_ms, color=INK, lw=1, ls="--"); ax.text(frame_ms + 0.4, -0.45, "40 ms frame", fontsize=6, color=INK, ha="left")
+    ax.set_yticks(range(len(rows))); ax.set_yticklabels(list(rows), fontsize=6.5); ax.invert_yaxis()
+    ax.set_xlabel(f"ms per camera frame at {f_mhz:.0f} MHz (one tile: Rocket + Saturn + Gemmini)")
+    ax.grid(axis="y", visible=False); ax.set_xlim(0, frame_ms * 1.25)
+    ax.legend(fontsize=5.5, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.45))
+    json.dump(dict(f_mhz=f_mhz, stages=[s[0] for s in stages], ms=rows), open(f"{OUT}/fig_breakdown.json", "w"), indent=1)
+    save(fig, "fig_breakdown")
+
+
 if __name__ == "__main__":
-    fig_det_cost(); fig_mpc(); fig_soc(); fig_policies()
+    fig_det_cost(); fig_mpc(); fig_soc(); fig_policies(); fig_breakdown()

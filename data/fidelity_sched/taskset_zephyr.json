@@ -206,7 +206,8 @@
      }
     }
    ],
-   "unit": "gemmini"
+   "unit": "gemmini",
+   "split_layers": false
   }
  ]
 }

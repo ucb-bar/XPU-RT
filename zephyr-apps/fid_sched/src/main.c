@@ -125,11 +125,17 @@ static void walk(int pol, uint64_t base)
                 __asm__ volatile("fence rw,rw" ::: "memory");
                 arch_irq_unlock(key);
                 break; }
-            case T_DET_POST: { static dec_gate_t G[DEC_MAXG]; (void)gate_decode(FD_DEC, 0.35f, 0.25f, G); break; }
+#ifdef T_DET_POST
+            case T_DET_POST:
+#endif
+#ifdef T_DECODE
+            case T_DECODE:
+#endif
+            { static dec_gate_t G[DEC_MAXG]; (void)gate_decode(FD_DEC, 0.35f, 0.25f, G); break; }
             case T_MPC:
                 mpc_plan_lvl = plan; mpc_policy = pol; mpc_level = 0; mpc_edl = s->edl;
                 vs_on(); run_mpc(); s->level = mpc_level; break;
-            default: spin_until(cyc() + ft_nom[e->task][0]); break;   /* est, planner stand-ins */
+            default: if (e->part == 0) spin_until(cyc() + ft_nom[e->task][0]); break;   /* est, planner stand-ins: whole cost in the first segment */
             }
             s->end = cyc();
         }
