@@ -1,0 +1,358 @@
+{
+ "3net/hetero": {
+  "mlp_control": [
+   10.0,
+   8,
+   0.0592,
+   0.0573
+  ],
+  "dronet": [
+   20.0,
+   4,
+   4.5284,
+   4.1892
+  ],
+  "yolov8_nano": [
+   null,
+   1,
+   96.9252,
+   89.2203
+  ]
+ },
+ "3net/quad": {
+  "mlp_control": [
+   10.0,
+   8,
+   0.0592,
+   0.0573
+  ],
+  "dronet": [
+   20.0,
+   4,
+   4.5284,
+   4.1892
+  ],
+  "yolov8_nano": [
+   null,
+   1,
+   96.9252,
+   89.2203
+  ]
+ },
+ "bimodal/hetero": {
+  "yolov8_nano_sh": [
+   null,
+   1,
+   340.0416,
+   313.9893
+  ],
+  "mlp_control_sa": [
+   0.016,
+   32,
+   0.0082,
+   0.0081
+  ]
+ },
+ "bimodal/quad": {
+  "yolov8_nano_sh": [
+   null,
+   1,
+   340.0416,
+   313.9893
+  ],
+  "mlp_control_sa": [
+   0.016,
+   32,
+   0.0082,
+   0.0081
+  ]
+ },
+ "control_mix/hetero": {
+  "mlp_control_sd": [
+   0.235,
+   8,
+   0.0589,
+   0.057
+  ],
+  "dronet_se": [
+   22.606,
+   4,
+   4.5212,
+   4.184
+  ],
+  "yolov8_nano_sc": [
+   null,
+   1,
+   62.5005,
+   57.06
+  ]
+ },
+ "control_mix/quad": {
+  "mlp_control_sd": [
+   0.235,
+   8,
+   0.0589,
+   0.057
+  ],
+  "dronet_se": [
+   22.606,
+   4,
+   4.5212,
+   4.184
+  ],
+  "yolov8_nano_sc": [
+   null,
+   1,
+   62.5005,
+   57.06
+  ]
+ },
+ "depth_contended/hetero": {
+  "fastdepth": [
+   106.86,
+   2,
+   62.8501,
+   61.6554
+  ],
+  "dronet_sf": [
+   106.86,
+   2,
+   8.39,
+   7.8912
+  ],
+  "yolov8_nano_sc": [
+   null,
+   1,
+   62.5005,
+   57.06
+  ]
+ },
+ "depth_contended/quad": {
+  "fastdepth": [
+   106.86,
+   2,
+   62.8501,
+   61.6554
+  ],
+  "dronet_sf": [
+   106.86,
+   2,
+   8.39,
+   7.8912
+  ],
+  "yolov8_nano_sc": [
+   null,
+   1,
+   62.5005,
+   57.06
+  ]
+ },
+ "perception_heavy/hetero": {
+  "yolov8_nano_sf": [
+   null,
+   1,
+   184.5374,
+   170.7737
+  ],
+  "mlp_control_sd": [
+   0.471,
+   4,
+   0.0589,
+   0.057
+  ]
+ },
+ "perception_heavy/quad": {
+  "yolov8_nano_sf": [
+   null,
+   1,
+   184.5374,
+   170.7737
+  ],
+  "mlp_control_sd": [
+   0.471,
+   4,
+   0.0589,
+   0.057
+  ]
+ },
+ "saturation/hetero": {
+  "yolov8_nano_se": [
+   null,
+   1,
+   129.6718,
+   118.423
+  ],
+  "dronet_sf": [
+   16.78,
+   6,
+   8.39,
+   7.8912
+  ],
+  "mlp_control_sf": [
+   0.18,
+   16,
+   0.1201,
+   0.117
+  ]
+ },
+ "saturation/quad": {
+  "yolov8_nano_se": [
+   null,
+   1,
+   129.6718,
+   118.423
+  ],
+  "dronet_sf": [
+   16.78,
+   6,
+   8.39,
+   7.8912
+  ],
+  "mlp_control_sf": [
+   0.18,
+   16,
+   0.1201,
+   0.117
+  ]
+ },
+ "scale_ladder/hetero": {
+  "dronet_sb": [
+   null,
+   1,
+   1.2862,
+   1.2417
+  ],
+  "dronet_sc": [
+   null,
+   1,
+   1.9841,
+   1.833
+  ],
+  "dronet_sd": [
+   null,
+   1,
+   2.5949,
+   2.4485
+  ],
+  "dronet_se": [
+   null,
+   1,
+   4.5212,
+   4.184
+  ],
+  "dronet_sf": [
+   null,
+   1,
+   8.39,
+   7.8912
+  ],
+  "dronet_sg": [
+   null,
+   1,
+   7.6397,
+   7.1164
+  ]
+ },
+ "scale_ladder/quad": {
+  "dronet_sb": [
+   null,
+   1,
+   1.2862,
+   1.2417
+  ],
+  "dronet_sc": [
+   null,
+   1,
+   1.9841,
+   1.833
+  ],
+  "dronet_sd": [
+   null,
+   1,
+   2.5949,
+   2.4485
+  ],
+  "dronet_se": [
+   null,
+   1,
+   4.5212,
+   4.184
+  ],
+  "dronet_sf": [
+   null,
+   1,
+   8.39,
+   7.8912
+  ],
+  "dronet_sg": [
+   null,
+   1,
+   7.6397,
+   7.1164
+  ]
+ },
+ "tight_loop_hot/hetero": {
+  "mlp_control_sd": [
+   0.341,
+   28,
+   0.0589,
+   0.057
+  ],
+  "mlp_control_sf": [
+   1.061,
+   9,
+   0.1201,
+   0.117
+  ],
+  "dronet_sc": [
+   4.773,
+   2,
+   1.9841,
+   1.833
+  ],
+  "dronet_se": [
+   9.546,
+   1,
+   4.5212,
+   4.184
+  ],
+  "dronet_sd": [
+   null,
+   1,
+   2.5949,
+   2.4485
+  ]
+ },
+ "tight_loop_hot/quad": {
+  "mlp_control_sd": [
+   0.17,
+   28,
+   0.0589,
+   0.057
+  ],
+  "mlp_control_sf": [
+   0.53,
+   9,
+   0.1201,
+   0.117
+  ],
+  "dronet_sc": [
+   2.386,
+   2,
+   1.9841,
+   1.833
+  ],
+  "dronet_se": [
+   4.773,
+   1,
+   4.5212,
+   4.184
+  ],
+  "dronet_sd": [
+   null,
+   1,
+   2.5949,
+   2.4485
+  ]
+ }
+}

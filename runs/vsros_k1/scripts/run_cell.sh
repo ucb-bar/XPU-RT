@@ -23,11 +23,15 @@ wait_idle() {
 }
 one() {  # arm block tag
   local arm=$1 b=$2 f=$O/${1}_b$2.txt
+  # stdout is written ON THE BOARD and copied back: streaming a large trace through ssh kills the
+  # K1's sshd (documented in run_xpurt_k1.sh; seen here on bimodal, 4536 instances).
+  local rl=/root/dima_vsros_k1/run_out.txt
   if [ $arm = xpurt ]; then
-    timeout 1800 ssh k1 "cd $XB && ulimit -n 8192 && ./xpurt_$CELL" > $f 2>&1 </dev/null
+    timeout 1800 ssh k1 "cd $XB && ulimit -n 8192 && ./xpurt_$CELL > $rl 2>&1; echo rc=\$? >> $rl" </dev/null
   else
-    timeout 1800 ssh k1 "cd $RB && ./ros2_$CELL --nets=$NETS" > $f 2>&1 </dev/null
+    timeout 1800 ssh k1 "cd $RB && ./ros2_$CELL --nets=$NETS > $rl 2>&1; echo rc=\$? >> $rl" </dev/null
   fi
+  timeout 600 scp -q k1:$rl $f </dev/null; timeout 60 ssh k1 "rm -f $rl" </dev/null
   local j; j=$($PY $VS/scripts/parse_run.py $SPEC $arm $f $b $CELL)
   echo "$j" >> $RJ
   echo "  $CELL b$b $arm $(echo "$j" | $PY -c 'import json,sys;d=json.load(sys.stdin);print("A=%.3f ms"%d["A_ms"] if d["ok"] else "FAIL "+d.get("why",""), d.get("misses",""), d.get("max_abs_err",""))')"
