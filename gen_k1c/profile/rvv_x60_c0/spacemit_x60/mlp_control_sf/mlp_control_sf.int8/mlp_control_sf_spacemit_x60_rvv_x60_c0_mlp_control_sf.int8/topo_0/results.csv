@@ -1,0 +1,8 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,mlp_control_sf$dispatch_0_rvv_x60_c0_linear_s8_M1xK16xN512,,,0.024583,ms,24583.333333,0,,k1,linear_s8,M=1;K=16;N=512,590,4,0.1,curated[rvv]/direct
+1,mlp_control_sf$dispatch_1_rvv_x60_c0_elu_s8_n512,,,0.014250,ms,14250.000000,0,,k1,elu_s8,n=512,342,4,0.15,curated[rvv]/rvv_memo_lut_gather
+2,mlp_control_sf$dispatch_2_rvv_x60_c0_linear_s8_M1xK512xN256,,,0.043958,ms,43958.333333,0,,k1,linear_s8,M=1;K=512;N=256,1055,4,0.72,curated[rvv]/direct
+3,mlp_control_sf$dispatch_3_rvv_x60_c0_elu_s8_n256,,,0.012000,ms,12000.000000,0,,k1,elu_s8,n=256,288,4,0.35,curated[rvv]/rvv_memo_lut_gather
+4,mlp_control_sf$dispatch_4_rvv_x60_c0_linear_s8_M1xK256xN128,,,0.013500,ms,13500.000000,0,,k1,linear_s8,M=1;K=256;N=128,324,4,1.19,curated[rvv]/direct
+5,mlp_control_sf$dispatch_5_rvv_x60_c0_elu_s8_n128,,,0.008167,ms,8166.666667,0,,k1,elu_s8,n=128,196,4,1.28,curated[rvv]/rvv_memo_lut_gather
+6,mlp_control_sf$dispatch_6_rvv_x60_c0_linear_s8_M1xK128xN4,,,0.000542,ms,541.666667,0,,k1,linear_s8,M=1;K=128;N=4,13,4,11.54,curated[rvv]/direct
