@@ -1,0 +1,131 @@
+{
+ "xpurt": {
+  "1": {
+   "A_ms": 15.961474,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 1,
+     "spec_instances": 276,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "2": {
+   "A_ms": 16.733755,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 1,
+     "spec_instances": 276,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "3": {
+   "A_ms": 15.999807,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 1,
+     "spec_instances": 276,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "4": {
+   "A_ms": 16.825993,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 1,
+     "spec_instances": 276,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "5": {
+   "A_ms": 17.671762,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 1,
+     "spec_instances": 276,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  }
+ },
+ "ros": {
+  "1": {
+   "A_ms": 16.815263,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 15.003572,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 13.311307,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 14.709255,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 16.774901,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  }
+ },
+ "ratio": 0.8966052150279481,
+ "ci": [
+  0.7954763888917938,
+  1.0509618973786505
+ ]
+}

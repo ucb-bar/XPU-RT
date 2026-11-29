@@ -1,0 +1,6 @@
+model fastdepth run 0 0 /home/arduino/vq/vsros/a9/models/fastdepth/nhwc /home/arduino/vq/vsros/a9/models/fastdepth/held.bin
+model fastdepth@H hrun /home/arduino/vq/vsros/a9/models/fastdepth/nhwc /home/arduino/vq/vsros/a9/models/fastdepth/held.bin
+model dronet_sf run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
+model dronet_sf@H hrun /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
+model yolov8_nano_sc run 0 0 /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/held.bin
+model yolov8_nano_sc@H hrun /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/held.bin

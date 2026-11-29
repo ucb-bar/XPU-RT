@@ -1,0 +1,1 @@
+mlp_control:neon:4:10000:67:4,dronet:neon:0:20000:34:4,yolov8_nano:htp:-1:0:1:1

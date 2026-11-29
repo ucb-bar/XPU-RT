@@ -1,0 +1,196 @@
+{
+ "xpurt": {
+  "1": {
+   "A_ms": 7.079887,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 0,
+     "spec_instances": 180,
+     "pruned": 0
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "spec_instances": 11,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "2": {
+   "A_ms": 6.113132,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 0,
+     "spec_instances": 180,
+     "pruned": 0
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "spec_instances": 11,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "3": {
+   "A_ms": 7.038639,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 0,
+     "spec_instances": 180,
+     "pruned": 0
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "spec_instances": 11,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "4": {
+   "A_ms": 6.989733,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 0,
+     "spec_instances": 180,
+     "pruned": 0
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "spec_instances": 11,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "5": {
+   "A_ms": 6.785466,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 0,
+     "spec_instances": 180,
+     "pruned": 0
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "spec_instances": 11,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  }
+ },
+ "ros": {
+  "1": {
+   "A_ms": 7.104522,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 180,
+     "misses_timer_grid": 175
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 7.231396,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 180,
+     "misses_timer_grid": 176
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 7.749304,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 0,
+     "misses_timer_grid": 0
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 7.494204,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 180,
+     "misses_timer_grid": 1
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 7.137335,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 180,
+     "delivered": 180,
+     "misses": 180,
+     "misses_timer_grid": 1
+    },
+    "dronet_se": {
+     "declared": 11,
+     "delivered": 11,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  }
+ },
+ "ratio": 1.0345739958879687,
+ "ci": [
+  1.0093601902299578,
+  1.182928161865309
+ ]
+}

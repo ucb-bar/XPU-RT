@@ -1,0 +1,12 @@
+model dronet_sb run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sb/nhwc /home/arduino/vq/vsros/a9/models/dronet_sb/held.bin
+model dronet_sb@H hrun /home/arduino/vq/vsros/a9/models/dronet_sb/nhwc /home/arduino/vq/vsros/a9/models/dronet_sb/held.bin
+model dronet_sc run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sc/nhwc /home/arduino/vq/vsros/a9/models/dronet_sc/held.bin
+model dronet_sc@H hrun /home/arduino/vq/vsros/a9/models/dronet_sc/nhwc /home/arduino/vq/vsros/a9/models/dronet_sc/held.bin
+model dronet_sd run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sd/nhwc /home/arduino/vq/vsros/a9/models/dronet_sd/held.bin
+model dronet_sd@H hrun /home/arduino/vq/vsros/a9/models/dronet_sd/nhwc /home/arduino/vq/vsros/a9/models/dronet_sd/held.bin
+model dronet_se run 0 0 /home/arduino/vq/vsros/a9/models/dronet_se/nhwc /home/arduino/vq/vsros/a9/models/dronet_se/held.bin
+model dronet_se@H hrun /home/arduino/vq/vsros/a9/models/dronet_se/nhwc /home/arduino/vq/vsros/a9/models/dronet_se/held.bin
+model dronet_sf run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
+model dronet_sf@H hrun /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
+model dronet_sg run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sg/nhwc /home/arduino/vq/vsros/a9/models/dronet_sg/held.bin
+model dronet_sg@H hrun /home/arduino/vq/vsros/a9/models/dronet_sg/nhwc /home/arduino/vq/vsros/a9/models/dronet_sg/held.bin

@@ -1,0 +1,6 @@
+model mlp_control_sf run 0 0 /home/arduino/vq/vsros/a9/models/mlp_control_sf/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sf/held.bin
+model mlp_control_sf@H hrun /home/arduino/vq/vsros/a9/models/mlp_control_sf/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sf/held.bin
+model dronet_sf run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
+model dronet_sf@H hrun /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
+model yolov8_nano_se run 0 0 /home/arduino/vq/vsros/a9/models/yolov8_nano_se/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_se/held.bin
+model yolov8_nano_se@H hrun /home/arduino/vq/vsros/a9/models/yolov8_nano_se/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_se/held.bin

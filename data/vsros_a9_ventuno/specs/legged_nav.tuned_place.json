@@ -1,0 +1,41 @@
+{
+ "nets": "loco:neon:0:20000:50:4,viplanner:qnn:-1:200000:5:1,da2_depth:htp:-1:500000:2:1,clipseg:htp:-1:0:1:1",
+ "place": {
+  "viplanner": {
+   "backend": "qnn",
+   "cores": [],
+   "width": 1,
+   "how": "shared device",
+   "preferred": "qnn"
+  },
+  "da2_depth": {
+   "backend": "htp",
+   "cores": [],
+   "width": 1,
+   "how": "shared device",
+   "preferred": "htp"
+  },
+  "clipseg": {
+   "backend": "htp",
+   "cores": [],
+   "width": 1,
+   "how": "shared device",
+   "preferred": "htp"
+  },
+  "loco": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "width": 4,
+   "how": "preferred",
+   "preferred": "Bx4",
+   "preferred_ms": 7.5731,
+   "placed_ms": 7.5731
+  }
+ }
+}

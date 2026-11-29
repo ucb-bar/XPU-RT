@@ -1,0 +1,50 @@
+{
+ "nets": "fastdepth:neon:0:359972:2:4,dronet_sf:neon:0:359972:2:4,yolov8_nano_sc:neon:4:0:1:4",
+ "place": {
+  "fastdepth": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "width": 4,
+   "how": "preferred",
+   "preferred": "Bx4",
+   "preferred_ms": 19.0581,
+   "placed_ms": 19.0581
+  },
+  "yolov8_nano_sc": {
+   "backend": "neon",
+   "kind": "L",
+   "cores": [
+    4,
+    5,
+    6,
+    7
+   ],
+   "width": 4,
+   "how": "other kind",
+   "preferred": "Bx4",
+   "preferred_ms": 4.9028,
+   "placed_ms": 23.1275
+  },
+  "dronet_sf": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "width": 4,
+   "how": "shared (no free core)",
+   "preferred": "Bx4",
+   "preferred_ms": 0.7066,
+   "placed_ms": 0.7066
+  }
+ }
+}

@@ -1,0 +1,4 @@
+model mlp_control_sd run 0 0 /home/arduino/vq/vsros/a9/models/mlp_control_sd/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sd/held.bin
+model mlp_control_sd@H hrun /home/arduino/vq/vsros/a9/models/mlp_control_sd/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sd/held.bin
+model yolov8_nano_sf run 0 0 /home/arduino/vq/vsros/a9/models/yolov8_nano_sf/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sf/held.bin
+model yolov8_nano_sf@H hrun /home/arduino/vq/vsros/a9/models/yolov8_nano_sf/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sf/held.bin

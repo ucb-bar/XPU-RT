@@ -1,0 +1,25 @@
+{
+ "nets": "mlp_control_sd:neon:0:4768:276:2,yolov8_nano_sf:htp:-1:0:1:1",
+ "place": {
+  "yolov8_nano_sf": {
+   "backend": "htp",
+   "cores": [],
+   "width": 1,
+   "how": "shared device",
+   "preferred": "htp"
+  },
+  "mlp_control_sd": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1
+   ],
+   "width": 2,
+   "how": "preferred",
+   "preferred": "Bx2",
+   "preferred_ms": 0.0084,
+   "placed_ms": 0.0084
+  }
+ }
+}

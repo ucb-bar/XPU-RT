@@ -1,0 +1,1 @@
+fastdepth:neon:-1:359972:2:1,dronet_sf:neon:-1:359972:2:1,yolov8_nano_sc:neon:-1:0:1:1

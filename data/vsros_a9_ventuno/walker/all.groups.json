@@ -1,0 +1,274 @@
+{
+ "mlp_control": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control@H": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sa": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sa@H": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sd": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sd@H": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sf": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sf@H": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "dronet": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sb": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sb@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sc": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sc@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sd": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sd@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_se": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_se@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sf": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sf@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sg": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sg@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "fastdepth": {
+  "groups": [
+   [
+    0,
+    234
+   ]
+  ]
+ },
+ "fastdepth@H": {
+  "groups": [
+   [
+    0,
+    234
+   ]
+  ]
+ },
+ "yolov8_nano": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano@H": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_sc": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_sc@H": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_se": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_se@H": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_sf": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_sf@H": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_sh": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_sh@H": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ }
+}

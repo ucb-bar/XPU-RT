@@ -1,0 +1,82 @@
+{
+ "mlp_control_sd": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sd@H": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sf": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sf@H": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "dronet_sc": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sc@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_se": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_se@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sd": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sd@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ }
+}

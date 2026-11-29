@@ -1,0 +1,58 @@
+{
+ "loco": {
+  "groups": [
+   [
+    0,
+    941
+   ]
+  ]
+ },
+ "viplanner": {
+  "groups": [
+   [
+    0,
+    205
+   ]
+  ]
+ },
+ "viplanner@H": {
+  "groups": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ "da2_depth": {
+  "groups": [
+   [
+    0,
+    428
+   ]
+  ]
+ },
+ "da2_depth@H": {
+  "groups": [
+   [
+    0,
+    428
+   ]
+  ]
+ },
+ "clipseg": {
+  "groups": [
+   [
+    0,
+    233
+   ]
+  ]
+ },
+ "clipseg@H": {
+  "groups": [
+   [
+    0,
+    233
+   ]
+  ]
+ }
+}

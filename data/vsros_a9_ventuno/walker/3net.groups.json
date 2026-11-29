@@ -1,0 +1,50 @@
+{
+ "mlp_control": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control@H": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "dronet": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "yolov8_nano": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano@H": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ }
+}

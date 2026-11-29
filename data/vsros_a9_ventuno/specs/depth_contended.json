@@ -1,0 +1,66 @@
+{
+ "_comment": "vsros_sweep A9 (VENTUNO Q, our best stack): family 'depth_contended', networks / periods / instances / horizon verbatim from the sweep's cpu spec; machines = neon A78C x4 (cpu_p), neon A55 x3 (cpu_e; CPU 7 = accelerator proxy), htp v75 NPU (one lane); one dispatch per network job (k3ir mm walker group).",
+ "horizon_ms": 427.909,
+ "horizon_note": "1.3 x VENTUNO single-core serial aperiodic time 329.161 ms (fastest kind)",
+ "hyperperiod_ms": 427.909,
+ "hardware": {
+  "machines": {
+   "cpu_p": 4,
+   "cpu_e": 3,
+   "htp": 1
+  },
+  "profile_hw": {
+   "cpu_p": "neon_a78",
+   "cpu_e": "neon_a55",
+   "htp": "mb_htp_v75"
+  },
+  "profile": {
+   "target": "qcs8275",
+   "topo_tag_override": false,
+   "gen_root": "/scratch2/dima/vsros_sweep/a9_ventuno/gen"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "cpsat_workers": 4,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": true,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "fastdepth": {
+   "id": 0,
+   "identifier": "fastdepth",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/gen/vmfb/fastdepth/qcs8275/xrt/fastdepth.int8/fastdepth.int8_dispatch_graph.json",
+   "period": 359.972,
+   "window_duration": 359.972,
+   "num_instances": 2
+  },
+  "dronet_sf": {
+   "id": 1,
+   "identifier": "dronet_sf",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/gen/vmfb/dronet_sf/qcs8275/xrt/dronet_sf.int8/dronet_sf.int8_dispatch_graph.json",
+   "period": 359.972,
+   "window_duration": 359.972,
+   "num_instances": 2
+  },
+  "yolov8_nano_sc": {
+   "id": 2,
+   "identifier": "yolov8_nano_sc",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/gen/vmfb/yolov8_nano_sc/qcs8275/xrt/yolov8_nano_sc.int8/yolov8_nano_sc.int8_dispatch_graph.json"
+  }
+ },
+ "edges": [
+  {
+   "from": "fastdepth",
+   "to": "dronet_sf"
+  }
+ ]
+}

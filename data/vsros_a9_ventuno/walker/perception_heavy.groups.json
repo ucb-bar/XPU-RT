@@ -1,0 +1,34 @@
+{
+ "mlp_control_sd": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "mlp_control_sd@H": {
+  "groups": [
+   [
+    0,
+    13
+   ]
+  ]
+ },
+ "yolov8_nano_sf": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_sf@H": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ }
+}

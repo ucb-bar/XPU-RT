@@ -1,0 +1,4 @@
+loco ddpm 1 /home/arduino/vq/vsros/a9/models/loco/pk /home/arduino/vq/vsros/a9/models/loco/win_5.bin /home/arduino/vq/vsros/a9/models/loco/sched_5.bin /home/arduino/vq/vsros/a9/models/loco/temb.bin
+viplanner qnn /home/arduino/vq/vsros/a9/models/viplanner/vipl_mul_w8a8h1.25mix.bin /home/arduino/vq/vsros/a9/models/viplanner/qnn_inputs.txt
+da2_depth run 1 /home/arduino/vq/vsros/a9/models/da2_depth/pk /home/arduino/vq/vsros/a9/models/da2_depth/in1.bin
+clipseg run 1 /home/arduino/vq/vsros/a9/models/clipseg/pk /home/arduino/vq/vsros/a9/models/clipseg/in1.bin

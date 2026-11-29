@@ -1,0 +1,268 @@
+vsros_sweep VENTUNO Q A9 (our best stack) provenance, written 2026-11-29T12:24:00-08:00
+== ModelBlaster /scratch2/dima/vsros_sweep/a9_ventuno/modelblaster (branch vsros-a9-ventuno; local, not pushed)
+51ed46e1 k3mm (vsros A9): htp lane shared with a QNN HTP context of the same process (init share bit when the models file has a qrun htp line); ventuno_a9 links xk_qnn.c for the Q277 vendor-kernel unit (ViPlanner QAIRT W8A8)
+e4b8a711 vq_tools / mm_tools (vsros A9): aperiodic networks in sched_to_table (job name without an instance suffix, release 0, window = hyperperiod)
+97a0cf41 k3mm (vsros A9, VENTUNO): own-kernel accelerator kinds in the walker: hrun (htp, v75 NPU, harness_hexagon) and grun (aocl, Adreno OpenCL) model forms, op units coalesced into one device range per entry; ventuno_a9 target (neon B/L + htp + aocl, no QNN); vq_tools VQ_A9 labels and no width extrapolation
+3568df40 Merge adreno-ocl 5149c82d: aocl kind for the VENTUNO A9 walker
+025176c8 Merge hexagon-v75 9a4e5c33 (read-only snapshot of the NPU agent's branch): htp kind for the VENTUNO A9 walker
+9a4e5c33 harness_hexagon pass 3: conv16 as a pipelined slab-based implicit GEMM (one slab per (ic, kh, phase), kw as a read offset, pack of block b+1 and unpack of b-1 on the workers while HMX runs block b)
+b5bd0432 harness_hexagon pass 3: workers spin on a task generation while a range runs (semaphore sleep otherwise; HTP_NOSPIN=1 / init bit 9 disables); general pipelined HMX attention mbh_attn16 (Sq != Sk, GQA groups, scale, constant additive mask pre-built in the P tile layout) and its fusion pass; swiglu and gelu-tanh epilogues; long dense ewise2 re-rowed; LSTAT in ddpm / chunk
+4e0726e8 harness_hexagon pass 3: fp16 HMX variant: bmm-softmax-bmm attention fusion into a strided HMX sdpa, quick-gelu epilogue, pipelined sdpa (HMX passes back to back, maxima and softmax on the workers, normalisation in the pass-3 convert), binary16 exp / sigmoid / gelu (probe 18: vmpy hf 1 cycle per 64 lanes vs 2 per 32 for sf), streamed weights with the first panel ahead of staging, no integer division in the unpack loops, fprobe
+   base: ventuno-xpurt 7d6cb6b5 (k3-kernopt7 + neon-a78 merge 3c8968fe); merged read-only snapshots: hexagon-v75 9a4e5c33 (NPU agent's branch head at the port's start), adreno-ocl 5149c82d
+== XPU-RT /scratch2/dima/vsros_sweep/a9_ventuno/xpurt (branch vsros-a9-ventuno; local)
+97e6280 cpsat warm-best: XPURT_CPSAT_FALLBACK=hint returns the hint when CP-SAT finds no schedule within the cap
+b3aef34 run_xpurt_schedule: XPURT_CPSAT_WARM=best, the cpsat:warmbest hint (best of the six constructive pickers)
+c12b8e9 run_xpurt_schedule: optional CP-SAT warm start from a list schedule (XPURT_CPSAT_WARM=heft|heft_edf; off by default)
+33f90c0 data/ventuno_xpurt: board results (18 stack-arms x 3 runs + W-neon / W-nint)
+3277058 data/ventuno_xpurt: VENTUNO Q stacks (A/B/C2 at K3 and VENTUNO rates), profiles, memctn parameters, schedules, walker tables; memctn_retime reads the machine map
+   base: ventuno-xpurt 33f90c0 (descends from clean 4a86c2b); cherry-picks of vsros-k3 00de2e8 -> c12b8e9, 4523270 -> b3aef34, 1f659a1 -> 97e6280; 5887f9e was empty here (the same transfer-time fix is already in 33f90c0's cpsat_scheduler._integerize)
+== solve env: XPURT_CPSAT_WARM=best XPURT_CPSAT_FALLBACK=hint XPURT_CPSAT_WORKERS=4 XPURT_CPSAT_PYTHON=/scratch2/dima/k3_rt/venv/bin/python --solver cpsat --cpsat-time-limit 120 --profiled --core-time-price auto, flock /scratch2/dima/vsros_sweep/.solve_lock; walker plumbing as ventuno-xpurt: XPURT_CODEGEN_CONTRACT=data/k3_mmkopt/contract_k3ir_mm.json (op k3ir_group), XPURT_UNSUPPORTED_PENALTY_MS=100000, OMP_NUM_THREADS=1
+== toolchains: garden aarch64-linux-gnu-gcc-10 + clang 18 (k3ir_arm static), hexagon-clang 19.0.04 (SDK 6.4.0.2, DSP skel), board gcc 13 (htp host, aocl, k3ir_vqa9 walker), ros:jazzy-ros-base container gcc/g++ (ros_a9)
+== scripts
+99b9bee9309fadf33d712298e349137a  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/a9_build.py
+a3665bd3cee3f2d151c9f192a9ebef99  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/acc_select.py
+3f1334f5c5553e39c0343170d135db98  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/analyze_a9.py
+44457e2e39c56713f22c1f988ab0aadb  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/mk_a9.py
+4c47a405c4c6cdb8dbd27da2a875d834  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/report.py
+cd6483741df1cb6a19891b388162412d  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/score_out.py
+55fed5b6ad8b361131ed0e21c1cc2e6d  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/bench_all.sh
+e04ca30393c508bb5503c603287ea499  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/build_all.sh
+682726ed268f14a4b7e24dab053b6159  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/campaign.sh
+a8e70a1d696d60a4a8e2b12f261cf742  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/deploy.sh
+62e91e2d5cb880ad85a1b291c7850fea  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/drive.sh
+29db484297fa9be599cd7e29183ac9d6  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/profile2.sh
+2620aedbf902e3eefe61e00ceeab8940  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/profile3.sh
+e2a4662d77c81e8f10fe08b7227c6efe  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/profile.sh
+aa1f59d350472b9bea82ded17460e198  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/provenance.sh
+31f72cc531e0d120a3fd54285d8acd94  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/solve.sh
+ce73d57a3d7a61de6a1f916fea5dfe79  /scratch2/dima/vsros_sweep/a9_ventuno/scripts/tablewatch.sh
+a0fb15096702718034528ece1bc9a32c  /scratch2/dima/vsros_sweep/a9_ventuno/board/bench.sh
+6b2d9aa72e8c98f6670ebdbb457d6fb0  /scratch2/dima/vsros_sweep/a9_ventuno/board/cell.sh
+b6d370403c109ab6d3f8d863849c9196  /scratch2/dima/vsros_sweep/a9_ventuno/board/loco_chk.sh
+1a110b4614ceb37ca7e513d4ed63973f  /scratch2/dima/vsros_sweep/a9_ventuno/board/loco_ros.sh
+74a9b7c4cba63f8631209324c9dd8bb2  /scratch2/dima/vsros_sweep/a9_ventuno/board/rosbuild.sh
+46b2b03eaa09207a924b7459f229aa5f  /scratch2/dima/vsros_sweep/a9_ventuno/board/smoke_legged.sh
+77ba50e146bcda09efd20013c5922269  /scratch2/dima/vsros_sweep/a9_ventuno/board/smoke_q.sh
+79c0f869c0fa97517c8b5980ce573dbc  /scratch2/dima/vsros_sweep/a9_ventuno/board/smoke.sh
+cb90d4560b0059045a24d308a0efb346  /scratch2/dima/vsros_sweep/a9_ventuno/board/walkq.sh
+527c85fe1a9aab89c2303e914765c017  /scratch2/dima/vsros_sweep/a9_ventuno/board/walk.sh
+4483b99a8dc5e45d9a45363c0e474a3b  /scratch2/dima/vsros_sweep/a9_ventuno/ros/build_in.sh
+d7ddb32f0393f620dd4362b0e25e90f1  /scratch2/dima/vsros_sweep/a9_ventuno/ros/run.sh
+27a66ccabb0d4fc654c9f3599f127cc0  /scratch2/dima/vsros_sweep/a9_ventuno/ros/ros_a9.cpp
+== plans (pack_ir of builds/<net>/nhwc: int8_mixed conv_as_linear + f16 mixed + nhwc)
+304f9a88d628432b7d1f87bfaec984a9  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet/nhwc.plan
+6226f25ad17c88849855b63c8350bedf  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sb/nhwc.plan
+c9469ece2ba166684679610a633ee92f  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sc/nhwc.plan
+8af97eced4f4c03d87852c97a77a2efd  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sd/nhwc.plan
+304f9a88d628432b7d1f87bfaec984a9  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_se/nhwc.plan
+b9c21ec42cf72d5fae85100f0e4cf70a  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sf/nhwc.plan
+1f2061c80f97da089da7e9dc3f67cf58  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sg/nhwc.plan
+8ce1a8ebdc1cdf485745f1783cfd0a7c  /scratch2/dima/vsros_sweep/a9_ventuno/builds/fastdepth/nhwc.plan
+e86c7df82767712b06dc2dc874026617  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control/nhwc.plan
+04ae2d812f9a03c8d1c378fae9f0eaf3  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control_sa/nhwc.plan
+e86c7df82767712b06dc2dc874026617  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control_sd/nhwc.plan
+fe4b9c6e0bcbb26531e906bab985ff1e  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control_sf/nhwc.plan
+7e51b284c971e3a757b57927033e59e5  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano/nhwc.plan
+c53bf3db6d675f2ac27140b07034b70d  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano_sc/nhwc.plan
+9d9ee9a842c446782c07ef810cd72e23  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano_se/nhwc.plan
+f968c65c51631a91d9025fccfec20c52  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano_sf/nhwc.plan
+ae8c9401df5c8feef4efbeb9c979949d  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano_sh/nhwc.plan
+91560bf67bf82bb3e4a28d4746874cbb  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet/nhwc.wblob
+8478b0f16c6e8f04955fd63734850265  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sb/nhwc.wblob
+8478b0f16c6e8f04955fd63734850265  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sc/nhwc.wblob
+162490034c5a63ebc85108180a178586  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sd/nhwc.wblob
+91560bf67bf82bb3e4a28d4746874cbb  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_se/nhwc.wblob
+3b089bc9740730df89ce0b7278524e9a  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sf/nhwc.wblob
+80e54917c2fe404025b7478f6f475c41  /scratch2/dima/vsros_sweep/a9_ventuno/builds/dronet_sg/nhwc.wblob
+8603b09d83969ff5a6ef15ccc5d31474  /scratch2/dima/vsros_sweep/a9_ventuno/builds/fastdepth/nhwc.wblob
+b967c883c3e1f38e7d42b984fdc33eb4  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control/nhwc.wblob
+be77a7f12fc617f862202e4bf7bd90f8  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control_sa/nhwc.wblob
+b967c883c3e1f38e7d42b984fdc33eb4  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control_sd/nhwc.wblob
+371dab2b737814304aec051d24789cb8  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control_sf/nhwc.wblob
+4716d235112a6bb1a98db6c23e088b31  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano/nhwc.wblob
+4716d235112a6bb1a98db6c23e088b31  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano_sc/nhwc.wblob
+4716d235112a6bb1a98db6c23e088b31  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano_se/nhwc.wblob
+4716d235112a6bb1a98db6c23e088b31  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano_sf/nhwc.wblob
+4716d235112a6bb1a98db6c23e088b31  /scratch2/dima/vsros_sweep/a9_ventuno/builds/yolov8_nano_sh/nhwc.wblob
+== garden binaries
+d64322fd009113956076723b1ff38376  /scratch2/dima/vsros_sweep/a9_ventuno/modelblaster/harness_k3ir/build/k3ir_arm
+f00e44c8c0b88d15c652a6b2c16f7bfa  /scratch2/dima/vsros_sweep/a9_ventuno/modelblaster/harness_hexagon/build/libmbhtp_skel.so
+== board binaries
+d64322fd009113956076723b1ff38376  bin/k3ir_arm
+4dd51f79f401f614a70b5369752ae0ec  htp/htp
+f00e44c8c0b88d15c652a6b2c16f7bfa  htp/libmbhtp_skel.so
+6027348512fe494c78f991d66712f92e  aocl/harness_adreno/build/aocl
+b02698cc045c2b88fa0552510e88fc6e  k3ir/build/k3ir_vqa9
+e1dd098d917aec84cf04549f218f5727  ros/ros_a9
+== specs / tables / schedules
+71a2465305dfcd9cbefa2a8a25988723  /scratch2/dima/vsros_sweep/a9_ventuno/specs/3net.json
+a76b5d3c5b3c1e6e9a522cc58c00766d  /scratch2/dima/vsros_sweep/a9_ventuno/specs/3net.tuned_place.json
+1dbb38b0ae14b047a51eac23d9c3045c  /scratch2/dima/vsros_sweep/a9_ventuno/specs/bimodal.json
+4a481840a730a624edca7049753a9ee9  /scratch2/dima/vsros_sweep/a9_ventuno/specs/control_mix.json
+e6de2b1f6efceecb87c12b087b9aec13  /scratch2/dima/vsros_sweep/a9_ventuno/specs/control_mix.tuned_place.json
+a628172b81aadb661b7d9418c2ceed86  /scratch2/dima/vsros_sweep/a9_ventuno/specs/depth_contended.json
+3e580e4d7ad23ba50d22d7e0abb0ca88  /scratch2/dima/vsros_sweep/a9_ventuno/specs/depth_contended.tuned_place.json
+7e316cbbd995b9037f6033362ba80683  /scratch2/dima/vsros_sweep/a9_ventuno/specs/legged_nav.json
+c346393037cf5ea77a6ca491d426ada5  /scratch2/dima/vsros_sweep/a9_ventuno/specs/legged_nav.tuned_place.json
+cb823aecc527fd465f632ae9333963b4  /scratch2/dima/vsros_sweep/a9_ventuno/specs/perception_heavy.json
+cad8fc2d5fee0c2abda5c94d2bb7bf4b  /scratch2/dima/vsros_sweep/a9_ventuno/specs/perception_heavy.tuned_place.json
+0d094f6740721d625c11b0d13dd7510a  /scratch2/dima/vsros_sweep/a9_ventuno/specs/saturation.json
+796fb540b494de103474d29c14039ac0  /scratch2/dima/vsros_sweep/a9_ventuno/specs/saturation.tuned_place.json
+55e1cc86988700952a8f1dbbd1efa733  /scratch2/dima/vsros_sweep/a9_ventuno/specs/scale_ladder.json
+3d4716a0bfe2ed578fbd76bea502a150  /scratch2/dima/vsros_sweep/a9_ventuno/specs/scale_ladder.tuned_place.json
+8f4f2c95c9dcd5d40157247b13b75d25  /scratch2/dima/vsros_sweep/a9_ventuno/specs/tight_loop_hot.json
+bee3f4347210950d891756eb45b61fc1  /scratch2/dima/vsros_sweep/a9_ventuno/specs/tight_loop_hot.tuned_place.json
+7cc3db5818939cd00dd4d0137af3cb49  /scratch2/dima/vsros_sweep/a9_ventuno/walker/3net.table
+5f9fd5a63a47240ddf0568b207b3aa88  /scratch2/dima/vsros_sweep/a9_ventuno/walker/control_mix.table
+ebe4cd560331967c7006ea1bbb257e5a  /scratch2/dima/vsros_sweep/a9_ventuno/walker/depth_contended.table
+a0335e18befd0b432d7128913f377ced  /scratch2/dima/vsros_sweep/a9_ventuno/walker/legged_nav.table
+89fa2ac6bc4bc8202d303776ad922b7b  /scratch2/dima/vsros_sweep/a9_ventuno/walker/perception_heavy.table
+0aeb7a2a1c8694c291400a8bcf147efc  /scratch2/dima/vsros_sweep/a9_ventuno/walker/saturation.table
+2387c1c7c61957d9caa356a6443e2b14  /scratch2/dima/vsros_sweep/a9_ventuno/walker/scale_ladder.table
+09145fecda1b5e928b953c75057a1fa2  /scratch2/dima/vsros_sweep/a9_ventuno/walker/tight_loop_hot.table
+736f3b5ef6b6915ce6cb99d39c71eb83  /scratch2/dima/vsros_sweep/a9_ventuno/solve/3net/sched.json
+555dbb87f4fb258d922dff3feeb783d5  /scratch2/dima/vsros_sweep/a9_ventuno/solve/control_mix/sched.json
+d4aa3ef04b640a880385a9298b319f46  /scratch2/dima/vsros_sweep/a9_ventuno/solve/depth_contended/sched.json
+ca88436687483c7ef217fc9438b77a2a  /scratch2/dima/vsros_sweep/a9_ventuno/solve/legged_nav/sched.json
+2198a99f47f70d9584a452cbfa7a4674  /scratch2/dima/vsros_sweep/a9_ventuno/solve/perception_heavy/sched.json
+29d842b89d52482d5a7f26b82bca8cc5  /scratch2/dima/vsros_sweep/a9_ventuno/solve/saturation/sched.json
+d0c4ec3714d233681e29c037b1a55bb2  /scratch2/dima/vsros_sweep/a9_ventuno/solve/scale_ladder/sched.json
+603f2434ff76404e23da4ae962ff3327  /scratch2/dima/vsros_sweep/a9_ventuno/solve/tight_loop_hot/sched.json
+== CP-SAT solve status per cell
+3net: cpsat status=OPTIMAL wall=0.7s
+control_mix: cpsat status=OPTIMAL wall=2.3s
+depth_contended: cpsat status=OPTIMAL wall=0.0s
+legged_nav: cpsat status=OPTIMAL wall=0.1s
+perception_heavy: cpsat status=OPTIMAL wall=4.7s
+saturation: cpsat status=OPTIMAL wall=7.1s
+scale_ladder: cpsat status=OPTIMAL wall=0.0s
+tight_loop_hot: cpsat status=OPTIMAL wall=0.2s
+== ROS 2 image
+IMAGE                ID             DISK USAGE   CONTENT SIZE   EXTRA
+ros:jazzy-ros-base   5147d3ae250c       1.35GB          317MB        
+WARNING: This output is designed for human readability. For machine-readable output, please use --format.
+== observed ROS 2 executor-thread affinity (A5 default / A6 tuned), first run of each arm per cell
+-- 3net default_rosd
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control] backend=0 width=1 cpu_arg=-1 tid=30 Cpus_allowed_list=0-7 cpu_first=1 cpu_last=3 ===
+=== AFFINITY [dronet] backend=0 width=1 cpu_arg=-1 tid=31 Cpus_allowed_list=0-7 cpu_first=2 cpu_last=4 ===
+=== AFFINITY [yolov8_nano] backend=0 width=1 cpu_arg=-1 tid=32 Cpus_allowed_list=0-7 cpu_first=0 cpu_last=0 ===
+=== PROCESS Threads_at_t0=17 nets=3 main_Cpus_allowed_list=0-7 ===
+-- 3net tuned_rost
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control] backend=0 width=4 cpu_arg=4 tid=34 Cpus_allowed_list=4 cpu_first=4 cpu_last=4 ===
+=== AFFINITY [dronet] backend=0 width=4 cpu_arg=0 tid=35 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [yolov8_nano] backend=1 width=1 cpu_arg=-1 tid=36 Cpus_allowed_list=0-7 cpu_first=1 cpu_last=1 ===
+=== PROCESS Threads_at_t0=27 nets=3 main_Cpus_allowed_list=0-7 ===
+-- control_mix default_rosd
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control_sd] backend=0 width=1 cpu_arg=-1 tid=30 Cpus_allowed_list=0-7 cpu_first=7 cpu_last=7 ===
+=== AFFINITY [dronet_se] backend=0 width=1 cpu_arg=-1 tid=31 Cpus_allowed_list=0-7 cpu_first=6 cpu_last=6 ===
+=== AFFINITY [yolov8_nano_sc] backend=0 width=1 cpu_arg=-1 tid=32 Cpus_allowed_list=0-7 cpu_first=2 cpu_last=2 ===
+=== PROCESS Threads_at_t0=17 nets=3 main_Cpus_allowed_list=0-7 ===
+-- control_mix tuned_rost
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control_sd] backend=0 width=2 cpu_arg=0 tid=29 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_se] backend=0 width=4 cpu_arg=4 tid=30 Cpus_allowed_list=4 cpu_first=4 cpu_last=4 ===
+=== AFFINITY [yolov8_nano_sc] backend=0 width=4 cpu_arg=0 tid=31 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== PROCESS Threads_at_t0=24 nets=3 main_Cpus_allowed_list=0-7 ===
+-- depth_contended default_rosd
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [fastdepth] backend=0 width=1 cpu_arg=-1 tid=30 Cpus_allowed_list=0-7 cpu_first=0 cpu_last=2 ===
+=== AFFINITY [dronet_sf] backend=0 width=1 cpu_arg=-1 tid=31 Cpus_allowed_list=0-7 cpu_first=2 cpu_last=2 ===
+=== AFFINITY [yolov8_nano_sc] backend=0 width=1 cpu_arg=-1 tid=32 Cpus_allowed_list=0-7 cpu_first=1 cpu_last=1 ===
+=== PROCESS Threads_at_t0=17 nets=3 main_Cpus_allowed_list=0-7 ===
+-- depth_contended tuned_rost
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [fastdepth] backend=0 width=4 cpu_arg=0 tid=29 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_sf] backend=0 width=4 cpu_arg=0 tid=30 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [yolov8_nano_sc] backend=0 width=4 cpu_arg=4 tid=31 Cpus_allowed_list=4 cpu_first=4 cpu_last=4 ===
+=== PROCESS Threads_at_t0=26 nets=3 main_Cpus_allowed_list=0-7 ===
+-- legged_nav default_rosd
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [loco] backend=0 width=1 cpu_arg=-1 tid=29 Cpus_allowed_list=0-7 cpu_first=3 cpu_last=1 ===
+=== AFFINITY [viplanner] backend=0 width=1 cpu_arg=-1 tid=30 Cpus_allowed_list=0-7 cpu_first=2 cpu_last=3 ===
+=== AFFINITY [da2_depth] backend=0 width=1 cpu_arg=-1 tid=31 Cpus_allowed_list=0-7 cpu_first=1 cpu_last=2 ===
+=== AFFINITY [clipseg] backend=0 width=1 cpu_arg=-1 tid=32 Cpus_allowed_list=0-7 cpu_first=0 cpu_last=3 ===
+=== PROCESS Threads_at_t0=18 nets=4 main_Cpus_allowed_list=0-7 ===
+-- legged_nav tuned_rost
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [loco] backend=0 width=4 cpu_arg=0 tid=39 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [viplanner] backend=3 width=1 cpu_arg=-1 tid=40 Cpus_allowed_list=0-7 cpu_first=2 cpu_last=2 ===
+=== AFFINITY [da2_depth] backend=1 width=1 cpu_arg=-1 tid=41 Cpus_allowed_list=0-7 cpu_first=3 cpu_last=3 ===
+=== AFFINITY [clipseg] backend=1 width=1 cpu_arg=-1 tid=42 Cpus_allowed_list=0-7 cpu_first=1 cpu_last=0 ===
+=== PROCESS Threads_at_t0=29 nets=4 main_Cpus_allowed_list=0-7 ===
+-- perception_heavy default_rosd
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control_sd] backend=0 width=1 cpu_arg=-1 tid=30 Cpus_allowed_list=0-7 cpu_first=5 cpu_last=4 ===
+=== AFFINITY [yolov8_nano_sf] backend=0 width=1 cpu_arg=-1 tid=31 Cpus_allowed_list=0-7 cpu_first=2 cpu_last=2 ===
+=== PROCESS Threads_at_t0=16 nets=2 main_Cpus_allowed_list=0-7 ===
+-- perception_heavy tuned_rost
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control_sd] backend=0 width=2 cpu_arg=0 tid=34 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [yolov8_nano_sf] backend=1 width=1 cpu_arg=-1 tid=35 Cpus_allowed_list=0-7 cpu_first=7 cpu_last=7 ===
+=== PROCESS Threads_at_t0=21 nets=2 main_Cpus_allowed_list=0-7 ===
+-- saturation default_rosd
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control_sf] backend=0 width=1 cpu_arg=-1 tid=29 Cpus_allowed_list=0-7 cpu_first=1 cpu_last=7 ===
+=== AFFINITY [dronet_sf] backend=0 width=1 cpu_arg=-1 tid=30 Cpus_allowed_list=0-7 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [yolov8_nano_se] backend=0 width=1 cpu_arg=-1 tid=31 Cpus_allowed_list=0-7 cpu_first=3 cpu_last=3 ===
+=== PROCESS Threads_at_t0=17 nets=3 main_Cpus_allowed_list=0-7 ===
+-- saturation tuned_rost
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control_sf] backend=0 width=4 cpu_arg=4 tid=35 Cpus_allowed_list=4 cpu_first=4 cpu_last=4 ===
+=== AFFINITY [dronet_sf] backend=0 width=4 cpu_arg=0 tid=36 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [yolov8_nano_se] backend=1 width=1 cpu_arg=-1 tid=37 Cpus_allowed_list=0-7 cpu_first=1 cpu_last=1 ===
+=== PROCESS Threads_at_t0=27 nets=3 main_Cpus_allowed_list=0-7 ===
+-- scale_ladder default_rosd
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [dronet_sb] backend=0 width=1 cpu_arg=-1 tid=29 Cpus_allowed_list=0-7 cpu_first=5 cpu_last=5 ===
+=== AFFINITY [dronet_sc] backend=0 width=1 cpu_arg=-1 tid=30 Cpus_allowed_list=0-7 cpu_first=2 cpu_last=2 ===
+=== AFFINITY [dronet_sd] backend=0 width=1 cpu_arg=-1 tid=31 Cpus_allowed_list=0-7 cpu_first=7 cpu_last=7 ===
+=== AFFINITY [dronet_se] backend=0 width=1 cpu_arg=-1 tid=32 Cpus_allowed_list=0-7 cpu_first=4 cpu_last=4 ===
+=== AFFINITY [dronet_sf] backend=0 width=1 cpu_arg=-1 tid=33 Cpus_allowed_list=0-7 cpu_first=3 cpu_last=3 ===
+=== AFFINITY [dronet_sg] backend=0 width=1 cpu_arg=-1 tid=34 Cpus_allowed_list=0-7 cpu_first=1 cpu_last=1 ===
+=== PROCESS Threads_at_t0=20 nets=6 main_Cpus_allowed_list=0-7 ===
+-- scale_ladder tuned_rost
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [dronet_sb] backend=0 width=4 cpu_arg=0 tid=29 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_sc] backend=0 width=4 cpu_arg=0 tid=30 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_sd] backend=0 width=4 cpu_arg=0 tid=31 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_se] backend=0 width=4 cpu_arg=0 tid=32 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_sf] backend=0 width=4 cpu_arg=4 tid=33 Cpus_allowed_list=4 cpu_first=4 cpu_last=4 ===
+=== AFFINITY [dronet_sg] backend=0 width=4 cpu_arg=0 tid=45 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== PROCESS Threads_at_t0=38 nets=6 main_Cpus_allowed_list=0-7 ===
+-- tight_loop_hot default_rosd
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control_sd] backend=0 width=1 cpu_arg=-1 tid=30 Cpus_allowed_list=0-7 cpu_first=7 cpu_last=0 ===
+=== AFFINITY [mlp_control_sf] backend=0 width=1 cpu_arg=-1 tid=31 Cpus_allowed_list=0-7 cpu_first=2 cpu_last=2 ===
+=== AFFINITY [dronet_sc] backend=0 width=1 cpu_arg=-1 tid=32 Cpus_allowed_list=0-7 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_se] backend=0 width=1 cpu_arg=-1 tid=33 Cpus_allowed_list=0-7 cpu_first=3 cpu_last=3 ===
+=== AFFINITY [dronet_sd] backend=0 width=1 cpu_arg=-1 tid=34 Cpus_allowed_list=0-7 cpu_first=5 cpu_last=5 ===
+=== PROCESS Threads_at_t0=19 nets=5 main_Cpus_allowed_list=0-7 ===
+-- tight_loop_hot tuned_rost
+container_shell_Cpus_allowed_list:0-7
+=== AFFINITY [mlp_control_sd] backend=0 width=2 cpu_arg=0 tid=29 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [mlp_control_sf] backend=0 width=4 cpu_arg=0 tid=30 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_sc] backend=0 width=4 cpu_arg=0 tid=31 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_se] backend=0 width=4 cpu_arg=0 tid=32 Cpus_allowed_list=0 cpu_first=0 cpu_last=0 ===
+=== AFFINITY [dronet_sd] backend=0 width=4 cpu_arg=4 tid=33 Cpus_allowed_list=4 cpu_first=4 cpu_last=4 ===
+=== PROCESS Threads_at_t0=32 nets=5 main_Cpus_allowed_list=0-7 ===
+== Q277 (Dima): ViPlanner in the legged_nav own-stack arms = 'ViPlanner: QAIRT W8A8 vendor-kernel unit': context /scratch/dima/ventuno/models/vipl_mul/ctx/vipl_mul_w8a8h1.25mix.bin (graph vipl_mul_ovr_w8a8h1_25mix, REPORT section 3 vipl_mul w8a8h1.25mix), copied to the board as /home/arduino/vq/vsros/a9/models/viplanner/vipl_mul_w8a8h1.25mix.bin
+f377e4b8cc9f01aef9c0afce06f058e0  /scratch/dima/ventuno/models/vipl_mul/ctx/vipl_mul_w8a8h1.25mix.bin
+f377e4b8cc9f01aef9c0afce06f058e0  /home/arduino/vq/vsros/a9/models/viplanner/vipl_mul_w8a8h1.25mix.bin
+7d21aad0b9b303b3e45580e387055b24  /home/arduino/vq/vsros/a9/models/viplanner/qnn_depth.raw
+519527ec1b08fe20c278a0ed7e264a77  /home/arduino/vq/vsros/a9/models/viplanner/qnn_goal.raw
+27785f3f1cad4493756446a5008bab67  /home/arduino/vq/vsros/a9/models/viplanner/qnn_sem.raw
+b3f0ab207b753226023526708a789e61  /home/arduino/vq/vsros/a9/models/loco/pk.plan
+4e98b496993901f2888e636f7cbecbdb  /home/arduino/vq/vsros/a9/models/viplanner/pk.plan
+e20be8a07d2ae00e13c854b14b64bdc2  /home/arduino/vq/vsros/a9/models/da2_depth/pk.plan
+6c999271d9d839824e0ef08c3613378a  /home/arduino/vq/vsros/a9/models/clipseg/pk.plan
+6add88d323ad694bd6577534f0207a11  /home/arduino/vq/vsros/a9/k3ir_q/build/k3ir_vqa9
+9063a7c85b26a7386ff07f24f7a6938a  /home/arduino/vq/vsros/a9/ros/ros_a9q
+27a66ccabb0d4fc654c9f3599f127cc0  ros_a9.cpp
+9063a7c85b26a7386ff07f24f7a6938a  ros_a9q
+   legged_nav runs use the QNN-capable builds: walker k3ir_q/build/k3ir_vqa9 (MB 51ed46e1 sources), ROS ros_a9q; the 7 sweep cells use k3ir/build/k3ir_vqa9 (MB 97a0cf41 sources) and ros_a9 (MD5 below)
+108d87522069a9828eeb93b1362ab45f  ros_a9.cpp
+e1dd098d917aec84cf04549f218f5727  ros_a9
+== A8 calibration / held-out sets: /scratch2/dima/vsros_sweep/a8_recal/inputs (md5sum -c MD5SUMS: all OK at build time; files dated 11:16, builds 11:2x)

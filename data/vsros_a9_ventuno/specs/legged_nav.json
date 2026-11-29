@@ -1,0 +1,69 @@
+{
+ "_comment": "vsros_sweep A9 (VENTUNO Q, our best stack): synthetic family legged_nav (PREDECLARE S2, synthetic/families.json): loco 50 Hz D20, viplanner 5 Hz D200, da2_depth 2 Hz D500, clipseg aperiodic; H = max(1000, 1.3 x clipseg on the fastest kind (htp 131.5 ms)) = 1000 ms; K3 mixed int8 plans (the plans of REPORT 13 / 16), one dispatch per job; machines as the A9 cells.",
+ "horizon_ms": 1000.0,
+ "horizon_note": "max(1000 ms, 1.3 x 131.5 ms htp CLIPSeg)",
+ "hyperperiod_ms": 1000.0,
+ "hardware": {
+  "machines": {
+   "cpu_p": 4,
+   "cpu_e": 3,
+   "htp": 1
+  },
+  "profile_hw": {
+   "cpu_p": "neon_a78",
+   "cpu_e": "neon_a55",
+   "htp": "mb_htp_v75"
+  },
+  "profile": {
+   "target": "qcs8275",
+   "topo_tag_override": false,
+   "gen_root": "/scratch2/dima/vsros_sweep/a9_ventuno/gen"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "cpsat_workers": 4,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": true,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "loco": {
+   "id": 0,
+   "identifier": "loco",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/gen/vmfb/loco/qcs8275/xrt/loco.int8/loco.int8_dispatch_graph.json",
+   "period": 20.0,
+   "window_duration": 20.0,
+   "num_instances": 50
+  },
+  "viplanner": {
+   "id": 1,
+   "identifier": "viplanner",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/gen/vmfb/viplanner/qcs8275/xrt/viplanner.int8/viplanner.int8_dispatch_graph.json",
+   "period": 200.0,
+   "window_duration": 200.0,
+   "num_instances": 5
+  },
+  "da2_depth": {
+   "id": 2,
+   "identifier": "da2_depth",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/gen/vmfb/da2_depth/qcs8275/xrt/da2_depth.int8/da2_depth.int8_dispatch_graph.json",
+   "period": 500.0,
+   "window_duration": 500.0,
+   "num_instances": 2
+  },
+  "clipseg": {
+   "id": 3,
+   "identifier": "clipseg",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/gen/vmfb/clipseg/qcs8275/xrt/clipseg.int8/clipseg.int8_dispatch_graph.json"
+  }
+ },
+ "edges": []
+}

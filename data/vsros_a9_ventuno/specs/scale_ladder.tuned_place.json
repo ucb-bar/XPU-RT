@@ -1,0 +1,95 @@
+{
+ "nets": "dronet_sb:neon:0:0:1:4,dronet_sc:neon:0:0:1:4,dronet_sd:neon:0:0:1:4,dronet_se:neon:0:0:1:4,dronet_sf:neon:4:0:1:4,dronet_sg:neon:0:0:1:4",
+ "place": {
+  "dronet_sg": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "width": 4,
+   "how": "preferred",
+   "preferred": "Bx4",
+   "preferred_ms": 0.9323,
+   "placed_ms": 0.9323
+  },
+  "dronet_sf": {
+   "backend": "neon",
+   "kind": "L",
+   "cores": [
+    4,
+    5,
+    6,
+    7
+   ],
+   "width": 4,
+   "how": "other kind",
+   "preferred": "Bx4",
+   "preferred_ms": 0.7066,
+   "placed_ms": 3.5708
+  },
+  "dronet_se": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "width": 4,
+   "how": "shared (no free core)",
+   "preferred": "Bx4",
+   "preferred_ms": 0.6552,
+   "placed_ms": 0.6552
+  },
+  "dronet_sd": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "width": 4,
+   "how": "shared (no free core)",
+   "preferred": "Bx4",
+   "preferred_ms": 0.4428,
+   "placed_ms": 0.4428
+  },
+  "dronet_sc": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "width": 4,
+   "how": "shared (no free core)",
+   "preferred": "Bx4",
+   "preferred_ms": 0.2795,
+   "placed_ms": 0.2795
+  },
+  "dronet_sb": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "width": 4,
+   "how": "shared (no free core)",
+   "preferred": "Bx4",
+   "preferred_ms": 0.1835,
+   "placed_ms": 0.1835
+  }
+ }
+}

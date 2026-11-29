@@ -1,0 +1,34 @@
+model mlp_control run 0 0 /home/arduino/vq/vsros/a9/models/mlp_control/nhwc /home/arduino/vq/vsros/a9/models/mlp_control/held.bin
+model mlp_control@H hrun /home/arduino/vq/vsros/a9/models/mlp_control/nhwc /home/arduino/vq/vsros/a9/models/mlp_control/held.bin
+model mlp_control_sa run 0 0 /home/arduino/vq/vsros/a9/models/mlp_control_sa/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sa/held.bin
+model mlp_control_sa@H hrun /home/arduino/vq/vsros/a9/models/mlp_control_sa/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sa/held.bin
+model mlp_control_sd run 0 0 /home/arduino/vq/vsros/a9/models/mlp_control_sd/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sd/held.bin
+model mlp_control_sd@H hrun /home/arduino/vq/vsros/a9/models/mlp_control_sd/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sd/held.bin
+model mlp_control_sf run 0 0 /home/arduino/vq/vsros/a9/models/mlp_control_sf/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sf/held.bin
+model mlp_control_sf@H hrun /home/arduino/vq/vsros/a9/models/mlp_control_sf/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sf/held.bin
+model dronet run 0 0 /home/arduino/vq/vsros/a9/models/dronet/nhwc /home/arduino/vq/vsros/a9/models/dronet/held.bin
+model dronet@H hrun /home/arduino/vq/vsros/a9/models/dronet/nhwc /home/arduino/vq/vsros/a9/models/dronet/held.bin
+model dronet_sb run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sb/nhwc /home/arduino/vq/vsros/a9/models/dronet_sb/held.bin
+model dronet_sb@H hrun /home/arduino/vq/vsros/a9/models/dronet_sb/nhwc /home/arduino/vq/vsros/a9/models/dronet_sb/held.bin
+model dronet_sc run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sc/nhwc /home/arduino/vq/vsros/a9/models/dronet_sc/held.bin
+model dronet_sc@H hrun /home/arduino/vq/vsros/a9/models/dronet_sc/nhwc /home/arduino/vq/vsros/a9/models/dronet_sc/held.bin
+model dronet_sd run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sd/nhwc /home/arduino/vq/vsros/a9/models/dronet_sd/held.bin
+model dronet_sd@H hrun /home/arduino/vq/vsros/a9/models/dronet_sd/nhwc /home/arduino/vq/vsros/a9/models/dronet_sd/held.bin
+model dronet_se run 0 0 /home/arduino/vq/vsros/a9/models/dronet_se/nhwc /home/arduino/vq/vsros/a9/models/dronet_se/held.bin
+model dronet_se@H hrun /home/arduino/vq/vsros/a9/models/dronet_se/nhwc /home/arduino/vq/vsros/a9/models/dronet_se/held.bin
+model dronet_sf run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
+model dronet_sf@H hrun /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
+model dronet_sg run 0 0 /home/arduino/vq/vsros/a9/models/dronet_sg/nhwc /home/arduino/vq/vsros/a9/models/dronet_sg/held.bin
+model dronet_sg@H hrun /home/arduino/vq/vsros/a9/models/dronet_sg/nhwc /home/arduino/vq/vsros/a9/models/dronet_sg/held.bin
+model fastdepth run 0 0 /home/arduino/vq/vsros/a9/models/fastdepth/nhwc /home/arduino/vq/vsros/a9/models/fastdepth/held.bin
+model fastdepth@H hrun /home/arduino/vq/vsros/a9/models/fastdepth/nhwc /home/arduino/vq/vsros/a9/models/fastdepth/held.bin
+model yolov8_nano run 0 0 /home/arduino/vq/vsros/a9/models/yolov8_nano/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano/held.bin
+model yolov8_nano@H hrun /home/arduino/vq/vsros/a9/models/yolov8_nano/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano/held.bin
+model yolov8_nano_sc run 0 0 /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/held.bin
+model yolov8_nano_sc@H hrun /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/held.bin
+model yolov8_nano_se run 0 0 /home/arduino/vq/vsros/a9/models/yolov8_nano_se/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_se/held.bin
+model yolov8_nano_se@H hrun /home/arduino/vq/vsros/a9/models/yolov8_nano_se/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_se/held.bin
+model yolov8_nano_sf run 0 0 /home/arduino/vq/vsros/a9/models/yolov8_nano_sf/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sf/held.bin
+model yolov8_nano_sf@H hrun /home/arduino/vq/vsros/a9/models/yolov8_nano_sf/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sf/held.bin
+model yolov8_nano_sh run 0 0 /home/arduino/vq/vsros/a9/models/yolov8_nano_sh/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sh/held.bin
+model yolov8_nano_sh@H hrun /home/arduino/vq/vsros/a9/models/yolov8_nano_sh/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sh/held.bin

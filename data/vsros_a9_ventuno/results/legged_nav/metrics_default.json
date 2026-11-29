@@ -1,0 +1,261 @@
+{
+ "xpurt": {
+  "1": {
+   "A_ms": 140.658076,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0,
+     "spec_instances": 50,
+     "pruned": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "spec_instances": 5,
+     "pruned": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "spec_instances": 2,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "2": {
+   "A_ms": 140.482821,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0,
+     "spec_instances": 50,
+     "pruned": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "spec_instances": 5,
+     "pruned": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "spec_instances": 2,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "3": {
+   "A_ms": 139.988038,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0,
+     "spec_instances": 50,
+     "pruned": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "spec_instances": 5,
+     "pruned": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "spec_instances": 2,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "4": {
+   "A_ms": 139.850283,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0,
+     "spec_instances": 50,
+     "pruned": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "spec_instances": 5,
+     "pruned": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "spec_instances": 2,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  },
+  "5": {
+   "A_ms": 140.092781,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0,
+     "spec_instances": 50,
+     "pruned": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "spec_instances": 5,
+     "pruned": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "spec_instances": 2,
+     "pruned": 0
+    }
+   },
+   "dropped": 0
+  }
+ },
+ "ros": {
+  "1": {
+   "A_ms": 1027.36429,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 50,
+     "misses_timer_grid": 50
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  },
+  "2": {
+   "A_ms": 1349.53095,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 49
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  },
+  "3": {
+   "A_ms": 985.777124,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 49
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  },
+  "4": {
+   "A_ms": 979.358481,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 49
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  },
+  "5": {
+   "A_ms": 976.260991,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 21
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  }
+ },
+ "ratio": 7.036601864588582,
+ "ci": [
+  6.962689301963721,
+  9.63312270887106
+ ]
+}

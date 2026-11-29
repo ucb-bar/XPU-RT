@@ -1,0 +1,50 @@
+{
+ "fastdepth": {
+  "groups": [
+   [
+    0,
+    234
+   ]
+  ]
+ },
+ "fastdepth@H": {
+  "groups": [
+   [
+    0,
+    234
+   ]
+  ]
+ },
+ "dronet_sf": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "dronet_sf@H": {
+  "groups": [
+   [
+    0,
+    62
+   ]
+  ]
+ },
+ "yolov8_nano_sc": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ },
+ "yolov8_nano_sc@H": {
+  "groups": [
+   [
+    0,
+    375
+   ]
+  ]
+ }
+}

@@ -1,0 +1,1 @@
+dronet_sb:neon:-1:0:1:1,dronet_sc:neon:-1:0:1:1,dronet_sd:neon:-1:0:1:1,dronet_se:neon:-1:0:1:1,dronet_sf:neon:-1:0:1:1,dronet_sg:neon:-1:0:1:1
