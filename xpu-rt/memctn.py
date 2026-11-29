@@ -33,7 +33,7 @@ import json
 import math
 from dataclasses import dataclass
 
-KINDS = ("X", "A")
+KINDS = ("X", "A")      # K3 default; a parameter file may name its own kinds ("kinds": [...], e.g. VENTUNO B/L/H/G)
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,8 @@ def width_bucket(w: int) -> str:
 class MemModel:
     def __init__(self, params: dict):
         self.P = params
+        KINDS = tuple(params.get("kinds", globals()["KINDS"]))
+        self.kinds = KINDS
         self.kappa = float(params["kappa"])
         self.rho = {k: float(params["rho"][k]) for k in KINDS}
         self.cross = {k: float(params.get("cross", {}).get(k, 1.0)) for k in KINDS}   # other-kind coupling
