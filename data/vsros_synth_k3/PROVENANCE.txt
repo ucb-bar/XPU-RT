@@ -65,3 +65,44 @@ c920330cdfb16041cc7438dadcc37d72  sched/cpsat_legged_nav_tabin.json
 5f9e55c3b0579be3bbc7df46c6b55419  sched/cpsat_legged_vla_tabin.json
 8abcd32e5fb465e4d8965b4f61bf1767  board/up/tabs/x_cpsat_legged_nav.txt
 e088b17d383820fd82c345de1a8bf30c  board/up/tabs/x_cpsat_legged_vla.txt
+
+## A5 default ROS 2 / A6 tuned ROS 2 (2026-11-29)
+ros2_synth rebuilt on the board (no-affinity default; /proc read-back): md5 cpp bab9b87a13b51fcb3bcba6867c86f490 bin 3a3442c517e34a6a3b9ace90eec0d0ae; c1-run binary kept as ros/ros2_synth_c1 (b271f7153cd0b517d26d0373097165f1)
+A5 launcher board/up/run_ros_def.sh (no --cpus, no --mw-cpus, --backend x100); A6 launcher board/up/run_ros_tuned.sh, cfg/*.tuned, results/placement_tuned.json
+ac793088cb24d15fdaaafefcb245fd7b  board/up/run_ros_def.sh
+b4aa4596b4d63916554cfa68fc45bfbd  board/up/run_ros_tuned.sh
+56689c61c5d73c6c875932b51d4d5ad6  board/up/cfg/legged_nav.tuned
+0a7862e9cdc26fae16d26b1ada852f88  board/up/cfg/legged_vla.tuned
+4f8de255a046efd4ebc5bd0945596707  results/placement_tuned.json
+Observed (OBSERVED lines read from /proc at T0 and at the end, first run of each cell):
+  d_legged_nav_ros_1 OBSERVED node=clipseg at_ready: threads=13 exec_tid=720784 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_nav_ros_1 OBSERVED node=viplanner at_ready: threads=13 exec_tid=720783 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_nav_ros_1 OBSERVED node=clipseg at_ready: threads=13 exec_tid=720784 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_nav_ros_1 OBSERVED node=da2_depth_2hz at_ready: threads=13 exec_tid=720785 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_nav_ros_1 OBSERVED node=loco at_ready: threads=13 exec_tid=720781 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_nav_ros_1 OBSERVED node=viplanner at_ready: threads=13 exec_tid=720783 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_nav_ros_1 OBSERVED node=loco at_ready: threads=13 exec_tid=720781 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_nav_ros_1 OBSERVED node=da2_depth_2hz at_ready: threads=13 exec_tid=720785 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_vla_ros_1 OBSERVED node=viplanner at_ready: threads=13 exec_tid=724036 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_vla_ros_1 OBSERVED node=loco at_ready: threads=13 exec_tid=724038 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_vla_ros_1 OBSERVED node=smolvla at_ready: threads=13 exec_tid=724039 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_vla_ros_1 OBSERVED node=viplanner at_ready: threads=13 exec_tid=724036 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_vla_ros_1 OBSERVED node=loco at_ready: threads=13 exec_tid=724038 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  d_legged_vla_ros_1 OBSERVED node=smolvla at_ready: threads=13 exec_tid=724039 exec_cpus_allowed=0-7 proc_cpus_allowed=0-7 task_masks=0-7x13;
+  t_legged_nav_ros_1 OBSERVED node=da2_depth_2hz at_ready: threads=20 exec_tid=741143 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_nav_ros_1 OBSERVED node=clipseg at_ready: threads=20 exec_tid=741144 exec_cpus_allowed=8 proc_cpus_allowed=0-7 task_masks=0-7x12;10x1;11x1;12x1;13x1;14x1;15x1;8x1;9x1;
+  t_legged_nav_ros_1 OBSERVED node=da2_depth_2hz at_ready: threads=20 exec_tid=741143 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_nav_ros_1 OBSERVED node=loco at_ready: threads=20 exec_tid=741141 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_nav_ros_1 OBSERVED node=viplanner at_ready: threads=20 exec_tid=741142 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_nav_ros_1 OBSERVED node=loco at_ready: threads=20 exec_tid=741141 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_nav_ros_1 OBSERVED node=clipseg at_ready: threads=20 exec_tid=741144 exec_cpus_allowed=8 proc_cpus_allowed=0-7 task_masks=0-7x12;10x1;11x1;12x1;13x1;14x1;15x1;8x1;9x1;
+  t_legged_nav_ros_1 OBSERVED node=viplanner at_ready: threads=20 exec_tid=741142 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_vla_ros_1 OBSERVED node=loco at_ready: threads=20 exec_tid=744763 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_vla_ros_1 OBSERVED node=smolvla at_ready: threads=20 exec_tid=744762 exec_cpus_allowed=8 proc_cpus_allowed=0-7 task_masks=0-7x12;10x1;11x1;12x1;13x1;14x1;15x1;8x1;9x1;
+  t_legged_vla_ros_1 OBSERVED node=viplanner at_ready: threads=20 exec_tid=744764 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_vla_ros_1 OBSERVED node=loco at_ready: threads=20 exec_tid=744763 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  t_legged_vla_ros_1 OBSERVED node=smolvla at_ready: threads=20 exec_tid=744762 exec_cpus_allowed=8 proc_cpus_allowed=0-7 task_masks=0-7x12;10x1;11x1;12x1;13x1;14x1;15x1;8x1;9x1;
+  t_legged_vla_ros_1 OBSERVED node=viplanner at_ready: threads=20 exec_tid=744764 exec_cpus_allowed=0 proc_cpus_allowed=0-7 task_masks=0x1;0-7x12;1x1;2x1;3x1;4x1;5x1;6x1;7x1;
+  all runs: distinct OBSERVED masks per arm:
+   d: 5 distinct (node, observation) lines over 10 runs
+   t: 5 distinct (node, observation) lines over 10 runs

@@ -9,7 +9,8 @@ K = "/scratch2/dima/vsros_sweep/k3_synth"
 sys.path.insert(0, f"{K}/modelblaster/harness_k3ir")
 import mm_tools
 MODE = sys.argv[1] if len(sys.argv) > 1 else "declared"
-PFX, TPRE, SUF = ("r_", "", "") if MODE == "declared" else ("c_", "cpsat_", "_cpsat")
+PFX, TPRE, SUF = {"declared": ("r_", "", ""), "cpsat": ("c_", "cpsat_", "_cpsat"),
+                  "default": ("d_", "cpsat_", "_cpsat_default_ros"), "tuned": ("t_", "cpsat_", "_cpsat_tuned_ros")}[MODE]
 FAMS = {"legged_nav": "clipseg", "legged_vla": "smolvla"}
 MODEL = {"loco": "loco", "viplanner": "vipl", "da2_depth_2hz": "da2", "clipseg": "clip", "smolvla": "svla"}
 P = json.load(open(f"{K}/results/placement.json"))
@@ -151,8 +152,15 @@ def main():
             return ";".join(f"{n} late {tot[n + '_late']}/{tot[n + '_jobs']} drop {tot[n + '_dropped']}" for n in nodes)
         bl = P[fam]["blocks"]
         place = ";".join(f"{n}={b['kind']}{b['cpus'][0]}-{b['cpus'][-1]}" for n, b in bl.items())
+        if MODE == "tuned":
+            T = json.load(open(f"{K}/results/placement_tuned.json"))[fam]
+            place = "A6 tuned: " + ";".join(f"{n}={b['kind']}{b['cpus'][0]}-{b['cpus'][-1]}" for n, b in T.items())
+        if MODE == "default":
+            place = "none (A5 default ROS 2: no affinity, k3ir default one unplaced worker, x100 kernels; observed Cpus_allowed 0-7)"
         arm2 = "XPU-RT k3ir mm walker FIFO20 shed0 iso profiles (k3_mmkopt kernels), solve " + (
-            "--solver auto (declared arm)" if MODE == "declared" else "--solver cpsat 120 s warm best (Amendment A3 primary arm XPU-RT (CP-SAT warm-best); fresh paired ROS 2 runs)")
+            "--solver auto (declared arm)" if MODE == "declared" else ("--solver cpsat 120 s warm best (Amendment A3 primary arm XPU-RT (CP-SAT warm-best); fresh paired ROS 2 runs)" if MODE == "cpsat"
+             else "--solver cpsat 120 s warm best (primary XPU-RT arm, fresh runs) vs " + (
+                 "A5 default ROS 2 (primary ROS 2 arm)" if MODE == "default" else "A6 tuned ROS 2")))
         note = (f"H={P[fam]['H_ms']}ms aperiodic={FAMS[fam]}; periodic late/jobs summed over the valid runs: XPU-RT [{miss('xpurt')}] ROS2 "
                 f"[{miss('ros')}]; ROS2 blocks {place}; no data edges (independent tasks); {arm2}")
         cells.append({"platform": "K3", "family": fam, "config": "full", "ratio": round(mr / mx, 4), "ci_lo": round(lo, 4),
