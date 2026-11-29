@@ -79,7 +79,13 @@ def _integerize(ctx, t, alpha, dur_int) -> tuple[list[int], list[int]] | None:
         floor = _ceil(t[i])
         floor = max(floor, _ceil(ctx.min_start[i]))
         for p in ctx.pred[i]:
-            floor = max(floor, ends[p])
+            # Charge the same integer transfer the CP model charges on this edge
+            # (transfer[first_machine[c_p]][first_machine[c]], rounded to the us
+            # grid). Without it a schedule with a nonzero hand-off table (K3
+            # scheduler.handoff_ms) replays without its hand-offs, and CP-SAT
+            # reports the hint complete but infeasible.
+            tt = int(round(float(ctx.transfer[ctx.first_machine[combos[p]]][ctx.first_machine[c]]) * _SCALE))
+            floor = max(floor, ends[p] + tt)
         # A combination occupies EVERY machine in it, so availability has to be
         # tracked per machine. Keying it by the FIRST machine of each
         # conflicting combination cannot express "CPU_P#1 is busy": once
