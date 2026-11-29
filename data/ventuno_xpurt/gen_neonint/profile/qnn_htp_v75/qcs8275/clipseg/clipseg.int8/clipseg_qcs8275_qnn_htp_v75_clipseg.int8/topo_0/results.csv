@@ -1,0 +1,5 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,clipseg$dispatch_0_qnn_htp_v75_k3ir_group,,,14.015000,ms,14015000.0,0,,vq,k3ir_group,node=clipseg group=0,0,3,0,harness_k3ir
+1,clipseg$dispatch_1_qnn_htp_v75_k3ir_group,,,13.741000,ms,13741000.0,0,,vq,k3ir_group,node=clipseg group=1,0,3,0,harness_k3ir
+2,clipseg$dispatch_2_qnn_htp_v75_k3ir_group,,,13.547000,ms,13547000.0,0,,vq,k3ir_group,node=clipseg group=2,0,3,0,harness_k3ir
+3,clipseg$dispatch_3_qnn_htp_v75_k3ir_group,,,6.199000,ms,6199000.0,0,,vq,k3ir_group,node=clipseg group=3,0,3,0,harness_k3ir
