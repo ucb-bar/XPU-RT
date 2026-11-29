@@ -10,7 +10,8 @@ TS = sys.argv[2] if len(sys.argv) > 2 else "taskset_zephyr"
 F.PLAN_MARGIN = 1.1; F.SPLIT_ANYTIME = (len(sys.argv) > 3 and sys.argv[3] == "split")
 ct = json.load(open("/scratch/dima/fidelity_sched/costs/cost_table.json"))
 spec = json.load(open(os.path.join(HERE, "..", f"data/fidelity_sched/{TS}.json")))
-vs = json.load(open(os.path.join(HERE, "..", "data/fidelity_sched/values_placeholder.json")))
+VPATH = os.environ.get("VALUES", os.path.join(HERE, "..", "data/fidelity_sched/values_placeholder.json"))
+vs = json.load(open(VPATH))
 f = float(sys.argv[1]) * 1e6 if len(sys.argv) > 1 else 60e6
 BURST_MS = 6.0
 T = F.tasks_from_cost_table(spec, ct, f); V = F.ValueTable(T, vs); P = F.single_tile_platform()
@@ -40,4 +41,5 @@ for p in sorted(glob.glob("/scratch/dima/fidelity_sched/soc/fpga/runs/fidsched_*
     for pol, s in d["measured_summary"].items():
         row[pol] = s
     out["firesim"].append(row)
-json.dump(out, open(f"/scratch/dima/fidelity_sched/costs/policy_sweep{'' if TS == 'taskset_zephyr' else '_' + TS}.json", "w"), indent=1)
+out["values"] = VPATH
+json.dump(out, open(f"/scratch/dima/fidelity_sched/costs/policy_sweep{'' if TS == 'taskset_zephyr' else '_' + TS}{os.environ.get('OUT_SUFFIX', '')}.json", "w"), indent=1)
