@@ -1,0 +1,1 @@
+profp/prof_loco_H1.txt,profp/prof_viplanner_H1.txt,profp/prof_viplanner_G1.txt,profp/prof_clipseg_H1.txt,profp/prof_da2_depth_2hz_H1.txt,profp/prof_smolvla_H1.txt,profp/prof_clipw_H1.txt,profp/prof_da2w_H1.txt

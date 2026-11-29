@@ -1,0 +1,12 @@
+MMTABLE 1
+# co-run: both chains back to back for 4 s
+hyper_ms 0.000000 epochs 100000 warm 0 dur_s 4.000
+nodes 2
+node viplanner vipl 0.000000 0.000000
+node loco loco 0.000000 0.000000
+jobs 2 entries 2
+e 0 0 0 0 0 0 2 0.000000 1.000000 1.000000 0.000000 0.000000 0 1 18 1 0 1
+e 1 1 0 0 1 0 16 0.000000 1.000000 1.000000 0.000000 0.000000 0 1 16 1 1 1
+lists 2
+l 16 1 1
+l 18 1 0
