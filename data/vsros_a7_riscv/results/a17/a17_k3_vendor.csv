@@ -1,0 +1,137 @@
+board,network,build,latency_ms,metric,value,bar,passed,source
+K3,mlp_control,fp32 cpu,0.10367950017098337,held-out mean rel-L2 / pooled rel-L2 (1600),"[2.3644508651217025e-06, 2.9866074365261273e-07]",both <= 0.05,True,K3 board outputs
+K3,mlp_control,fp32 ep,0.10630450560711324,held-out mean rel-L2 / pooled rel-L2 (1600),"[2.512149512984631e-06, 3.0724801773030885e-07]",both <= 0.05,True,K3 board outputs
+K3,mlp_control,fp16 cpu,0.10622049740049988,,,,,
+K3,mlp_control,fp16 ep,0.10140900121768937,,,,,
+K3,mlp_control,qdq_s8 cpu,0.14432200259761885,,,,,
+K3,mlp_control,qdq_s8 ep,0.11534499208210036,,,,,
+K3,mlp_control,qdq_u8 cpu,0.14257199654821306,,,,,
+K3,mlp_control,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,mlp_control_sa,fp32 cpu,0.06157899770187214,held-out mean rel-L2 / pooled rel-L2 (1600),"[6.40695443733222e-08, 7.291603565437988e-08]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sa,fp32 ep,0.09349299944005907,held-out mean rel-L2 / pooled rel-L2 (1600),"[6.682159483265346e-08, 7.324835472925144e-08]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sa,fp16 cpu,0.06376599776558578,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.00020464216847334996, 0.00019965548483160726]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sa,fp16 ep,0.09436749678570777,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.0002973121843581265, 0.00031526618907758294]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sa,qdq_s8 cpu,0.11159550194861367,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.007166415179149989, 0.04508588475994116]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sa,qdq_s8 ep,0.10769999789772555,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.007166415179149989, 0.04508588475994116]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sa,qdq_u8 cpu,0.11140749847982079,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.004468744723771599, 0.04614771385368272]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sa,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,mlp_control_sd,fp32 cpu,0.11153350351378322,held-out mean rel-L2 / pooled rel-L2 (1600),"[2.3644508651217025e-06, 2.9866074365261273e-07]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sd,fp32 ep,0.1051379949785769,held-out mean rel-L2 / pooled rel-L2 (1600),"[2.512149512984631e-06, 3.0724801773030885e-07]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sd,fp16 cpu,0.10555400513112545,,,,,
+K3,mlp_control_sd,fp16 ep,0.10024200309999287,,,,,
+K3,mlp_control_sd,qdq_s8 cpu,0.14355149323819205,,,,,
+K3,mlp_control_sd,qdq_s8 ep,0.11467849981272593,,,,,
+K3,mlp_control_sd,qdq_u8 cpu,0.14311400445876643,,,,,
+K3,mlp_control_sd,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,mlp_control_sf,fp32 cpu,0.16098799824249,held-out mean rel-L2 / pooled rel-L2 (1600),"[2.6962360339252364e-07, 3.029159611574883e-07]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sf,fp32 ep,0.11899100354639813,held-out mean rel-L2 / pooled rel-L2 (1600),"[4.946804666891887e-07, 4.210382703409349e-07]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sf,fp16 cpu,0.16205000429181382,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.0005628831624455855, 0.0005529612910621046]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sf,fp16 ep,0.106387997220736,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.0006337438446510251, 0.0006985851020724475]",both <= 0.05,True,K3 board outputs
+K3,mlp_control_sf,qdq_s8 cpu,0.19275600061519071,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.017615712245372332, 0.1852566396491855]",both <= 0.05,False,K3 board outputs
+K3,mlp_control_sf,qdq_s8 ep,0.1141995016951114,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.017615712245372332, 0.1852566396491855]",both <= 0.05,False,K3 board outputs
+K3,mlp_control_sf,qdq_u8 cpu,0.19248500757385045,held-out mean rel-L2 / pooled rel-L2 (1600),"[0.022084946939217448, 0.19654000433507235]",both <= 0.05,False,K3 board outputs
+K3,mlp_control_sf,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet,fp32 cpu,1.6995370024233125,pooled rel-L2 (200 IDSIA val),4.20024716322409e-07,<= 0.05,True,K3 board outputs
+K3,dronet,fp32 ep,1.9343314997968264,pooled rel-L2 (200 IDSIA val),0.0013447498659051164,<= 0.05,True,K3 board outputs
+K3,dronet,fp16 cpu,1.6896629967959598,pooled rel-L2 (200 IDSIA val),0.00154716550635702,<= 0.05,True,K3 board outputs
+K3,dronet,fp16 ep,0.4359459999250248,pooled rel-L2 (200 IDSIA val),0.0021248009572748918,<= 0.05,True,K3 board outputs
+K3,dronet,qdq_s8 cpu,3.246710999519564,pooled rel-L2 (200 IDSIA val),0.08832216245151947,<= 0.05,False,K3 board outputs
+K3,dronet,qdq_s8 ep,0.4672764989663847,pooled rel-L2 (200 IDSIA val),0.08836369863319046,<= 0.05,False,K3 board outputs
+K3,dronet,qdq_u8 cpu,2.939630503533408,pooled rel-L2 (200 IDSIA val),0.0727693494820302,<= 0.05,False,K3 board outputs
+K3,dronet,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sb,fp32 cpu,0.7887110041338019,pooled rel-L2 (200 IDSIA val),1.4418000863768128e-07,<= 0.05,True,K3 board outputs
+K3,dronet_sb,fp32 ep,0.8400404985877685,pooled rel-L2 (200 IDSIA val),0.0023385198348231844,<= 0.05,True,K3 board outputs
+K3,dronet_sb,fp16 cpu,0.801335001597181,pooled rel-L2 (200 IDSIA val),8.955071137023306e-05,<= 0.05,True,K3 board outputs
+K3,dronet_sb,fp16 ep,0.2840410015778616,pooled rel-L2 (200 IDSIA val),0.0023329822564071684,<= 0.05,True,K3 board outputs
+K3,dronet_sb,qdq_s8 cpu,1.2320940004428849,pooled rel-L2 (200 IDSIA val),0.01567581211311969,<= 0.05,True,K3 board outputs
+K3,dronet_sb,qdq_s8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sb,qdq_u8 cpu,1.0403795022284612,pooled rel-L2 (200 IDSIA val),0.015471908252214693,<= 0.05,True,K3 board outputs
+K3,dronet_sb,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sc,fp32 cpu,0.8514974979334511,pooled rel-L2 (200 IDSIA val),1.8633917107856905e-07,<= 0.05,True,K3 board outputs
+K3,dronet_sc,fp32 ep,0.7999394947546534,pooled rel-L2 (200 IDSIA val),0.002419206575432928,<= 0.05,True,K3 board outputs
+K3,dronet_sc,fp16 cpu,0.8746839957893826,pooled rel-L2 (200 IDSIA val),8.530216483078508e-05,<= 0.05,True,K3 board outputs
+K3,dronet_sc,fp16 ep,0.2822909955284558,pooled rel-L2 (200 IDSIA val),0.00242340536176579,<= 0.05,True,K3 board outputs
+K3,dronet_sc,qdq_s8 cpu,1.5868795017013326,pooled rel-L2 (200 IDSIA val),0.010871709878240834,<= 0.05,True,K3 board outputs
+K3,dronet_sc,qdq_s8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sc,qdq_u8 cpu,1.3918320037191734,pooled rel-L2 (200 IDSIA val),0.009354901906625938,<= 0.05,True,K3 board outputs
+K3,dronet_sc,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sd,fp32 cpu,1.1516000013216399,pooled rel-L2 (200 IDSIA val),1.9905342953211186e-07,<= 0.05,True,K3 board outputs
+K3,dronet_sd,fp32 ep,1.1743274953914806,pooled rel-L2 (200 IDSIA val),0.002101924220942759,<= 0.05,True,K3 board outputs
+K3,dronet_sd,fp16 cpu,1.1805354952230118,pooled rel-L2 (200 IDSIA val),0.0001058794650596301,<= 0.05,True,K3 board outputs
+K3,dronet_sd,fp16 ep,0.34997349575860426,pooled rel-L2 (200 IDSIA val),0.002110388324229357,<= 0.05,True,K3 board outputs
+K3,dronet_sd,qdq_s8 cpu,2.111818997946102,pooled rel-L2 (200 IDSIA val),0.013132956009780124,<= 0.05,True,K3 board outputs
+K3,dronet_sd,qdq_s8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sd,qdq_u8 cpu,1.8707540002651513,pooled rel-L2 (200 IDSIA val),0.012150351718945853,<= 0.05,True,K3 board outputs
+K3,dronet_sd,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_se,fp32 cpu,1.681601490417961,pooled rel-L2 (200 IDSIA val),4.20024716322409e-07,<= 0.05,True,K3 board outputs
+K3,dronet_se,fp32 ep,1.9493940053507686,pooled rel-L2 (200 IDSIA val),0.0013447498659051164,<= 0.05,True,K3 board outputs
+K3,dronet_se,fp16 cpu,1.6978924977593124,pooled rel-L2 (200 IDSIA val),0.00154716550635702,<= 0.05,True,K3 board outputs
+K3,dronet_se,fp16 ep,0.4392374903545715,pooled rel-L2 (200 IDSIA val),0.0021248009572748918,<= 0.05,True,K3 board outputs
+K3,dronet_se,qdq_s8 cpu,3.517150500556454,pooled rel-L2 (200 IDSIA val),0.08832216245151947,<= 0.05,False,K3 board outputs
+K3,dronet_se,qdq_s8 ep,0.46981900959508494,pooled rel-L2 (200 IDSIA val),0.08836369863319046,<= 0.05,False,K3 board outputs
+K3,dronet_se,qdq_u8 cpu,2.930820504843723,pooled rel-L2 (200 IDSIA val),0.0727693494820302,<= 0.05,False,K3 board outputs
+K3,dronet_se,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sf,fp32 cpu,1.8110300006810576,pooled rel-L2 (200 IDSIA val),3.6639690009918833e-07,<= 0.05,True,K3 board outputs
+K3,dronet_sf,fp32 ep,1.6324815005646087,pooled rel-L2 (200 IDSIA val),0.0021884565148096993,<= 0.05,True,K3 board outputs
+K3,dronet_sf,fp16 cpu,1.8248210035380907,pooled rel-L2 (200 IDSIA val),0.00018433870042272216,<= 0.05,True,K3 board outputs
+K3,dronet_sf,fp16 ep,0.44538299698615447,pooled rel-L2 (200 IDSIA val),0.0022757164538590438,<= 0.05,True,K3 board outputs
+K3,dronet_sf,qdq_s8 cpu,3.835690498817712,pooled rel-L2 (200 IDSIA val),0.01749709395267122,<= 0.05,True,K3 board outputs
+K3,dronet_sf,qdq_s8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sf,qdq_u8 cpu,3.5505034975358285,pooled rel-L2 (200 IDSIA val),0.014310320542613497,<= 0.05,True,K3 board outputs
+K3,dronet_sf,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sg,fp32 cpu,2.221228503913153,pooled rel-L2 (200 IDSIA val),2.5470025752257317e-07,<= 0.05,True,K3 board outputs
+K3,dronet_sg,fp32 ep,2.230769496236462,pooled rel-L2 (200 IDSIA val),0.0020960596409431266,<= 0.05,True,K3 board outputs
+K3,dronet_sg,fp16 cpu,2.2323524972307496,pooled rel-L2 (200 IDSIA val),9.975301578640459e-05,<= 0.05,True,K3 board outputs
+K3,dronet_sg,fp16 ep,0.5371885054046288,pooled rel-L2 (200 IDSIA val),0.0020868079984433375,<= 0.05,True,K3 board outputs
+K3,dronet_sg,qdq_s8 cpu,4.667461500503123,pooled rel-L2 (200 IDSIA val),0.016746445658919317,<= 0.05,True,K3 board outputs
+K3,dronet_sg,qdq_s8 ep,,,,,False,build fails (abort / op compile failure)
+K3,dronet_sg,qdq_u8 cpu,4.379338002763689,pooled rel-L2 (200 IDSIA val),0.015665330397810946,<= 0.05,True,K3 board outputs
+K3,dronet_sg,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)
+K3,yolov8_nano,fp32 cpu,24.225994995504152,COCO mAP@0.5:0.95 (500),16.98,>= 15.98 (fp32 16.98 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano,fp32 ep,17.38950850267429,COCO mAP@0.5:0.95 (500),,>= 15.98 (fp32 16.98 - 1.0),,
+K3,yolov8_nano,fp16 cpu,24.8893224998028,COCO mAP@0.5:0.95 (500),17.01,>= 15.98 (fp32 16.98 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano,fp16 ep,2.4441505011054687,COCO mAP@0.5:0.95 (500),16.99,>= 15.98 (fp32 16.98 - 1.0),True,K3 EP board outputs
+K3,yolov8_nano,qdq_s8 cpu,68.71215499995742,COCO mAP@0.5:0.95 (500),16.43,>= 15.98 (fp32 16.98 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano,qdq_s8 ep,2.499458998499904,COCO mAP@0.5:0.95 (500),16.17,>= 15.98 (fp32 16.98 - 1.0),True,K3 EP board outputs
+K3,yolov8_nano,qdq_u8 cpu,19.630868002423085,COCO mAP@0.5:0.95 (500),15.23,>= 15.98 (fp32 16.98 - 1.0),False,host ORT CPU EP (same graph)
+K3,yolov8_nano,qdq_u8 ep,,COCO mAP@0.5:0.95 (500),,>= 15.98 (fp32 16.98 - 1.0),False,build fails on this board
+K3,yolov8_nano_sc,fp32 cpu,17.70365949778352,COCO mAP@0.5:0.95 (500),12.52,>= 11.52 (fp32 12.52 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_sc,fp32 ep,10.936122998828068,COCO mAP@0.5:0.95 (500),,>= 11.52 (fp32 12.52 - 1.0),,
+K3,yolov8_nano_sc,fp16 cpu,18.109692508005537,COCO mAP@0.5:0.95 (500),12.55,>= 11.52 (fp32 12.52 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_sc,fp16 ep,2.025786496233195,COCO mAP@0.5:0.95 (500),12.55,>= 11.52 (fp32 12.52 - 1.0),True,K3 EP board outputs
+K3,yolov8_nano_sc,qdq_s8 cpu,51.10070150112733,COCO mAP@0.5:0.95 (500),11.83,>= 11.52 (fp32 12.52 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_sc,qdq_s8 ep,2.103010490827728,COCO mAP@0.5:0.95 (500),12.08,>= 11.52 (fp32 12.52 - 1.0),True,K3 EP board outputs
+K3,yolov8_nano_sc,qdq_u8 cpu,14.166052496875636,COCO mAP@0.5:0.95 (500),11.08,>= 11.52 (fp32 12.52 - 1.0),False,host ORT CPU EP (same graph)
+K3,yolov8_nano_sc,qdq_u8 ep,,COCO mAP@0.5:0.95 (500),,>= 11.52 (fp32 12.52 - 1.0),False,build fails on this board
+K3,yolov8_nano_se,fp32 cpu,32.8116719974787,COCO mAP@0.5:0.95 (500),20.92,>= 19.92 (fp32 20.92 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_se,fp32 ep,22.965132993704174,COCO mAP@0.5:0.95 (500),,>= 19.92 (fp32 20.92 - 1.0),,
+K3,yolov8_nano_se,fp16 cpu,33.33851249772124,COCO mAP@0.5:0.95 (500),20.92,>= 19.92 (fp32 20.92 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_se,fp16 ep,2.6719064990174957,COCO mAP@0.5:0.95 (500),20.92,>= 19.92 (fp32 20.92 - 1.0),True,K3 EP board outputs
+K3,yolov8_nano_se,qdq_s8 cpu,86.49573750881245,COCO mAP@0.5:0.95 (500),19.73,>= 19.92 (fp32 20.92 - 1.0),False,host ORT CPU EP (same graph)
+K3,yolov8_nano_se,qdq_s8 ep,2.6561165068414994,COCO mAP@0.5:0.95 (500),19.67,>= 19.92 (fp32 20.92 - 1.0),False,K3 EP board outputs
+K3,yolov8_nano_se,qdq_u8 cpu,27.129938003781717,COCO mAP@0.5:0.95 (500),18.46,>= 19.92 (fp32 20.92 - 1.0),False,host ORT CPU EP (same graph)
+K3,yolov8_nano_se,qdq_u8 ep,,COCO mAP@0.5:0.95 (500),,>= 19.92 (fp32 20.92 - 1.0),False,build fails on this board
+K3,yolov8_nano_sf,fp32 cpu,40.28780599765014,COCO mAP@0.5:0.95 (500),24.37,>= 23.37 (fp32 24.37 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_sf,fp32 ep,31.164271000307053,COCO mAP@0.5:0.95 (500),,>= 23.37 (fp32 24.37 - 1.0),,
+K3,yolov8_nano_sf,fp16 cpu,40.764319004665595,COCO mAP@0.5:0.95 (500),24.38,>= 23.37 (fp32 24.37 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_sf,fp16 ep,3.056963498238474,COCO mAP@0.5:0.95 (500),24.44,>= 23.37 (fp32 24.37 - 1.0),True,K3 EP board outputs
+K3,yolov8_nano_sf,qdq_s8 cpu,107.33246649760986,COCO mAP@0.5:0.95 (500),22.98,>= 23.37 (fp32 24.37 - 1.0),False,host ORT CPU EP (same graph)
+K3,yolov8_nano_sf,qdq_s8 ep,2.911640993261244,COCO mAP@0.5:0.95 (500),22.69,>= 23.37 (fp32 24.37 - 1.0),False,K3 EP board outputs
+K3,yolov8_nano_sf,qdq_u8 cpu,33.78771650022827,COCO mAP@0.5:0.95 (500),21.78,>= 23.37 (fp32 24.37 - 1.0),False,host ORT CPU EP (same graph)
+K3,yolov8_nano_sf,qdq_u8 ep,,COCO mAP@0.5:0.95 (500),,>= 23.37 (fp32 24.37 - 1.0),False,build fails on this board
+K3,yolov8_nano_sh,fp32 cpu,73.23744349560002,COCO mAP@0.5:0.95 (500),31.63,>= 30.63 (fp32 31.63 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_sh,fp32 ep,48.70665699854726,COCO mAP@0.5:0.95 (500),,>= 30.63 (fp32 31.63 - 1.0),,
+K3,yolov8_nano_sh,fp16 cpu,74.83351100381697,COCO mAP@0.5:0.95 (500),31.61,>= 30.63 (fp32 31.63 - 1.0),True,host ORT CPU EP (same graph)
+K3,yolov8_nano_sh,fp16 ep,4.779527000209782,COCO mAP@0.5:0.95 (500),31.62,>= 30.63 (fp32 31.63 - 1.0),True,K3 EP board outputs
+K3,yolov8_nano_sh,qdq_s8 cpu,166.9135060001281,COCO mAP@0.5:0.95 (500),30.38,>= 30.63 (fp32 31.63 - 1.0),False,host ORT CPU EP (same graph)
+K3,yolov8_nano_sh,qdq_s8 ep,3.98446100007277,COCO mAP@0.5:0.95 (500),30.58,>= 30.63 (fp32 31.63 - 1.0),False,K3 EP board outputs
+K3,yolov8_nano_sh,qdq_u8 cpu,58.851489491644315,COCO mAP@0.5:0.95 (500),28.75,>= 30.63 (fp32 31.63 - 1.0),False,host ORT CPU EP (same graph)
+K3,yolov8_nano_sh,qdq_u8 ep,,COCO mAP@0.5:0.95 (500),,>= 30.63 (fp32 31.63 - 1.0),False,build fails on this board
+K3,fastdepth,fp32 cpu,122.11201100581093,NYU val654 d1 (rel),"[0.7836402712604538, 0.19529794978313061]",>= 0.7636,True,K3 board outputs
+K3,fastdepth,fp32 ep,51.818011997966096,NYU val654 d1 (rel),"[0.7836403322079979, 0.1952979436401188]",>= 0.7636,True,K3 board outputs
+K3,fastdepth,fp16 cpu,120.51065350533463,NYU val654 d1 (rel),"[0.7836218041545746, 0.1952440930381038]",>= 0.7636,True,K3 board outputs
+K3,fastdepth,fp16 ep,11.232442499022,NYU val654 d1 (rel),"[0.7835863631576482, 0.19525837078121533]",>= 0.7636,True,K3 board outputs
+K3,fastdepth,qdq_s8 cpu,142.1116269993945,NYU val654 d1 (rel),"[0.7507841511031018, 0.2071713632937297]",>= 0.7636,False,K3 board outputs
+K3,fastdepth,qdq_s8 ep,10.766643994429614,NYU val654 d1 (rel),"[0.20256513585938962, 0.5254250552423203]",>= 0.7636,False,K3 board outputs
+K3,fastdepth,qdq_u8 cpu,85.883305502648,NYU val654 d1 (rel),"[0.7606703912929851, 0.20292180445342492]",>= 0.7636,False,K3 board outputs
+K3,fastdepth,qdq_u8 ep,,,,,False,build fails (abort / op compile failure)

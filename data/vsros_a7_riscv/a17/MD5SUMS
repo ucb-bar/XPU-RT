@@ -1,0 +1,17 @@
+a36f0369fe7b3815cd553e5620702e22  clip16.npz
+97bf32106707e597b168d07fa86eed60  idsia200_112.npz
+19fe62150754b9e5e06ac67d59752d61  idsia200_128.npz
+bdb6b38691bc131b2ef7ab7bda751b61  idsia200_144.npz
+22654a97f4383adefc94c63347402d65  idsia200_48.npz
+f3a3ca166d0151d4fe8923dbcf7457fb  idsia200_64.npz
+6c9726160f0d51b90808778a9c407733  idsia200_80.npz
+7ac9a2366d5431c75a46e86e0f737ba6  clip16_ref.npy
+f1694804d36864bb464d6fc2dd7ba0f8  da2_nyu654_ref.npy
+3f1545330ed33c1e25c5a7fd498d6574  da2_nyu654_x.npy
+eeb04e5cc4e54eac3ecc22c90af3a460  ref_dronet.npy
+6911dee2d69b41f345cec2376eda01b3  ref_dronet_sb.npy
+52ce9ea5a3c77996c1ae444fc52651d6  ref_dronet_sc.npy
+ff46494110f94a34b83a96f3d9b0b47a  ref_dronet_sd.npy
+eeb04e5cc4e54eac3ecc22c90af3a460  ref_dronet_se.npy
+fd893750487dad77dfa7a0b5d66c8b1b  ref_dronet_sf.npy
+7332a7a60d1507dbecf6db65a68b28d4  ref_dronet_sg.npy

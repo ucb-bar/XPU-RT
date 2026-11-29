@@ -1,0 +1,107 @@
+{
+ "dlm.fp16.cpu": {
+  "mean": 0.0005759564011800144,
+  "pooled": 0.0005770073713269012,
+  "passed": true
+ },
+ "dlm.fp16.ep": {
+  "mean": 0.0009577881732457079,
+  "pooled": 0.0009591614115921457,
+  "passed": true
+ },
+ "dlm.fp32.cpu": {
+  "mean": 5.320751331210528e-07,
+  "pooled": 5.336161748053561e-07,
+  "passed": true
+ },
+ "dlm.fp32.ep": {
+  "mean": 6.517160955034845e-06,
+  "pooled": 6.625578140243332e-06,
+  "passed": true
+ },
+ "dlm.qdq_s8.cpu": {
+  "mean": 0.7958198661222169,
+  "pooled": 0.798777288846295,
+  "passed": false
+ },
+ "dlm.qdq_s8.ep": {
+  "mean": 0.4229444188509929,
+  "pooled": 0.43686688743906954,
+  "passed": false
+ },
+ "svla.fp16.ep": {
+  "mean": 1.02755238467489,
+  "pooled": 1.018348712096219,
+  "passed": false
+ },
+ "svla.fp32.cpu": {
+  "mean": 2.4675064565467392e-06,
+  "pooled": 3.2588914702221475e-06,
+  "passed": true
+ },
+ "svla.fp32.ep": {
+  "mean": 1.0400275802239989,
+  "pooled": 1.0282857463073674,
+  "passed": false
+ },
+ "svla.mixA.mix": {
+  "mean": 1.0159930446095897,
+  "pooled": 1.0124249805793917,
+  "passed": false
+ },
+ "svla.qdq_s8.cpu": {
+  "mean": 1.892111109787854,
+  "pooled": 1.7199952507459366,
+  "passed": false
+ },
+ "svla.qdq_s8.ep": {
+  "mean": 1.241693861792637,
+  "pooled": 1.1871646276120118,
+  "passed": false
+ },
+ "vipl.fp16.cpu": {
+  "mean": 0.000312760552440856,
+  "pooled": 0.00033047688109794147,
+  "passed": true
+ },
+ "vipl.fp32.cpu": {
+  "mean": 1.3399195945132767e-07,
+  "pooled": 1.4518322987484003e-07,
+  "passed": true
+ },
+ "vipl.qdq_s8.cpu": {
+  "mean": 0.01973755123009843,
+  "pooled": 0.024089911468925196,
+  "passed": true
+ },
+ "viplx.fp16.cpu": {
+  "mean": 0.0003130223310835869,
+  "pooled": 0.0003306648109024929,
+  "passed": true
+ },
+ "viplx.fp16.ep": {
+  "mean": 0.0003192073670139275,
+  "pooled": 0.00033729028594698144,
+  "passed": true
+ },
+ "viplx.fp32.cpu": {
+  "mean": 1.3399195945132767e-07,
+  "pooled": 1.4518322987484003e-07,
+  "passed": true
+ },
+ "viplx.fp32.ep": {
+  "mean": 2.1629475436249768e-07,
+  "pooled": 2.2496817070686346e-07,
+  "passed": true
+ },
+ "viplx.qdq_s8.cpu": {
+  "mean": 0.01973755123009843,
+  "pooled": 0.024089911468925196,
+  "passed": true
+ },
+ "viplx.qdq_s8.ep": {
+  "mean": 0.01928015558667028,
+  "pooled": 0.023603118751665035,
+  "passed": true
+ }
+}

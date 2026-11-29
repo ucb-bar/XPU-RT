@@ -1,0 +1,153 @@
+{
+ "mlp_control": {
+  "runtime": "cpu",
+  "precision": "fp32",
+  "median_ms": 0.10367950017098337,
+  "metric": "held-out mean rel-L2 / pooled rel-L2 (1600)",
+  "value": [
+   2.3644508651217025e-06,
+   2.9866074365261273e-07
+  ],
+  "source": "K3 board outputs"
+ },
+ "mlp_control_sa": {
+  "runtime": "cpu",
+  "precision": "fp32",
+  "median_ms": 0.06157899770187214,
+  "metric": "held-out mean rel-L2 / pooled rel-L2 (1600)",
+  "value": [
+   6.40695443733222e-08,
+   7.291603565437988e-08
+  ],
+  "source": "K3 board outputs"
+ },
+ "mlp_control_sd": {
+  "runtime": "ep",
+  "precision": "fp32",
+  "median_ms": 0.1051379949785769,
+  "metric": "held-out mean rel-L2 / pooled rel-L2 (1600)",
+  "value": [
+   2.512149512984631e-06,
+   3.0724801773030885e-07
+  ],
+  "source": "K3 board outputs"
+ },
+ "mlp_control_sf": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.106387997220736,
+  "metric": "held-out mean rel-L2 / pooled rel-L2 (1600)",
+  "value": [
+   0.0006337438446510251,
+   0.0006985851020724475
+  ],
+  "source": "K3 board outputs"
+ },
+ "dronet": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.4359459999250248,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0021248009572748918,
+  "source": "K3 board outputs"
+ },
+ "dronet_sb": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.2840410015778616,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0023329822564071684,
+  "source": "K3 board outputs"
+ },
+ "dronet_sc": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.2822909955284558,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.00242340536176579,
+  "source": "K3 board outputs"
+ },
+ "dronet_sd": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.34997349575860426,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.002110388324229357,
+  "source": "K3 board outputs"
+ },
+ "dronet_se": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.4392374903545715,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0021248009572748918,
+  "source": "K3 board outputs"
+ },
+ "dronet_sf": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.44538299698615447,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0022757164538590438,
+  "source": "K3 board outputs"
+ },
+ "dronet_sg": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.5371885054046288,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0020868079984433375,
+  "source": "K3 board outputs"
+ },
+ "yolov8_nano": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 2.4441505011054687,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 16.99,
+  "source": "K3 EP board outputs"
+ },
+ "yolov8_nano_sc": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 2.025786496233195,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 12.55,
+  "source": "K3 EP board outputs"
+ },
+ "yolov8_nano_se": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 2.6719064990174957,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 20.92,
+  "source": "K3 EP board outputs"
+ },
+ "yolov8_nano_sf": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 3.056963498238474,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 24.44,
+  "source": "K3 EP board outputs"
+ },
+ "yolov8_nano_sh": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 4.779527000209782,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 31.62,
+  "source": "K3 EP board outputs"
+ },
+ "fastdepth": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 11.232442499022,
+  "metric": "NYU val654 d1 (rel)",
+  "value": [
+   0.7835863631576482,
+   0.19525837078121533
+  ],
+  "source": "K3 board outputs"
+ }
+}

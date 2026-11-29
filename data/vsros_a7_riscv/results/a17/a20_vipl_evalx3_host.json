@@ -1,0 +1,30 @@
+{
+ "set": "EVAL-X3 (64 frames, /scratch/dima/ventuno/vipl_w8a8/evalx3.npz)",
+ "runtime": "host ORT 1.32 x86 CPU EP (stands in for the vendor ORT CPU EP builds; EP builds wait for the K3 resume)",
+ "results": {
+  "fp32": {
+   "wp_mean_cm": 4.749989681310835e-05,
+   "wp_p95_cm": 8.265136400047556e-05,
+   "wp_max_cm": 0.00019222497940063477,
+   "path_rel_l2": 1.5875435186409714e-07,
+   "n_gt5cm": 0,
+   "n_gt10cm": 0
+  },
+  "fp16": {
+   "wp_mean_cm": 0.08367607077542935,
+   "wp_p95_cm": 0.1394334093761374,
+   "wp_max_cm": 0.413443557636482,
+   "path_rel_l2": 0.0002996823051836922,
+   "n_gt5cm": 0,
+   "n_gt10cm": 0
+  },
+  "qdq_s8": {
+   "wp_mean_cm": 45.2044306579205,
+   "wp_p95_cm": 182.34804936600673,
+   "wp_max_cm": 373.6418296006843,
+   "path_rel_l2": 0.21537666094515445,
+   "n_gt5cm": 64,
+   "n_gt10cm": 64
+  }
+ }
+}

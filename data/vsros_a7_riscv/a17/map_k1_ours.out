@@ -1,0 +1,20 @@
+/scratch2/dima/vsros_sweep/k3/modelblaster/pipeline/extract_graph.py:1323: RuntimeWarning: overflow encountered in exp
+  silu_out = fv / (np.float32(1.0) + np.exp(-fv).astype(np.float32))
+run_builds ir ['/scratch2/dima/vsros_sweep/a15_chunkfix/build/k1/yolov8_nano/int8'] -> /scratch2/dima/vsros_sweep/a7_riscv/a17/coco_k1/raw_yolov8_nano_k1int8.npz (500, 75600) 14s
+yolov8_nano A11MAP {"build": "raw_yolov8_nano_k1int8", "mAP50_95": 0.15153043631479196, "mAP50": 0.231651877773773, "mAP_small": 0.01891404728085899, "mAP_medium": 0.12108330771848348, "mAP_large": 0.3166798093993928, "n_det": 60093, "n_img": 500}
+/scratch2/dima/vsros_sweep/k3/modelblaster/pipeline/extract_graph.py:1323: RuntimeWarning: overflow encountered in exp
+  silu_out = fv / (np.float32(1.0) + np.exp(-fv).astype(np.float32))
+run_builds ir ['/scratch2/dima/vsros_sweep/a15_chunkfix/build/k1/yolov8_nano_sc/int8'] -> /scratch2/dima/vsros_sweep/a7_riscv/a17/coco_k1/raw_yolov8_nano_sc_k1int8.npz (500, 48384) 12s
+yolov8_nano_sc A11MAP {"build": "raw_yolov8_nano_sc_k1int8", "mAP50_95": 0.1132087155886781, "mAP50": 0.17320037549163647, "mAP_small": 0.004158259915505275, "mAP_medium": 0.06378931665212252, "mAP_large": 0.24099517184254818, "n_det": 55679, "n_img": 500}
+/scratch2/dima/vsros_sweep/k3/modelblaster/pipeline/extract_graph.py:1323: RuntimeWarning: overflow encountered in exp
+  silu_out = fv / (np.float32(1.0) + np.exp(-fv).astype(np.float32))
+run_builds ir ['/scratch2/dima/vsros_sweep/a15_chunkfix/build/k1/yolov8_nano_se/int8'] -> /scratch2/dima/vsros_sweep/a7_riscv/a17/coco_k1/raw_yolov8_nano_se_k1int8.npz (500, 108864) 18s
+yolov8_nano_se A11MAP {"build": "raw_yolov8_nano_se_k1int8", "mAP50_95": 0.19121853139131437, "mAP50": 0.28737119926998056, "mAP_small": 0.025917326657490334, "mAP_medium": 0.15853950246367673, "mAP_large": 0.3782716760321141, "n_det": 71692, "n_img": 500}
+/scratch2/dima/vsros_sweep/k3/modelblaster/pipeline/extract_graph.py:1323: RuntimeWarning: overflow encountered in exp
+  silu_out = fv / (np.float32(1.0) + np.exp(-fv).astype(np.float32))
+run_builds ir ['/scratch2/dima/vsros_sweep/a15_chunkfix/build/k1/yolov8_nano_sf/int8'] -> /scratch2/dima/vsros_sweep/a7_riscv/a17/coco_k1/raw_yolov8_nano_sf_k1int8.npz (500, 148176) 20s
+yolov8_nano_sf A11MAP {"build": "raw_yolov8_nano_sf_k1int8", "mAP50_95": 0.22030368856317956, "mAP50": 0.3254679506244446, "mAP_small": 0.041080685029229444, "mAP_medium": 0.19816531959740769, "mAP_large": 0.41045725962786606, "n_det": 75614, "n_img": 500}
+/scratch2/dima/vsros_sweep/k3/modelblaster/pipeline/extract_graph.py:1323: RuntimeWarning: overflow encountered in exp
+  silu_out = fv / (np.float32(1.0) + np.exp(-fv).astype(np.float32))
+run_builds ir ['/scratch2/dima/vsros_sweep/a15_chunkfix/build/k1/yolov8_nano_sh/int8'] -> /scratch2/dima/vsros_sweep/a7_riscv/a17/coco_k1/raw_yolov8_nano_sh_k1int8.npz (500, 302400) 64s
+yolov8_nano_sh A11MAP {"build": "raw_yolov8_nano_sh_k1int8", "mAP50_95": 0.29981965704020713, "mAP50": 0.4342797624555645, "mAP_small": 0.08261047404372647, "mAP_medium": 0.3144562388132892, "mAP_large": 0.5086068099167528, "n_det": 75801, "n_img": 500}
