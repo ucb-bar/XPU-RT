@@ -14,7 +14,7 @@ spec = json.load(open(spec_p))["networks"]
 ape = {n for n, v in spec.items() if "period" not in v}
 txt = open(out_p, errors="replace").read()
 res = {"cell": cell, "arm": arm, "rep": rep, "ok": False}
-if arm == "xpurt":
+if arm in ("xpurt", "cpsat"):
     m = re.search(r"MODELBLASTER_XPURT_TRACE_BEGIN[^\n]*\n(.*?)\n[^\n]*MODELBLASTER_XPURT_TRACE_END", txt, re.S)
     if not m:
         res["why"] = "no trace"; print(json.dumps(res)); sys.exit(0)
@@ -67,7 +67,7 @@ else:
     # sum/abs_sum/min/max. Compare with the build's test_golden.bin (int8): max_abs_err over what
     # is printed; a summary mismatch is reported as max_abs_err = -1 (unknown, != golden).
     import os, numpy as np
-    gdir = os.path.join(os.path.dirname(out_p), "..", "..", "bins", cell, "golden")
+    gdir = os.path.join("/scratch2/dima/vsros_sweep/k1/bins", cell, "golden")
     errs = {}
     for net, blk in re.findall(r"MODELBLASTER_OUTPUT_BEGIN \[(\w+)\] ===\n(.*?)=== MODELBLASTER_OUTPUT_END", txt, re.S):
         gp = os.path.join(gdir, net + ".bin")

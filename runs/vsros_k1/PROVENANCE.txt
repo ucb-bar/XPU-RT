@@ -1,0 +1,261 @@
+vsros_sweep K1 provenance, written 2026-11-29T10:16:57+00:00
+== code
+/scratch2/dima/vsros_sweep/k1/xpurt: branch vsros-k1 HEAD 87e9d775d4ca8691d00be571907ab112f2738b77 (cpsat warm-best: XPURT_CPSAT_FALLBACK=hint returns the hint when CP-SAT finds no schedule within the cap)
+  tracked changes: 0
+/scratch2/dima/vsros_sweep/k1/modelblaster: branch vsros-k1 HEAD 51e4f1bcac6048d978e983a9395f7a3e695daec4 (harness_k3ir: README, gate scripts and plan tools)
+  tracked changes: 0
+XPU-RT 4a86c2b = k3-models-sched-fixes (clean ucb-bar/XPU-RT history); ModelBlaster 51e4f1bc = k3-models-xpurt (the pin's line). Worktrees made with git worktree add from /scratch2/dima/land/{XPU-RT,modelblaster}.
+ViNT (not used: int8 extract fails on the clean tree): upstream visualnav-transformer dca7981
+== toolchain / env
+CROSS /scratch2/dima/misc_sw/merlin/riscv-tools-spacemit/spacemit-toolchain-linux-glibc-x86_64-v1.1.2/bin/riscv64-unknown-linux-gnu- (riscv64-unknown-linux-gnu-gcc (g56971dcbea2) 14.3.0)
+python /scratch2/dima/k3_rt/venv/bin/python (Python 3.11.18); ortools 9.15.6755
+board g++: g++ (Bianbu 14.2.0-19ubuntu2bb3) 14.2.0
+== study scripts (md5)
+ac10480c494156bbec705a0bd88651d8  scripts/after_a1b.sh
+091f1221313d942dbbc9b62ece47b385  scripts/after_a1.sh
+bd551c62c1ff96d8ad1dfd6e93207b96  scripts/build_cell.sh
+8e7d3526f00b2b2daefa2392b040bd91  scripts/build_cpsat.sh
+4591b7863fa88878929eb57a077e590f  scripts/campaign.sh
+d4bc2607b293c7b16eaca4434bdf381c  scripts/cpsat_build_all.sh
+d4769802f502e4e12f789e4bc8602b90  scripts/host_build_all.sh
+ae8b46a6d6e22b21d7b4f3800458ef36  scripts/idle_check.sh
+92d8812ab000e6d597aa38280bd6c027  scripts/presolve.sh
+0561521a2a3843129e0b844171d77e26  scripts/profile_all.sh
+028a90528cb1ace6b35fb3356cbb0c73  scripts/provenance.sh
+512d0b2594a75b96f002cf62ea4ca30d  scripts/reparse_all.sh
+60c7ed5e65161f26d21c2637b18054cc  scripts/run_cell.sh
+482b4e9caa28ede3e82a1d3382f627a5  scripts/analyze.py
+5c931fb3065081fc88086ca6d244fee7  scripts/compare_sets.py
+b4d012792fa95d1ed4817e215980b603  scripts/mk_ros_registry.py
+04092be5839261e1e886f186628416ed  scripts/mk_specs_k1_a1.py
+13fc4f58f55c7ca8bfc657f43aab9864  scripts/mk_specs_k1.py
+8502863e27a46423f3644a9c112f9c2c  scripts/parse_run.py
+ce252ce368d97014a7ef1289d18b8d03  scripts/ros_nets.py
+39305eac4d8cc998e684805c11565e94  ros/ros2_k1_vs.cpp
+8c1f525da60000363df5959f37fcc2a1  env.sh
+== specs (md5)
+e1acfd2cfe78065f48db7fc9afc9d9ed  networks_k1v_3net_hetero.json
+40e2968906ac6293351eba349cbc49e1  networks_k1v_3net_quad.json
+04b9dad18ad6c40220b3b5d543ef21b2  networks_k1v_bimodal_hetero.json
+5f645ce9a9c276c0f669d515634c96a1  networks_k1v_bimodal_quad.json
+725a21331a57f713e19ce2fe8cfa8b1a  networks_k1v_control_mix_hetero.json
+469a65c6499c2d50150b89c28baadca8  networks_k1v_control_mix_quad.json
+a7464f41af9e02705fcfc8b4810f870c  networks_k1v_depth_contended_hetero.json
+269b2e6aef8e16cc6a11216310f78f85  networks_k1v_depth_contended_quad.json
+266032c3837e2f5de67cf7b7b5168f90  networks_k1v_perception_heavy_hetero.json
+0346218b5c49df06a6a66979cce52b32  networks_k1v_perception_heavy_quad.json
+740654969234a7def28af246259fa108  networks_k1v_saturation_hetero.json
+8a495dfd03f3f4bda1fabe3f927fbe8c  networks_k1v_saturation_quad.json
+a2483d737060013f5e4da12a1fbf59bc  networks_k1v_scale_ladder_hetero.json
+4b2fcbd9feb293b37c43f71ad34d9626  networks_k1v_scale_ladder_quad.json
+ac712a1f544892e1668498c31a78fbf2  networks_k1v_tight_loop_hot_hetero.json
+d3eca5af5771ece01c9dfe889fa81b60  networks_k1v_tight_loop_hot_quad.json
+757da50ee8d160302cd4636272a6ca03  periods_table.json
+== profiles (solver inputs; md5)
+6cfcc3f982bf9be1e18afb28e7c24858  profile/rvv_x60_c0/spacemit_x60/dronet/dronet.int8/dronet_spacemit_x60_rvv_x60_c0_dronet.int8/topo_0/results.csv
+c87c478fbd035a32b4133eafbb2d7569  profile/rvv_x60_c0/spacemit_x60/dronet_sb/dronet_sb.int8/dronet_sb_spacemit_x60_rvv_x60_c0_dronet_sb.int8/topo_0/results.csv
+46253bad1ec64801137cc1f5c7aa1935  profile/rvv_x60_c0/spacemit_x60/dronet_sc/dronet_sc.int8/dronet_sc_spacemit_x60_rvv_x60_c0_dronet_sc.int8/topo_0/results.csv
+6b2fabee67fa1c211a2bdcb819a9fb95  profile/rvv_x60_c0/spacemit_x60/dronet_sd/dronet_sd.int8/dronet_sd_spacemit_x60_rvv_x60_c0_dronet_sd.int8/topo_0/results.csv
+7b927d9be7fb4ba805d238bf9d23972a  profile/rvv_x60_c0/spacemit_x60/dronet_se/dronet_se.int8/dronet_se_spacemit_x60_rvv_x60_c0_dronet_se.int8/topo_0/results.csv
+4c644d9d6e1cc1b78a477cfdcdf4c689  profile/rvv_x60_c0/spacemit_x60/dronet_sf/dronet_sf.int8/dronet_sf_spacemit_x60_rvv_x60_c0_dronet_sf.int8/topo_0/results.csv
+4908d92eb14be0125473187a234ef64e  profile/rvv_x60_c0/spacemit_x60/dronet_sg/dronet_sg.int8/dronet_sg_spacemit_x60_rvv_x60_c0_dronet_sg.int8/topo_0/results.csv
+1f823dee7856f77fc0509dc77bba8688  profile/rvv_x60_c0/spacemit_x60/fastdepth/fastdepth.int8/fastdepth_spacemit_x60_rvv_x60_c0_fastdepth.int8/topo_0/results.csv
+8b36728e3b782a1c57c0f98f5483e365  profile/rvv_x60_c0/spacemit_x60/mlp_control/mlp_control.int8/mlp_control_spacemit_x60_rvv_x60_c0_mlp_control.int8/topo_0/results.csv
+9ad567c051834708be215d3d512c0ab9  profile/rvv_x60_c0/spacemit_x60/mlp_control_sa/mlp_control_sa.int8/mlp_control_sa_spacemit_x60_rvv_x60_c0_mlp_control_sa.int8/topo_0/results.csv
+670c678b78bd31aa2dc35dd9469aeb5b  profile/rvv_x60_c0/spacemit_x60/mlp_control_sd/mlp_control_sd.int8/mlp_control_sd_spacemit_x60_rvv_x60_c0_mlp_control_sd.int8/topo_0/results.csv
+3df0fa0a77f71b9357b017f80a0f25e5  profile/rvv_x60_c0/spacemit_x60/mlp_control_sf/mlp_control_sf.int8/mlp_control_sf_spacemit_x60_rvv_x60_c0_mlp_control_sf.int8/topo_0/results.csv
+0586f4dfc1392b1bb54220bfdad2ac25  profile/rvv_x60_c0/spacemit_x60/yolov8_nano_sc/yolov8_nano_sc.int8/yolov8_nano_sc_spacemit_x60_rvv_x60_c0_yolov8_nano_sc.int8/topo_0/results.csv
+9cf3311cd6308e5f507a4ce7ec55e8db  profile/rvv_x60_c0/spacemit_x60/yolov8_nano_se/yolov8_nano_se.int8/yolov8_nano_se_spacemit_x60_rvv_x60_c0_yolov8_nano_se.int8/topo_0/results.csv
+609f58d5b1825d2bb67fc101f63c5543  profile/rvv_x60_c0/spacemit_x60/yolov8_nano_sf/yolov8_nano_sf.int8/yolov8_nano_sf_spacemit_x60_rvv_x60_c0_yolov8_nano_sf.int8/topo_0/results.csv
+768b97ca74b0a35f3a82988c13330e6c  profile/rvv_x60_c0/spacemit_x60/yolov8_nano_sh/yolov8_nano_sh.int8/yolov8_nano_sh_spacemit_x60_rvv_x60_c0_yolov8_nano_sh.int8/topo_0/results.csv
+57a26c50366ccd3ce0b51d5a774a5d8f  profile/rvv_x60_c0/spacemit_x60/yolov8_nano/yolov8_nano.int8/yolov8_nano_spacemit_x60_rvv_x60_c0_yolov8_nano.int8/topo_0/results.csv
+f39523e779f92f4d1a60f4c4f3cb19de  profile/rvv_x60_c1/spacemit_x60/dronet/dronet.int8/dronet_spacemit_x60_rvv_x60_c1_dronet.int8/topo_0/results.csv
+1942190511679a32275f3b4f45d22c04  profile/rvv_x60_c1/spacemit_x60/dronet_sb/dronet_sb.int8/dronet_sb_spacemit_x60_rvv_x60_c1_dronet_sb.int8/topo_0/results.csv
+784caa63763640f747bcb39683403707  profile/rvv_x60_c1/spacemit_x60/dronet_sc/dronet_sc.int8/dronet_sc_spacemit_x60_rvv_x60_c1_dronet_sc.int8/topo_0/results.csv
+5abd0859b22d3f63f3c60671f42208ae  profile/rvv_x60_c1/spacemit_x60/dronet_sd/dronet_sd.int8/dronet_sd_spacemit_x60_rvv_x60_c1_dronet_sd.int8/topo_0/results.csv
+83a2070b898d6e1abf6145dc2409c7c1  profile/rvv_x60_c1/spacemit_x60/dronet_se/dronet_se.int8/dronet_se_spacemit_x60_rvv_x60_c1_dronet_se.int8/topo_0/results.csv
+a417ceb4b300a01f35cb8dbd4afe26a2  profile/rvv_x60_c1/spacemit_x60/dronet_sf/dronet_sf.int8/dronet_sf_spacemit_x60_rvv_x60_c1_dronet_sf.int8/topo_0/results.csv
+3f3eb3f6b0bd46dc5096782299e2c692  profile/rvv_x60_c1/spacemit_x60/dronet_sg/dronet_sg.int8/dronet_sg_spacemit_x60_rvv_x60_c1_dronet_sg.int8/topo_0/results.csv
+66533c0ec986e8b4ab51babe13b50c57  profile/rvv_x60_c1/spacemit_x60/fastdepth/fastdepth.int8/fastdepth_spacemit_x60_rvv_x60_c1_fastdepth.int8/topo_0/results.csv
+91d00f04f14c546a7a406f43a69c9d46  profile/rvv_x60_c1/spacemit_x60/mlp_control/mlp_control.int8/mlp_control_spacemit_x60_rvv_x60_c1_mlp_control.int8/topo_0/results.csv
+5ae9f3591005c98c8485c149f5f71ea0  profile/rvv_x60_c1/spacemit_x60/mlp_control_sa/mlp_control_sa.int8/mlp_control_sa_spacemit_x60_rvv_x60_c1_mlp_control_sa.int8/topo_0/results.csv
+c3ab3e229ca47a388f87d069002a2261  profile/rvv_x60_c1/spacemit_x60/mlp_control_sd/mlp_control_sd.int8/mlp_control_sd_spacemit_x60_rvv_x60_c1_mlp_control_sd.int8/topo_0/results.csv
+6793db63a5e54aec69423383759ee319  profile/rvv_x60_c1/spacemit_x60/mlp_control_sf/mlp_control_sf.int8/mlp_control_sf_spacemit_x60_rvv_x60_c1_mlp_control_sf.int8/topo_0/results.csv
+6cc8db7df2d9391a38be6e3c76200d97  profile/rvv_x60_c1/spacemit_x60/yolov8_nano_sc/yolov8_nano_sc.int8/yolov8_nano_sc_spacemit_x60_rvv_x60_c1_yolov8_nano_sc.int8/topo_0/results.csv
+6fb3028c40dc163718092110424b84d8  profile/rvv_x60_c1/spacemit_x60/yolov8_nano_se/yolov8_nano_se.int8/yolov8_nano_se_spacemit_x60_rvv_x60_c1_yolov8_nano_se.int8/topo_0/results.csv
+b077a2cff67180b70fd219d6462d6b11  profile/rvv_x60_c1/spacemit_x60/yolov8_nano_sf/yolov8_nano_sf.int8/yolov8_nano_sf_spacemit_x60_rvv_x60_c1_yolov8_nano_sf.int8/topo_0/results.csv
+9da3a645376a60f14fb2c44d9711b95a  profile/rvv_x60_c1/spacemit_x60/yolov8_nano_sh/yolov8_nano_sh.int8/yolov8_nano_sh_spacemit_x60_rvv_x60_c1_yolov8_nano_sh.int8/topo_0/results.csv
+dffd49976d947ef782f26871f8772110  profile/rvv_x60_c1/spacemit_x60/yolov8_nano/yolov8_nano.int8/yolov8_nano_spacemit_x60_rvv_x60_c1_yolov8_nano.int8/topo_0/results.csv
+== dispatch graphs (md5)
+9d58564318f8947b0124b04c3a73c2a8  vmfb/dronet_sb/spacemit_x60/rvv_x60/dronet_sb.int8/dronet_sb.int8_dispatch_graph.json
+9d58564318f8947b0124b04c3a73c2a8  vmfb/dronet_sc/spacemit_x60/rvv_x60/dronet_sc.int8/dronet_sc.int8_dispatch_graph.json
+9d58564318f8947b0124b04c3a73c2a8  vmfb/dronet_sd/spacemit_x60/rvv_x60/dronet_sd.int8/dronet_sd.int8_dispatch_graph.json
+9d58564318f8947b0124b04c3a73c2a8  vmfb/dronet_se/spacemit_x60/rvv_x60/dronet_se.int8/dronet_se.int8_dispatch_graph.json
+9d58564318f8947b0124b04c3a73c2a8  vmfb/dronet_sf/spacemit_x60/rvv_x60/dronet_sf.int8/dronet_sf.int8_dispatch_graph.json
+9d58564318f8947b0124b04c3a73c2a8  vmfb/dronet_sg/spacemit_x60/rvv_x60/dronet_sg.int8/dronet_sg.int8_dispatch_graph.json
+9d58564318f8947b0124b04c3a73c2a8  vmfb/dronet/spacemit_x60/rvv_x60/dronet.int8/dronet.int8_dispatch_graph.json
+abf3280d516a9f1ccf66b012694131d6  vmfb/fastdepth/spacemit_x60/rvv_x60/fastdepth.int8/fastdepth.int8_dispatch_graph.json
+ccc9995b1e8b8e31234cb730b753cdcb  vmfb/mlp_control_sa/spacemit_x60/rvv_x60/mlp_control_sa.int8/mlp_control_sa.int8_dispatch_graph.json
+ccc9995b1e8b8e31234cb730b753cdcb  vmfb/mlp_control_sd/spacemit_x60/rvv_x60/mlp_control_sd.int8/mlp_control_sd.int8_dispatch_graph.json
+ccc9995b1e8b8e31234cb730b753cdcb  vmfb/mlp_control_sf/spacemit_x60/rvv_x60/mlp_control_sf.int8/mlp_control_sf.int8_dispatch_graph.json
+ccc9995b1e8b8e31234cb730b753cdcb  vmfb/mlp_control/spacemit_x60/rvv_x60/mlp_control.int8/mlp_control.int8_dispatch_graph.json
+f2b0985bbeacba27b102ec4c2c9a9c24  vmfb/yolov8_nano_sc/spacemit_x60/rvv_x60/yolov8_nano_sc.int8/yolov8_nano_sc.int8_dispatch_graph.json
+f2b0985bbeacba27b102ec4c2c9a9c24  vmfb/yolov8_nano_se/spacemit_x60/rvv_x60/yolov8_nano_se.int8/yolov8_nano_se.int8_dispatch_graph.json
+f2b0985bbeacba27b102ec4c2c9a9c24  vmfb/yolov8_nano_sf/spacemit_x60/rvv_x60/yolov8_nano_sf.int8/yolov8_nano_sf.int8_dispatch_graph.json
+f2b0985bbeacba27b102ec4c2c9a9c24  vmfb/yolov8_nano_sh/spacemit_x60/rvv_x60/yolov8_nano_sh.int8/yolov8_nano_sh.int8_dispatch_graph.json
+f2b0985bbeacba27b102ec4c2c9a9c24  vmfb/yolov8_nano/spacemit_x60/rvv_x60/yolov8_nano.int8/yolov8_nano.int8_dispatch_graph.json
+== staged IRs (md5 of graph.json / weights.npz / io.npz)
+f9b610d26f1b4f5cd05fbc99aa605482  dronet/int8/graph.json
+a9ad4f2a6236a779fcd99f5eaac02ed7  dronet_sb/int8/graph.json
+3ef56d4314d6a300d074ab4b2bd494c1  dronet_sc/int8/graph.json
+81f5977cfd4f5a935aa180b535a9946d  dronet_sd/int8/graph.json
+3c8cac1a20eac2e5d9acbc478e9c9ebe  dronet_se/int8/graph.json
+ad3a8afbfa6a859622a3bdf4a79a0fe1  dronet_sf/int8/graph.json
+6dd8d13848003dbd53455ed483c2b3a6  dronet_sg/int8/graph.json
+00b331d882e22ec8975305d379ddd31b  fastdepth/int8/graph.json
+15c716b234834f00434e0acd6cf9768f  mlp_control/int8/graph.json
+1ace017d945fef707a20448f71492bb0  mlp_control_sa/int8/graph.json
+0b35276057b035c4413af71cd935329e  mlp_control_sd/int8/graph.json
+3a55473a0b488c21b8c5af3920e267ae  mlp_control_sf/int8/graph.json
+7cd428f93baf1a5414b5138b3abedd59  yolov8_nano/int8/graph.json
+b3f69c5e9c4c8e0389c978f3b8de08f2  yolov8_nano_sc/int8/graph.json
+fb22f881e9d67eeb25f9de5c35c05c88  yolov8_nano_se/int8/graph.json
+f8a5743995a2bb90655345dff1023b71  yolov8_nano_sf/int8/graph.json
+62fac3874bcb4a099447b6c66eab6546  yolov8_nano_sh/int8/graph.json
+844039a95555043dad24f9b2172cf277  dronet/int8/weights.npz
+c4ef875a6c9db150a594ae274a49af06  dronet_sb/int8/weights.npz
+b023d1a62f66d3964c8905e49259040f  dronet_sc/int8/weights.npz
+72621089ad4aa552e61c335e479176f3  dronet_sd/int8/weights.npz
+844039a95555043dad24f9b2172cf277  dronet_se/int8/weights.npz
+2176f3d85c41903d06087407bb86ca3c  dronet_sf/int8/weights.npz
+afead9c051ac30e63fda1c5cb183a83c  dronet_sg/int8/weights.npz
+d54edc949db9f04934f004a75b591f36  fastdepth/int8/weights.npz
+ac2251545806cc0939e0968c11c3a24d  mlp_control/int8/weights.npz
+5612383eef4fd52ceb865d7c66537800  mlp_control_sa/int8/weights.npz
+ac2251545806cc0939e0968c11c3a24d  mlp_control_sd/int8/weights.npz
+bd1c039e8bf94d03c2ae2feff78b646f  mlp_control_sf/int8/weights.npz
+d9af0baa6c007ec94fd403103c4d03a1  yolov8_nano/int8/weights.npz
+55229294c548fc1cc440a3e68899c603  yolov8_nano_sc/int8/weights.npz
+54a465db9316fa0393c7eb4dacaaf541  yolov8_nano_se/int8/weights.npz
+3a40a12d4e6d950647139d74e2ef4dec  yolov8_nano_sf/int8/weights.npz
+a62e9939244a5fff7228e424d2c6e025  yolov8_nano_sh/int8/weights.npz
+3592f35f5d5a4752a3b6149195b17e0c  dronet/int8/io.npz
+e0418868c5907ccedd61f8c2feae35a9  dronet_sb/int8/io.npz
+556f89386b9e4da2cf3c4881ae419695  dronet_sc/int8/io.npz
+c6558b4af71134ce24cec9fd15bd08be  dronet_sd/int8/io.npz
+3592f35f5d5a4752a3b6149195b17e0c  dronet_se/int8/io.npz
+0911fc8429696b397f0719cabe51cc56  dronet_sf/int8/io.npz
+a1ae184188b3ece8db43cd1d0aea88f3  dronet_sg/int8/io.npz
+2a2795e4ea1d80d1a837a846ce8067ac  fastdepth/int8/io.npz
+c8240fe831d06f18fbeccb28ffda7f1d  mlp_control/int8/io.npz
+20cc44dbbcf12363f02a42d560dccce7  mlp_control_sa/int8/io.npz
+c8240fe831d06f18fbeccb28ffda7f1d  mlp_control_sd/int8/io.npz
+ea0bd1680e49c842bfda44b9a8e4afe7  mlp_control_sf/int8/io.npz
+4975a85f0df29f4749f6976d3384f89d  yolov8_nano/int8/io.npz
+38435c6f1af50648e30b8ad56b791561  yolov8_nano_sc/int8/io.npz
+274f0bc32123db4a90ca880f7b0fcb02  yolov8_nano_se/int8/io.npz
+544f2bb423626f9f8bc6c863cdbc27f0  yolov8_nano_sf/int8/io.npz
+a3514889c1628c0e40be2626d5af948a  yolov8_nano_sh/int8/io.npz
+== binaries
+-- k1v_3net_hetero
+382f143a9649777628019025c0d700c9  bins/k1v_3net_hetero/xpurt_k1v_3net_hetero
+969b5b0e386768cb6cc7b101cec62583  bins/k1v_3net_hetero/sched_k1v_3net_hetero.json
+  ros (board-linked): cd8fe2b5334c4903b90efb8baa978ee3  ros2_k1v_3net_hetero
+  ros objects (= walker build objects, md5 in bins/k1v_3net_hetero/ros_objs/objs.md5): d61933ce3d2496171f5a21bb0d90392c
+-- k1v_3net_quad
+f0c82c8884c8c3fafc9b285f85f4ffeb  bins/k1v_3net_quad/xpurt_k1v_3net_quad
+f9ac1daac5ca66c642f7336e187eaf7a  bins/k1v_3net_quad/sched_k1v_3net_quad.json
+  ros (board-linked): cd8fe2b5334c4903b90efb8baa978ee3  ros2_k1v_3net_quad
+  ros objects (= walker build objects, md5 in bins/k1v_3net_quad/ros_objs/objs.md5): d61933ce3d2496171f5a21bb0d90392c
+-- k1v_bimodal_hetero
+505351b36add0d7649e52a59bbd3f0ce  bins/k1v_bimodal_hetero/xpurt_k1v_bimodal_hetero
+45270c8af5dda64a404a134530c7f9a2  bins/k1v_bimodal_hetero/sched_k1v_bimodal_hetero.json
+  ros (board-linked): 8214431124345a45886b5cd22fe222f2  ros2_k1v_bimodal_hetero
+  ros objects (= walker build objects, md5 in bins/k1v_bimodal_hetero/ros_objs/objs.md5): 2e3ba587bfae5b1d297e7824d30ed3f9
+-- k1v_bimodal_quad
+f0bb34108ce753e107053e305d252a4f  bins/k1v_bimodal_quad/xpurt_k1v_bimodal_quad
+d0d0be998364cbb1f1f620589a048ca1  bins/k1v_bimodal_quad/sched_k1v_bimodal_quad.json
+  ros (board-linked): 8214431124345a45886b5cd22fe222f2  ros2_k1v_bimodal_quad
+  ros objects (= walker build objects, md5 in bins/k1v_bimodal_quad/ros_objs/objs.md5): 2e3ba587bfae5b1d297e7824d30ed3f9
+-- k1v_control_mix_hetero
+bdeee69aa855f33acda6894f251dee4f  bins/k1v_control_mix_hetero/xpurt_k1v_control_mix_hetero
+1206a76230020a28cf8bff75fa3e387a  bins/k1v_control_mix_hetero/sched_k1v_control_mix_hetero.json
+  ros (board-linked): 21f7af86b219dccd7e3502191e430d9e  ros2_k1v_control_mix_hetero
+  ros objects (= walker build objects, md5 in bins/k1v_control_mix_hetero/ros_objs/objs.md5): aa916036d4bbd80bb5bbc3fcbdd4c679
+-- k1v_control_mix_quad
+850f1df8da746d0a2fe18a19210ce30f  bins/k1v_control_mix_quad/xpurt_k1v_control_mix_quad
+0fff24f055fbd5d5c9bb3cc50037530c  bins/k1v_control_mix_quad/sched_k1v_control_mix_quad.json
+  ros (board-linked): 21f7af86b219dccd7e3502191e430d9e  ros2_k1v_control_mix_quad
+  ros objects (= walker build objects, md5 in bins/k1v_control_mix_quad/ros_objs/objs.md5): aa916036d4bbd80bb5bbc3fcbdd4c679
+-- k1v_depth_contended_hetero
+dfc487016bd9b76943852b486995deb0  bins/k1v_depth_contended_hetero/xpurt_k1v_depth_contended_hetero
+b934e79e2e7bd477b79e68e186edb907  bins/k1v_depth_contended_hetero/sched_k1v_depth_contended_hetero.json
+  ros (board-linked): 384ba102ae253d04d3456325d14d2e2f  ros2_k1v_depth_contended_hetero
+  ros objects (= walker build objects, md5 in bins/k1v_depth_contended_hetero/ros_objs/objs.md5): 5f45c9f72ff4c22b1cd73a1c79d23bc9
+-- k1v_depth_contended_quad
+d2c8ae17b800464aa6264d8941dc0846  bins/k1v_depth_contended_quad/xpurt_k1v_depth_contended_quad
+a2c8b5d763f6b701eb9c85d3425c0996  bins/k1v_depth_contended_quad/sched_k1v_depth_contended_quad.json
+  ros (board-linked): 384ba102ae253d04d3456325d14d2e2f  ros2_k1v_depth_contended_quad
+  ros objects (= walker build objects, md5 in bins/k1v_depth_contended_quad/ros_objs/objs.md5): 5f45c9f72ff4c22b1cd73a1c79d23bc9
+-- k1v_perception_heavy_hetero
+5f2d2fd9a49680c29d467693d42d159f  bins/k1v_perception_heavy_hetero/xpurt_k1v_perception_heavy_hetero
+07adcd9e196683277ba9a6944d3fc2b8  bins/k1v_perception_heavy_hetero/sched_k1v_perception_heavy_hetero.json
+  ros (board-linked): a25136366e683fed63f376d510d28888  ros2_k1v_perception_heavy_hetero
+  ros objects (= walker build objects, md5 in bins/k1v_perception_heavy_hetero/ros_objs/objs.md5): 002b878ea5981a8dc442a118affb46cb
+-- k1v_perception_heavy_quad
+9ccc0180ba6558e6abca8ac3d96a9304  bins/k1v_perception_heavy_quad/xpurt_k1v_perception_heavy_quad
+5a29d81dd6107419ab0115165e5d770e  bins/k1v_perception_heavy_quad/sched_k1v_perception_heavy_quad.json
+  ros (board-linked): a25136366e683fed63f376d510d28888  ros2_k1v_perception_heavy_quad
+  ros objects (= walker build objects, md5 in bins/k1v_perception_heavy_quad/ros_objs/objs.md5): 002b878ea5981a8dc442a118affb46cb
+-- k1v_saturation_hetero
+5db356652b4e44225d091e3fe27ddce3  bins/k1v_saturation_hetero/xpurt_k1v_saturation_hetero
+76c324e868d22ae6327ea1e909f31857  bins/k1v_saturation_hetero/sched_k1v_saturation_hetero.json
+  ros (board-linked): 02f0f65de335497c9ca8aef2dec0b44c  ros2_k1v_saturation_hetero
+  ros objects (= walker build objects, md5 in bins/k1v_saturation_hetero/ros_objs/objs.md5): 5a8b45c95bbc227818da73665a626323
+-- k1v_saturation_quad
+eac5e01b3268ab523d08977216c70d16  bins/k1v_saturation_quad/xpurt_k1v_saturation_quad
+e987c277631a7597a598cd15f76038f7  bins/k1v_saturation_quad/sched_k1v_saturation_quad.json
+  ros (board-linked): 02f0f65de335497c9ca8aef2dec0b44c  ros2_k1v_saturation_quad
+  ros objects (= walker build objects, md5 in bins/k1v_saturation_quad/ros_objs/objs.md5): 5a8b45c95bbc227818da73665a626323
+-- k1v_scale_ladder_hetero
+af78574248c09e0f457c2dc4c323aed6  bins/k1v_scale_ladder_hetero/xpurt_k1v_scale_ladder_hetero
+8a6435e3a28622e5eddd9b26de210b87  bins/k1v_scale_ladder_hetero/sched_k1v_scale_ladder_hetero.json
+  ros (board-linked): b492c3ae15e5ad112b0d801196f89e07  ros2_k1v_scale_ladder_hetero
+  ros objects (= walker build objects, md5 in bins/k1v_scale_ladder_hetero/ros_objs/objs.md5): 108ebd294c37e9192c9f4f46ab82f27c
+-- k1v_scale_ladder_quad
+eb645f7944f1540059abd3146449c329  bins/k1v_scale_ladder_quad/xpurt_k1v_scale_ladder_quad
+bccbfc3bbcdc946b42f452da7f5cd829  bins/k1v_scale_ladder_quad/sched_k1v_scale_ladder_quad.json
+  ros (board-linked): b492c3ae15e5ad112b0d801196f89e07  ros2_k1v_scale_ladder_quad
+  ros objects (= walker build objects, md5 in bins/k1v_scale_ladder_quad/ros_objs/objs.md5): 108ebd294c37e9192c9f4f46ab82f27c
+-- k1v_tight_loop_hot_hetero
+59cdd3d67b9e3917321153222a75abef  bins/k1v_tight_loop_hot_hetero/xpurt_k1v_tight_loop_hot_hetero
+4fcc03322b382941e71244136d966fa7  bins/k1v_tight_loop_hot_hetero/sched_k1v_tight_loop_hot_hetero.json
+  ros (board-linked): 50c177d95314abc25500f4856d436aff  ros2_k1v_tight_loop_hot_hetero
+  ros objects (= walker build objects, md5 in bins/k1v_tight_loop_hot_hetero/ros_objs/objs.md5): 37e30d3b493eabd4f732a7aa61f668a0
+-- k1v_tight_loop_hot_quad
+0a02e47f4f319774c1f2756a7423cc4c  bins/k1v_tight_loop_hot_quad/xpurt_k1v_tight_loop_hot_quad
+f60ce4dc453636ba07870dad017ecdfa  bins/k1v_tight_loop_hot_quad/sched_k1v_tight_loop_hot_quad.json
+  ros (board-linked): 50c177d95314abc25500f4856d436aff  ros2_k1v_tight_loop_hot_quad
+  ros objects (= walker build objects, md5 in bins/k1v_tight_loop_hot_quad/ros_objs/objs.md5): 37e30d3b493eabd4f732a7aa61f668a0
+== board state
+Linux k1 6.6.63 #2.2.6.3 SMP PREEMPT Thu Jul 17 11:38:53 UTC 2025 riscv64 riscv64 riscv64 GNU/Linux
+ 18:16:59 up 65 days, 11:39,  2 users,  load average: 2.16, 2.16, 2.08
+cpu0 gov=performance cur=1600000
+cpu4 gov=performance cur=1600000
+38000
+/dev/mmcblk2p6   14G   11G  2.0G  85% /
+jazzy_prebuilt
+two_node_exec.cpp
+<?xml version="1.0"?>
+Idle checks before every block: logs/idle_runs.log (per-core busy % over 2 s from /proc/stat).
+== study commits (A1/A3)
+XPU-RT vsros-k1: f48caf6 (pre-A1 inputs) -> c11db34 (pre-A1 archive + A1 specs) -> 2c5f0c1 (= vsros-k3 00de2e8, CP-SAT warm start)
+ -> dfcd286 (= 4523270, XPURT_CPSAT_WARM=best) -> 9b99d8f (= 5887f9e, hint replay charges transfer; moot on K1: no handoff_ms, zero table)
+ -> 87e9d77 (= 1f659a1, XPURT_CPSAT_FALLBACK=hint) -> final commit (A1 + CP-SAT schedules, scripts). ModelBlaster vsros-k1 = 51e4f1bc unchanged. Nothing pushed.
+3net/hetero, 3net/quad, control_mix/hetero, control_mix/quad and depth_contended/hetero CP-SAT solves ran before 87e9d77, and depth_contended/quad without the FALLBACK env; none returned "no schedule", so the fallback would not have engaged.
+== result sets
+results/cells_cpsat.csv  PRIMARY (A3): CP-SAT warm-best (+A4 hint fallback; solve_status column), 5 runs + 5 fresh paired ROS 2 runs per cell; runs_cpsat/, results/runs_cpsat.jsonl
+results/cells.csv        sensitivity: declared auto arm under A1; runs/, results/runs.jsonl
+results_preA1/cells.csv  unreported sensitivity: auto arm, pre-A1 mk_workloads periods; runs_preA1/, bins_preA1/
+results/compare_sets.csv per-cell join of the three sets + the published joint panel
+runs_failed_infra/       bimodal_hetero A1 tries lost to K1 sshd dropping large stdout streams / scp (fixed: board-side file, gzip, retried fetch)
