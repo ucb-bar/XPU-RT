@@ -29,10 +29,19 @@ from memctn import MemModel
 _EPS = 1e-9
 
 
-def machine_cpu(m: str) -> int:
-    """'CPU_P#3' -> 3 (X100 harts 0-7), 'CPU_E#2' -> 10 (A100 harts 8-15)."""
-    k, i = re.match(r"CPU_([PE])#(\d+)", m).groups()
-    return int(i) + (0 if k == "P" else 8)
+K3_MACHINES = {"CPU_P": (0, "X"), "CPU_E": (8, "A")}
+
+
+def machine_cpu(m: str, machines: dict | None = None) -> int:
+    """'CPU_P#3' -> 3 (X100 harts 0-7), 'CPU_E#2' -> 10 (A100 harts 8-15). A parameter file may map other machine
+    types to hart bases ("machines": {"CPU_P": [0, "B"], "CPU_E": [4, "L"], "HTP": [16, "H"], "GPU": [18, "G"]} on the
+    VENTUNO Q), with the kind letter used for the model's per-kind parameters."""
+    t, i = m.split("#")
+    return int((machines or K3_MACHINES)[t][0]) + int(i)
+
+
+def machine_kind(m: str, machines: dict | None = None) -> str:
+    return (machines or K3_MACHINES)[m.split("#")[0]][1]
 
 
 def node_of_job(job: str) -> str:
@@ -47,8 +56,9 @@ class MemContext:
         self.model = model
         nodes = model.P.get("nodes", {})
         self.n, self.n_combos = len(ops), len(combos)
-        self.combo_cpus = [tuple(sorted(machine_cpu(m) for m in c)) for c in combos]
-        self.combo_kind = ["X" if cp[0] < 8 else "A" for cp in self.combo_cpus]
+        mach = model.P.get("machines")
+        self.combo_cpus = [tuple(sorted(machine_cpu(m, mach) for m in c)) for c in combos]
+        self.combo_kind = [machine_kind(c[0], mach) for c in combos]
         self.op_model, self.op_group = [], []
         for op in ops:
             jid = getattr(op, "job_id", None)
