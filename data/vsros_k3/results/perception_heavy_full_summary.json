@@ -1,0 +1,189 @@
+{
+ "xpurt": [
+  {
+   "run": "r1",
+   "A": 11.087375,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 11.0865,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 10.953375,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 11.669749999999999,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 11.45275,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  }
+ ],
+ "xpcp": [
+  {
+   "run": "r1",
+   "A": 6.415625,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 6.541791666666667,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 6.574708333333334,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 6.378916666666666,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 6.386666666666667,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  }
+ ],
+ "ros": [
+  {
+   "run": "r1",
+   "A": 16.95991666666667,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 17.248791666666666,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 17.212125,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 17.155166666666666,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 17.339166666666667,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "yolov8_nano_sf": 0.0
+   }
+  }
+ ],
+ "ratio": 1.552407580694258,
+ "ci": [
+  1.47493519569828,
+  1.5713992262658771
+ ],
+ "a_ros_med": 17.212125,
+ "a_xpurt_med": 11.087375,
+ "n_xpurt": 5,
+ "n_ros": 5,
+ "ratio_cpsat": 2.6828446176327323,
+ "ci_cpsat": [
+  2.6092665707604263,
+  2.7040315100526473
+ ],
+ "a_xpcp_med": 6.415625,
+ "n_xpcp": 5
+}

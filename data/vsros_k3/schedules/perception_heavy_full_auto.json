@@ -1,0 +1,3226 @@
+{
+  "dot_file": "combined_schedule_periodic.json",
+  "dispatches": {
+    "mlp_control_sd0_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.0,
+      "duration": 0.002708,
+      "job_name": "mlp_control_sd0",
+      "module_name": "mlp_control_sd$dispatch_0_ime_k3_x100_linear_s8_M1xK16xN256",
+      "release_policy": "phase_locked",
+      "release_us": 0.0,
+      "time_dep_mode": "soft"
+    },
+    "mlp_control_sd0_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd0_dispatch_0"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.002708,
+      "duration": 0.000375,
+      "job_name": "mlp_control_sd0",
+      "module_name": "mlp_control_sd$dispatch_1_ime_k3_x100_elu_s8_n256",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "mlp_control_sd0_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd0_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.003599927083278773,
+      "duration": 0.006583,
+      "job_name": "mlp_control_sd0",
+      "module_name": "mlp_control_sd$dispatch_2_ime_k3_x100_linear_s8_M1xK256xN128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "mlp_control_sd0_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd0_dispatch_2"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.010182927083278774,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd0",
+      "module_name": "mlp_control_sd$dispatch_3_ime_k3_x100_elu_s8_n128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "mlp_control_sd0_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd0_dispatch_3"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.010307927083278774,
+      "duration": 0.00225,
+      "job_name": "mlp_control_sd0",
+      "module_name": "mlp_control_sd$dispatch_4_ime_k3_x100_linear_s8_M1xK128xN64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd0_dispatch_2"
+    },
+    "mlp_control_sd0_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd0_dispatch_4"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.012557927083278774,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd0",
+      "module_name": "mlp_control_sd$dispatch_5_ime_k3_x100_elu_s8_n64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd0_dispatch_3"
+    },
+    "mlp_control_sd0_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd0_dispatch_5"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.012682927083278775,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd0",
+      "module_name": "mlp_control_sd$dispatch_6_ime_k3_x100_linear_s8_M1xK64xN4",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd0_dispatch_4"
+    },
+    "mlp_control_sd1_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#0",
+      "start_time": 4.768,
+      "duration": 0.002708,
+      "job_name": "mlp_control_sd1",
+      "module_name": "mlp_control_sd$dispatch_0_ime_k3_x100_linear_s8_M1xK16xN256",
+      "release_policy": "phase_locked",
+      "release_us": 4768.0,
+      "time_dep_mode": "soft",
+      "time_dependency": "yolov8_nano_sf_dispatch_56"
+    },
+    "mlp_control_sd1_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd1_dispatch_0"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 4.770708,
+      "duration": 0.000375,
+      "job_name": "mlp_control_sd1",
+      "module_name": "mlp_control_sd$dispatch_1_ime_k3_x100_elu_s8_n256",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_56"
+    },
+    "mlp_control_sd1_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd1_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.771599927083279,
+      "duration": 0.006583,
+      "job_name": "mlp_control_sd1",
+      "module_name": "mlp_control_sd$dispatch_2_ime_k3_x100_linear_s8_M1xK256xN128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_57"
+    },
+    "mlp_control_sd1_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd1_dispatch_2"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.778182927083279,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd1",
+      "module_name": "mlp_control_sd$dispatch_3_ime_k3_x100_elu_s8_n128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_57"
+    },
+    "mlp_control_sd1_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd1_dispatch_3"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.7783079270832785,
+      "duration": 0.00225,
+      "job_name": "mlp_control_sd1",
+      "module_name": "mlp_control_sd$dispatch_4_ime_k3_x100_linear_s8_M1xK128xN64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd1_dispatch_2"
+    },
+    "mlp_control_sd1_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd1_dispatch_4"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.7805579270832785,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd1",
+      "module_name": "mlp_control_sd$dispatch_5_ime_k3_x100_elu_s8_n64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd1_dispatch_3"
+    },
+    "mlp_control_sd1_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd1_dispatch_5"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.780682927083278,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd1",
+      "module_name": "mlp_control_sd$dispatch_6_ime_k3_x100_linear_s8_M1xK64xN4",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd1_dispatch_4"
+    },
+    "mlp_control_sd2_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#0",
+      "start_time": 9.536,
+      "duration": 0.002708,
+      "job_name": "mlp_control_sd2",
+      "module_name": "mlp_control_sd$dispatch_0_ime_k3_x100_linear_s8_M1xK16xN256",
+      "release_policy": "phase_locked",
+      "release_us": 9536.0,
+      "time_dep_mode": "soft",
+      "time_dependency": "yolov8_nano_sf_dispatch_151"
+    },
+    "mlp_control_sd2_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd2_dispatch_0"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 9.538708,
+      "duration": 0.000375,
+      "job_name": "mlp_control_sd2",
+      "module_name": "mlp_control_sd$dispatch_1_ime_k3_x100_elu_s8_n256",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_151"
+    },
+    "mlp_control_sd2_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd2_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 9.539599927083279,
+      "duration": 0.006583,
+      "job_name": "mlp_control_sd2",
+      "module_name": "mlp_control_sd$dispatch_2_ime_k3_x100_linear_s8_M1xK256xN128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_154"
+    },
+    "mlp_control_sd2_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd2_dispatch_2"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 9.546182927083278,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd2",
+      "module_name": "mlp_control_sd$dispatch_3_ime_k3_x100_elu_s8_n128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_154"
+    },
+    "mlp_control_sd2_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd2_dispatch_3"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 9.546307927083278,
+      "duration": 0.00225,
+      "job_name": "mlp_control_sd2",
+      "module_name": "mlp_control_sd$dispatch_4_ime_k3_x100_linear_s8_M1xK128xN64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd2_dispatch_2"
+    },
+    "mlp_control_sd2_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd2_dispatch_4"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 9.548557927083278,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd2",
+      "module_name": "mlp_control_sd$dispatch_5_ime_k3_x100_elu_s8_n64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd2_dispatch_3"
+    },
+    "mlp_control_sd2_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd2_dispatch_5"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 9.548682927083279,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd2",
+      "module_name": "mlp_control_sd$dispatch_6_ime_k3_x100_linear_s8_M1xK64xN4",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd2_dispatch_4"
+    },
+    "mlp_control_sd3_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#0",
+      "start_time": 14.303999999999998,
+      "duration": 0.002708,
+      "job_name": "mlp_control_sd3",
+      "module_name": "mlp_control_sd$dispatch_0_ime_k3_x100_linear_s8_M1xK16xN256",
+      "release_policy": "phase_locked",
+      "release_us": 14303.999999999998,
+      "time_dep_mode": "soft",
+      "time_dependency": "mlp_control_sd2_dispatch_1"
+    },
+    "mlp_control_sd3_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd3_dispatch_0"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 14.306707999999999,
+      "duration": 0.000375,
+      "job_name": "mlp_control_sd3",
+      "module_name": "mlp_control_sd$dispatch_1_ime_k3_x100_elu_s8_n256",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd2_dispatch_1"
+    },
+    "mlp_control_sd3_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd3_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 14.307599927083277,
+      "duration": 0.006583,
+      "job_name": "mlp_control_sd3",
+      "module_name": "mlp_control_sd$dispatch_2_ime_k3_x100_linear_s8_M1xK256xN128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd2_dispatch_6"
+    },
+    "mlp_control_sd3_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd3_dispatch_2"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 14.314182927083277,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd3",
+      "module_name": "mlp_control_sd$dispatch_3_ime_k3_x100_elu_s8_n128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd2_dispatch_6"
+    },
+    "mlp_control_sd3_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd3_dispatch_3"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 14.314307927083277,
+      "duration": 0.00225,
+      "job_name": "mlp_control_sd3",
+      "module_name": "mlp_control_sd$dispatch_4_ime_k3_x100_linear_s8_M1xK128xN64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd3_dispatch_2"
+    },
+    "mlp_control_sd3_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd3_dispatch_4"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 14.316557927083277,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd3",
+      "module_name": "mlp_control_sd$dispatch_5_ime_k3_x100_elu_s8_n64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd3_dispatch_3"
+    },
+    "mlp_control_sd3_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd3_dispatch_5"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 14.316682927083278,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd3",
+      "module_name": "mlp_control_sd$dispatch_6_ime_k3_x100_linear_s8_M1xK64xN4",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd3_dispatch_4"
+    },
+    "mlp_control_sd4_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#0",
+      "start_time": 19.072,
+      "duration": 0.002708,
+      "job_name": "mlp_control_sd4",
+      "module_name": "mlp_control_sd$dispatch_0_ime_k3_x100_linear_s8_M1xK16xN256",
+      "release_policy": "phase_locked",
+      "release_us": 19072.0,
+      "time_dep_mode": "soft",
+      "time_dependency": "mlp_control_sd3_dispatch_1"
+    },
+    "mlp_control_sd4_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd4_dispatch_0"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 19.074707999999998,
+      "duration": 0.000375,
+      "job_name": "mlp_control_sd4",
+      "module_name": "mlp_control_sd$dispatch_1_ime_k3_x100_elu_s8_n256",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd3_dispatch_1"
+    },
+    "mlp_control_sd4_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd4_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 19.075599927083275,
+      "duration": 0.006583,
+      "job_name": "mlp_control_sd4",
+      "module_name": "mlp_control_sd$dispatch_2_ime_k3_x100_linear_s8_M1xK256xN128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd3_dispatch_6"
+    },
+    "mlp_control_sd4_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd4_dispatch_2"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 19.082182927083274,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd4",
+      "module_name": "mlp_control_sd$dispatch_3_ime_k3_x100_elu_s8_n128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd3_dispatch_6"
+    },
+    "mlp_control_sd4_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd4_dispatch_3"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 19.082307927083274,
+      "duration": 0.00225,
+      "job_name": "mlp_control_sd4",
+      "module_name": "mlp_control_sd$dispatch_4_ime_k3_x100_linear_s8_M1xK128xN64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd4_dispatch_2"
+    },
+    "mlp_control_sd4_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd4_dispatch_4"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 19.084557927083274,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd4",
+      "module_name": "mlp_control_sd$dispatch_5_ime_k3_x100_elu_s8_n64",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd4_dispatch_3"
+    },
+    "mlp_control_sd4_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "mlp_control_sd4_dispatch_5"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 19.084682927083275,
+      "duration": 0.000125,
+      "job_name": "mlp_control_sd4",
+      "module_name": "mlp_control_sd$dispatch_6_ime_k3_x100_linear_s8_M1xK64xN4",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd4_dispatch_4"
+    },
+    "yolov8_nano_sf_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#4+CPU_E#5+CPU_E#6+CPU_E#7",
+      "start_time": 0.0,
+      "duration": 0.476333,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_0_ime_k3_x100_conv2d_s8_N1xIC3xIH224xIW224xOC16xOH112xOW112xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_0"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.4768499270832788,
+      "duration": 0.046625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_1_ime_k3_x100_silu_s8_n200704",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd0_dispatch_6"
+    },
+    "yolov8_nano_sf_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_1"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.5239918541665576,
+      "duration": 0.59825,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_2_ime_k3_x100_conv2d_s8_N1xIC16xIH112xIW112xOC32xOH56xOW56xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd0_dispatch_1"
+    },
+    "yolov8_nano_sf_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_2"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 1.1227587812498363,
+      "duration": 0.023458,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_3_ime_k3_x100_silu_s8_n100352",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_1"
+    },
+    "yolov8_nano_sf_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_3"
+      ],
+      "hardware_target": "CPU_E#0+CPU_E#1",
+      "start_time": 1.146733708333115,
+      "duration": 0.212125,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_4_ime_k3_x100_conv2d_s8_N1xIC32xIH56xIW56xOC32xOH56xOW56xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_4"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 1.3593756354163937,
+      "duration": 0.02325,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_5_ime_k3_x100_silu_s8_n100352",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_3"
+    },
+    "yolov8_nano_sf_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_5"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 1.3826256354163937,
+      "duration": 0.0,
+      "job_name": "yolov8_nano_sf",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_3"
+    },
+    "yolov8_nano_sf_dispatch_7": {
+      "id": 7,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_6"
+      ],
+      "hardware_target": "CPU_E#0+CPU_E#1",
+      "start_time": 1.3831425624996725,
+      "duration": 0.122667,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_7_ime_k3_x100_conv2d_s8_N1xIC16xIH56xIW56xOC16xOH56xOW56xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_4"
+    },
+    "yolov8_nano_sf_dispatch_8": {
+      "id": 8,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_7"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 1.5063264895829513,
+      "duration": 0.011833,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_8_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_6"
+    },
+    "yolov8_nano_sf_dispatch_9": {
+      "id": 9,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_8"
+      ],
+      "hardware_target": "CPU_E#0+CPU_E#1",
+      "start_time": 1.51867641666623,
+      "duration": 0.134625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_9_ime_k3_x100_conv2d_s8_N1xIC16xIH56xIW56xOC16xOH56xOW56xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_7"
+    },
+    "yolov8_nano_sf_dispatch_10": {
+      "id": 10,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_9"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 1.6538183437495089,
+      "duration": 0.012042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_10_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_8"
+    },
+    "yolov8_nano_sf_dispatch_11": {
+      "id": 11,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_6",
+        "yolov8_nano_sf_dispatch_10"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 1.6663772708327877,
+      "duration": 0.0475,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_11_ime_k3_x100_add_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_2"
+    },
+    "yolov8_nano_sf_dispatch_12": {
+      "id": 12,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_6",
+        "yolov8_nano_sf_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 1.7143941979160666,
+      "duration": 0.031583,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_12_ime_k3_x100_cat3_c1_s8_N1xH56xW56xC_inputs16|16|16xC_total48",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_10"
+    },
+    "yolov8_nano_sf_dispatch_13": {
+      "id": 13,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_12"
+      ],
+      "hardware_target": "CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3",
+      "start_time": 1.7459771979160665,
+      "duration": 0.153375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_13_ime_k3_x100_conv2d_s8_N1xIC48xIH56xIW56xOC32xOH56xOW56xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_14": {
+      "id": 14,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_13"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 1.8993521979160666,
+      "duration": 0.023458,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_14_ime_k3_x100_silu_s8_n100352",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_12"
+    },
+    "yolov8_nano_sf_dispatch_15": {
+      "id": 15,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_14"
+      ],
+      "hardware_target": "CPU_E#0+CPU_E#1",
+      "start_time": 1.9233271249993453,
+      "duration": 0.219208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_15_ime_k3_x100_conv2d_s8_N1xIC32xIH56xIW56xOC64xOH28xOW28xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_9"
+    },
+    "yolov8_nano_sf_dispatch_16": {
+      "id": 16,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_15"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 2.143052052082624,
+      "duration": 0.012042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_16_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_14"
+    },
+    "yolov8_nano_sf_dispatch_17": {
+      "id": 17,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_16"
+      ],
+      "hardware_target": "CPU_E#0+CPU_E#1",
+      "start_time": 2.155610979165903,
+      "duration": 0.122375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_17_ime_k3_x100_conv2d_s8_N1xIC64xIH28xIW28xOC64xOH28xOW28xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_15"
+    },
+    "yolov8_nano_sf_dispatch_18": {
+      "id": 18,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 2.2785029062491815,
+      "duration": 0.01175,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_18_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_16"
+    },
+    "yolov8_nano_sf_dispatch_19": {
+      "id": 19,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_18"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 2.2902529062491817,
+      "duration": 0.0,
+      "job_name": "yolov8_nano_sf",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_16"
+    },
+    "yolov8_nano_sf_dispatch_20": {
+      "id": 20,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_19"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 2.2907698333324604,
+      "duration": 0.163375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_20_ime_k3_x100_conv2d_s8_N1xIC32xIH28xIW28xOC32xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_11"
+    },
+    "yolov8_nano_sf_dispatch_21": {
+      "id": 21,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_20"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 2.454661760415739,
+      "duration": 0.006167,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_21_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_19"
+    },
+    "yolov8_nano_sf_dispatch_22": {
+      "id": 22,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_21"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 2.461345687499018,
+      "duration": 0.168958,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_22_ime_k3_x100_conv2d_s8_N1xIC32xIH28xIW28xOC32xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_20"
+    },
+    "yolov8_nano_sf_dispatch_23": {
+      "id": 23,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_22"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 2.6308206145822965,
+      "duration": 0.006125,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_23_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_21"
+    },
+    "yolov8_nano_sf_dispatch_24": {
+      "id": 24,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_19",
+        "yolov8_nano_sf_dispatch_23"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 2.6374625416655753,
+      "duration": 0.02425,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_24_ime_k3_x100_add_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_22"
+    },
+    "yolov8_nano_sf_dispatch_25": {
+      "id": 25,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_24"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 2.661712541665575,
+      "duration": 0.162625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_25_ime_k3_x100_conv2d_s8_N1xIC32xIH28xIW28xOC32xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_22"
+    },
+    "yolov8_nano_sf_dispatch_26": {
+      "id": 26,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_25"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 2.8248544687488537,
+      "duration": 0.006125,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_26_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_23"
+    },
+    "yolov8_nano_sf_dispatch_27": {
+      "id": 27,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_26"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 2.8314963958321324,
+      "duration": 0.169708,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_27_ime_k3_x100_conv2d_s8_N1xIC32xIH28xIW28xOC32xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_25"
+    },
+    "yolov8_nano_sf_dispatch_28": {
+      "id": 28,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_27"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.001721322915411,
+      "duration": 0.00625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_28_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_26"
+    },
+    "yolov8_nano_sf_dispatch_29": {
+      "id": 29,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_24",
+        "yolov8_nano_sf_dispatch_28"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 3.00848824999869,
+      "duration": 0.023792,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_29_ime_k3_x100_add_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_27"
+    },
+    "yolov8_nano_sf_dispatch_30": {
+      "id": 30,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_19",
+        "yolov8_nano_sf_dispatch_24",
+        "yolov8_nano_sf_dispatch_29"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.0327971770819686,
+      "duration": 0.022083,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_30_ime_k3_x100_cat4_c1_s8_N1xH28xW28xC_inputs32|32|32|32xC_total128",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_28"
+    },
+    "yolov8_nano_sf_dispatch_31": {
+      "id": 31,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_30"
+      ],
+      "hardware_target": "CPU_P#0+CPU_P#1",
+      "start_time": 3.0548801770819685,
+      "duration": 0.173792,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_31_ime_k3_x100_conv2d_s8_N1xIC128xIH28xIW28xOC64xOH28xOW28xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_32": {
+      "id": 32,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_31"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.2286721770819686,
+      "duration": 0.011792,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_32_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_30"
+    },
+    "yolov8_nano_sf_dispatch_33": {
+      "id": 33,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_32"
+      ],
+      "hardware_target": "CPU_E#0+CPU_E#1",
+      "start_time": 3.240981104165247,
+      "duration": 0.163792,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_33_ime_k3_x100_conv2d_s8_N1xIC64xIH28xIW28xOC128xOH14xOW14xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_17"
+    },
+    "yolov8_nano_sf_dispatch_34": {
+      "id": 34,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_33"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.405290031248526,
+      "duration": 0.00625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_34_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_32"
+    },
+    "yolov8_nano_sf_dispatch_35": {
+      "id": 35,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_34"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 3.412056958331805,
+      "duration": 0.129625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_35_ime_k3_x100_conv2d_s8_N1xIC128xIH14xIW14xOC128xOH14xOW14xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_29"
+    },
+    "yolov8_nano_sf_dispatch_36": {
+      "id": 36,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_35"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.5421988854150834,
+      "duration": 0.006,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_36_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_34"
+    },
+    "yolov8_nano_sf_dispatch_37": {
+      "id": 37,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_36"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.548198885415083,
+      "duration": 0.0,
+      "job_name": "yolov8_nano_sf",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_34"
+    },
+    "yolov8_nano_sf_dispatch_38": {
+      "id": 38,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_37"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 3.548715812498362,
+      "duration": 0.115042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_38_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_35"
+    },
+    "yolov8_nano_sf_dispatch_39": {
+      "id": 39,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_38"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.6642747395816406,
+      "duration": 0.003042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_39_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_37"
+    },
+    "yolov8_nano_sf_dispatch_40": {
+      "id": 40,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_39"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 3.6678336666649196,
+      "duration": 0.11325,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_40_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_38"
+    },
+    "yolov8_nano_sf_dispatch_41": {
+      "id": 41,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_40"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.7816005937481982,
+      "duration": 0.003458,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_41_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_39"
+    },
+    "yolov8_nano_sf_dispatch_42": {
+      "id": 42,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_37",
+        "yolov8_nano_sf_dispatch_41"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 3.785575520831477,
+      "duration": 0.012292,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_42_ime_k3_x100_add_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_40"
+    },
+    "yolov8_nano_sf_dispatch_43": {
+      "id": 43,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_42"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 3.797867520831477,
+      "duration": 0.115333,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_43_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_40"
+    },
+    "yolov8_nano_sf_dispatch_44": {
+      "id": 44,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_43"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 3.913717447914756,
+      "duration": 0.003167,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_44_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_41"
+    },
+    "yolov8_nano_sf_dispatch_45": {
+      "id": 45,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_44"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 3.9174013749980348,
+      "duration": 0.116375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_45_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_43"
+    },
+    "yolov8_nano_sf_dispatch_46": {
+      "id": 46,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_45"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.034293302081314,
+      "duration": 0.003208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_46_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_44"
+    },
+    "yolov8_nano_sf_dispatch_47": {
+      "id": 47,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_42",
+        "yolov8_nano_sf_dispatch_46"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 4.038018229164592,
+      "duration": 0.012208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_47_ime_k3_x100_add_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_45"
+    },
+    "yolov8_nano_sf_dispatch_48": {
+      "id": 48,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_37",
+        "yolov8_nano_sf_dispatch_42",
+        "yolov8_nano_sf_dispatch_47"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.050743156247871,
+      "duration": 0.011375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_48_ime_k3_x100_cat4_c1_s8_N1xH14xW14xC_inputs64|64|64|64xC_total256",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_46"
+    },
+    "yolov8_nano_sf_dispatch_49": {
+      "id": 49,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_48"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.062118156247871,
+      "duration": 0.183708,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_49_ime_k3_x100_conv2d_s8_N1xIC256xIH14xIW14xOC128xOH14xOW14xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_46"
+    },
+    "yolov8_nano_sf_dispatch_50": {
+      "id": 50,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_49"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.245826156247872,
+      "duration": 0.00625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_50_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_48"
+    },
+    "yolov8_nano_sf_dispatch_51": {
+      "id": 51,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_50"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 4.25259308333115,
+      "duration": 0.261917,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_51_ime_k3_x100_conv2d_s8_N1xIC128xIH14xIW14xOC256xOH7xOW7xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_47"
+    },
+    "yolov8_nano_sf_dispatch_52": {
+      "id": 52,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_51"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.515027010414429,
+      "duration": 0.00325,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_52_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_50"
+    },
+    "yolov8_nano_sf_dispatch_53": {
+      "id": 53,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_52"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 4.518793937497708,
+      "duration": 0.099125,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_53_ime_k3_x100_conv2d_s8_N1xIC256xIH7xIW7xOC256xOH7xOW7xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_51"
+    },
+    "yolov8_nano_sf_dispatch_54": {
+      "id": 54,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_53"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.618435864580987,
+      "duration": 0.003375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_54_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_52"
+    },
+    "yolov8_nano_sf_dispatch_55": {
+      "id": 55,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_54"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.621810864580987,
+      "duration": 0.0,
+      "job_name": "yolov8_nano_sf",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_52"
+    },
+    "yolov8_nano_sf_dispatch_56": {
+      "id": 56,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_55"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 4.622327791664266,
+      "duration": 0.111833,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_56_ime_k3_x100_conv2d_s8_N1xIC128xIH7xIW7xOC128xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_53"
+    },
+    "yolov8_nano_sf_dispatch_57": {
+      "id": 57,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_56"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.734677718747545,
+      "duration": 0.001917,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_57_ime_k3_x100_silu_s8_n6272",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_55"
+    },
+    "yolov8_nano_sf_dispatch_58": {
+      "id": 58,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_57"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 4.737111645830823,
+      "duration": 0.112333,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_58_ime_k3_x100_conv2d_s8_N1xIC128xIH7xIW7xOC128xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_59": {
+      "id": 59,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_58"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.8499615729141015,
+      "duration": 0.001917,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_59_ime_k3_x100_silu_s8_n6272",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd1_dispatch_6"
+    },
+    "yolov8_nano_sf_dispatch_60": {
+      "id": 60,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_55",
+        "yolov8_nano_sf_dispatch_59"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.851878572914101,
+      "duration": 0.006583,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_60_ime_k3_x100_add_s8_n6272",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd1_dispatch_6"
+    },
+    "yolov8_nano_sf_dispatch_61": {
+      "id": 61,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_55",
+        "yolov8_nano_sf_dispatch_60"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.858461572914101,
+      "duration": 0.004667,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_61_ime_k3_x100_cat3_c1_s8_N1xH7xW7xC_inputs128|128|128xC_total384",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_59"
+    },
+    "yolov8_nano_sf_dispatch_62": {
+      "id": 62,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_61"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 4.86364549999738,
+      "duration": 0.133583,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_62_ime_k3_x100_conv2d_s8_N1xIC384xIH7xIW7xOC256xOH7xOW7xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "mlp_control_sd1_dispatch_1"
+    },
+    "yolov8_nano_sf_dispatch_63": {
+      "id": 63,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_62"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 4.997745427080659,
+      "duration": 0.003042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_63_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_61"
+    },
+    "yolov8_nano_sf_dispatch_64": {
+      "id": 64,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_63"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.000787427080659,
+      "duration": 0.056417,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_64_ime_k3_x100_conv2d_s8_N1xIC256xIH7xIW7xOC128xOH7xOW7xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_61"
+    },
+    "yolov8_nano_sf_dispatch_65": {
+      "id": 65,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_64"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.057204427080658,
+      "duration": 0.001625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_65_ime_k3_x100_silu_s8_n6272",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_63"
+    },
+    "yolov8_nano_sf_dispatch_66": {
+      "id": 66,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_65"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.058829427080658,
+      "duration": 0.024042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_66_ime_k3_x100_maxpool2d_s8_N1xC128xIH7xIW7xOH7xOW7xKH5xKW5xSH1xSW1xPH2xPW2xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_64"
+    },
+    "yolov8_nano_sf_dispatch_67": {
+      "id": 67,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_66"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.082871427080658,
+      "duration": 0.022833,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_67_ime_k3_x100_maxpool2d_s8_N1xC128xIH7xIW7xOH7xOW7xKH5xKW5xSH1xSW1xPH2xPW2xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_65"
+    },
+    "yolov8_nano_sf_dispatch_68": {
+      "id": 68,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_67"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.105704427080658,
+      "duration": 0.022708,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_68_ime_k3_x100_maxpool2d_s8_N1xC128xIH7xIW7xOH7xOW7xKH5xKW5xSH1xSW1xPH2xPW2xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_66"
+    },
+    "yolov8_nano_sf_dispatch_69": {
+      "id": 69,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_65",
+        "yolov8_nano_sf_dispatch_66",
+        "yolov8_nano_sf_dispatch_67",
+        "yolov8_nano_sf_dispatch_68"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.128412427080658,
+      "duration": 0.003208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_69_ime_k3_x100_cat4_c1_s8_N1xH7xW7xC_inputs128|128|128|128xC_total512",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_67"
+    },
+    "yolov8_nano_sf_dispatch_70": {
+      "id": 70,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_69"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 5.132137354163937,
+      "duration": 0.16625,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_70_ime_k3_x100_conv2d_s8_N1xIC512xIH7xIW7xOC256xOH7xOW7xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_62"
+    },
+    "yolov8_nano_sf_dispatch_71": {
+      "id": 71,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_70"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.298904281247215,
+      "duration": 0.003292,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_71_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_69"
+    },
+    "yolov8_nano_sf_dispatch_72": {
+      "id": 72,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_71"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.302196281247215,
+      "duration": 0.014,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_72_ime_k3_x100_upsample_nearest_s8_N1xC256xIH7xIW7xscale2",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_69"
+    },
+    "yolov8_nano_sf_dispatch_73": {
+      "id": 73,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_50",
+        "yolov8_nano_sf_dispatch_72"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.316196281247215,
+      "duration": 0.014917,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_73_ime_k3_x100_cat2_c1_s8_N1xH14xW14xC_inputs256|128xC_total384",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_71"
+    },
+    "yolov8_nano_sf_dispatch_74": {
+      "id": 74,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_73"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.331113281247215,
+      "duration": 0.256708,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_74_ime_k3_x100_conv2d_s8_N1xIC384xIH14xIW14xOC128xOH14xOW14xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_72"
+    },
+    "yolov8_nano_sf_dispatch_75": {
+      "id": 75,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_74"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.587821281247215,
+      "duration": 0.006083,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_75_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_73"
+    },
+    "yolov8_nano_sf_dispatch_76": {
+      "id": 76,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_75"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.593904281247215,
+      "duration": 0.0,
+      "job_name": "yolov8_nano_sf",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_74"
+    },
+    "yolov8_nano_sf_dispatch_77": {
+      "id": 77,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_76"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 5.594421208330494,
+      "duration": 0.11725,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_77_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_70"
+    },
+    "yolov8_nano_sf_dispatch_78": {
+      "id": 78,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_77"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.712188135413773,
+      "duration": 0.003208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_78_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_76"
+    },
+    "yolov8_nano_sf_dispatch_79": {
+      "id": 79,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_78"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 5.7159130624970516,
+      "duration": 0.118667,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_79_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_77"
+    },
+    "yolov8_nano_sf_dispatch_80": {
+      "id": 80,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_79"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.835096989580331,
+      "duration": 0.003167,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_80_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_78"
+    },
+    "yolov8_nano_sf_dispatch_81": {
+      "id": 81,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_76",
+        "yolov8_nano_sf_dispatch_80"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.838263989580331,
+      "duration": 0.007583,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_81_ime_k3_x100_cat3_c1_s8_N1xH14xW14xC_inputs64|64|64xC_total192",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_78"
+    },
+    "yolov8_nano_sf_dispatch_82": {
+      "id": 82,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_81"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 5.845846989580331,
+      "duration": 0.15525,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_82_ime_k3_x100_conv2d_s8_N1xIC192xIH14xIW14xOC128xOH14xOW14xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_80"
+    },
+    "yolov8_nano_sf_dispatch_83": {
+      "id": 83,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_82"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.001096989580331,
+      "duration": 0.006042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_83_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_81"
+    },
+    "yolov8_nano_sf_dispatch_84": {
+      "id": 84,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_83"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.007138989580331,
+      "duration": 0.012875,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_84_ime_k3_x100_upsample_nearest_s8_N1xC128xIH14xIW14xscale2",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_82"
+    },
+    "yolov8_nano_sf_dispatch_85": {
+      "id": 85,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_32",
+        "yolov8_nano_sf_dispatch_84"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.020013989580331,
+      "duration": 0.029333,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_85_ime_k3_x100_cat2_c1_s8_N1xH28xW28xC_inputs128|64xC_total192",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_83"
+    },
+    "yolov8_nano_sf_dispatch_86": {
+      "id": 86,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_85"
+      ],
+      "hardware_target": "CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3",
+      "start_time": 6.049346989580331,
+      "duration": 0.131375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_86_ime_k3_x100_conv2d_s8_N1xIC192xIH28xIW28xOC64xOH28xOW28xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_13"
+    },
+    "yolov8_nano_sf_dispatch_87": {
+      "id": 87,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_86"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.180721989580332,
+      "duration": 0.01175,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_87_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_85"
+    },
+    "yolov8_nano_sf_dispatch_88": {
+      "id": 88,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_87"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.192471989580332,
+      "duration": 0.0,
+      "job_name": "yolov8_nano_sf",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_85"
+    },
+    "yolov8_nano_sf_dispatch_89": {
+      "id": 89,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_88"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 6.1929889166636105,
+      "duration": 0.165833,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_89_ime_k3_x100_conv2d_s8_N1xIC32xIH28xIW28xOC32xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_79"
+    },
+    "yolov8_nano_sf_dispatch_90": {
+      "id": 90,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_89"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.359338843746889,
+      "duration": 0.006042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_90_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_88"
+    },
+    "yolov8_nano_sf_dispatch_91": {
+      "id": 91,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_90"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 6.365897770830168,
+      "duration": 0.168542,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_91_ime_k3_x100_conv2d_s8_N1xIC32xIH28xIW28xOC32xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_89"
+    },
+    "yolov8_nano_sf_dispatch_92": {
+      "id": 92,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_91"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.534956697913447,
+      "duration": 0.006417,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_92_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_90"
+    },
+    "yolov8_nano_sf_dispatch_93": {
+      "id": 93,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_88",
+        "yolov8_nano_sf_dispatch_92"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.541373697913447,
+      "duration": 0.016375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_93_ime_k3_x100_cat3_c1_s8_N1xH28xW28xC_inputs32|32|32xC_total96",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_90"
+    },
+    "yolov8_nano_sf_dispatch_94": {
+      "id": 94,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_93"
+      ],
+      "hardware_target": "CPU_P#0+CPU_P#1",
+      "start_time": 6.557748697913447,
+      "duration": 0.150917,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_94_ime_k3_x100_conv2d_s8_N1xIC96xIH28xIW28xOC64xOH28xOW28xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_31"
+    },
+    "yolov8_nano_sf_dispatch_95": {
+      "id": 95,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_94"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.708665697913447,
+      "duration": 0.01175,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_95_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_93"
+    },
+    "yolov8_nano_sf_dispatch_96": {
+      "id": 96,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_95"
+      ],
+      "hardware_target": "CPU_E#0+CPU_E#1",
+      "start_time": 6.720932624996726,
+      "duration": 0.122875,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_96_ime_k3_x100_conv2d_s8_N1xIC64xIH28xIW28xOC64xOH14xOW14xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_33"
+    },
+    "yolov8_nano_sf_dispatch_97": {
+      "id": 97,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_96"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.844324552080004,
+      "duration": 0.00325,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_97_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_95"
+    },
+    "yolov8_nano_sf_dispatch_98": {
+      "id": 98,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_83",
+        "yolov8_nano_sf_dispatch_97"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.847574552080005,
+      "duration": 0.00825,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_98_ime_k3_x100_cat2_c1_s8_N1xH14xW14xC_inputs64|128xC_total192",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_95"
+    },
+    "yolov8_nano_sf_dispatch_99": {
+      "id": 99,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_98"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 6.855824552080005,
+      "duration": 0.156458,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_99_ime_k3_x100_conv2d_s8_N1xIC192xIH14xIW14xOC128xOH14xOW14xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_97"
+    },
+    "yolov8_nano_sf_dispatch_100": {
+      "id": 100,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_99"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.012282552080005,
+      "duration": 0.006125,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_100_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_98"
+    },
+    "yolov8_nano_sf_dispatch_101": {
+      "id": 101,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_100"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.018407552080005,
+      "duration": 0.0,
+      "job_name": "yolov8_nano_sf",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_99"
+    },
+    "yolov8_nano_sf_dispatch_102": {
+      "id": 102,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_101"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 7.018924479163283,
+      "duration": 0.116583,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_102_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_91"
+    },
+    "yolov8_nano_sf_dispatch_103": {
+      "id": 103,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_102"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.1360244062465625,
+      "duration": 0.003042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_103_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_101"
+    },
+    "yolov8_nano_sf_dispatch_104": {
+      "id": 104,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_103"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 7.139583333329841,
+      "duration": 0.110833,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_104_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_102"
+    },
+    "yolov8_nano_sf_dispatch_105": {
+      "id": 105,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_104"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.25093326041312,
+      "duration": 0.003167,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_105_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_125"
+    },
+    "yolov8_nano_sf_dispatch_106": {
+      "id": 106,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_101",
+        "yolov8_nano_sf_dispatch_105"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.254100260413121,
+      "duration": 0.008208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_106_ime_k3_x100_cat3_c1_s8_N1xH14xW14xC_inputs64|64|64xC_total192",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_125"
+    },
+    "yolov8_nano_sf_dispatch_107": {
+      "id": 107,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_106"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.26230826041312,
+      "duration": 0.156833,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_107_ime_k3_x100_conv2d_s8_N1xIC192xIH14xIW14xOC128xOH14xOW14xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_105"
+    },
+    "yolov8_nano_sf_dispatch_108": {
+      "id": 108,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_107"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.41914126041312,
+      "duration": 0.005958,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_108_ime_k3_x100_silu_s8_n25088",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_106"
+    },
+    "yolov8_nano_sf_dispatch_109": {
+      "id": 109,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_108"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 7.425616187496399,
+      "duration": 0.159958,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_109_ime_k3_x100_conv2d_s8_N1xIC128xIH14xIW14xOC128xOH7xOW7xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_104"
+    },
+    "yolov8_nano_sf_dispatch_110": {
+      "id": 110,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_109"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.586091114579677,
+      "duration": 0.00175,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_110_ime_k3_x100_silu_s8_n6272",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_132"
+    },
+    "yolov8_nano_sf_dispatch_111": {
+      "id": 111,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_71",
+        "yolov8_nano_sf_dispatch_110"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.587841114579677,
+      "duration": 0.003208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_111_ime_k3_x100_cat2_c1_s8_N1xH7xW7xC_inputs128|256xC_total384",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_132"
+    },
+    "yolov8_nano_sf_dispatch_112": {
+      "id": 112,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_111"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 7.591566041662956,
+      "duration": 0.135667,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_112_ime_k3_x100_conv2d_s8_N1xIC384xIH7xIW7xOC256xOH7xOW7xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_109"
+    },
+    "yolov8_nano_sf_dispatch_113": {
+      "id": 113,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_112"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.7277499687462345,
+      "duration": 0.003792,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_113_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_139"
+    },
+    "yolov8_nano_sf_dispatch_114": {
+      "id": 114,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_113"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.731541968746234,
+      "duration": 0.0,
+      "job_name": "yolov8_nano_sf",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_139"
+    },
+    "yolov8_nano_sf_dispatch_115": {
+      "id": 115,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_114"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 7.732058895829513,
+      "duration": 0.112708,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_115_ime_k3_x100_conv2d_s8_N1xIC128xIH7xIW7xOC128xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_112"
+    },
+    "yolov8_nano_sf_dispatch_116": {
+      "id": 116,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_115"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.8452838229127915,
+      "duration": 0.001708,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_116_ime_k3_x100_silu_s8_n6272",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_141"
+    },
+    "yolov8_nano_sf_dispatch_117": {
+      "id": 117,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_116"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 7.84750874999607,
+      "duration": 0.112833,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_117_ime_k3_x100_conv2d_s8_N1xIC128xIH7xIW7xOC128xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_115"
+    },
+    "yolov8_nano_sf_dispatch_118": {
+      "id": 118,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_117"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.960858677079349,
+      "duration": 0.002125,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_118_ime_k3_x100_silu_s8_n6272",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_143"
+    },
+    "yolov8_nano_sf_dispatch_119": {
+      "id": 119,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_114",
+        "yolov8_nano_sf_dispatch_118"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.962983677079349,
+      "duration": 0.004917,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_119_ime_k3_x100_cat3_c1_s8_N1xH7xW7xC_inputs128|128|128xC_total384",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_143"
+    },
+    "yolov8_nano_sf_dispatch_120": {
+      "id": 120,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_119"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 7.968417604162628,
+      "duration": 0.134667,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_120_ime_k3_x100_conv2d_s8_N1xIC384xIH7xIW7xOC256xOH7xOW7xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_117"
+    },
+    "yolov8_nano_sf_dispatch_121": {
+      "id": 121,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_120"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 8.103601531245907,
+      "duration": 0.003458,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_121_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_119"
+    },
+    "yolov8_nano_sf_dispatch_122": {
+      "id": 122,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_95"
+      ],
+      "hardware_target": "CPU_E#4+CPU_E#5",
+      "start_time": 6.720932624996726,
+      "duration": 0.235917,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_122_ime_k3_x100_conv2d_s8_N1xIC64xIH28xIW28xOC64xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_123": {
+      "id": 123,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_122"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 6.957366552080004,
+      "duration": 0.01175,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_123_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_124": {
+      "id": 124,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_123"
+      ],
+      "hardware_target": "CPU_E#4+CPU_E#5",
+      "start_time": 6.969633479163283,
+      "duration": 0.215583,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_124_ime_k3_x100_conv2d_s8_N1xIC64xIH28xIW28xOC64xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_122"
+    },
+    "yolov8_nano_sf_dispatch_125": {
+      "id": 125,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_124"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.185733406246562,
+      "duration": 0.011875,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_125_ime_k3_x100_silu_s8_n50176",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_103"
+    },
+    "yolov8_nano_sf_dispatch_126": {
+      "id": 126,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_125"
+      ],
+      "hardware_target": "CPU_P#4+CPU_P#5",
+      "start_time": 7.1976084062465615,
+      "duration": 0.137167,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_126_ime_k3_x100_conv2d_s8_N1xIC64xIH28xIW28xOC64xOH28xOW28xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_127": {
+      "id": 127,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_95"
+      ],
+      "hardware_target": "CPU_E#2+CPU_E#3",
+      "start_time": 6.720932624996726,
+      "duration": 0.256042,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_127_ime_k3_x100_conv2d_s8_N1xIC64xIH28xIW28xOC80xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_128": {
+      "id": 128,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_127"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 6.9774915520800045,
+      "duration": 0.014958,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_128_ime_k3_x100_silu_s8_n62720",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_123"
+    },
+    "yolov8_nano_sf_dispatch_129": {
+      "id": 129,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_128"
+      ],
+      "hardware_target": "CPU_E#2+CPU_E#3",
+      "start_time": 6.992966479163283,
+      "duration": 0.304083,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_129_ime_k3_x100_conv2d_s8_N1xIC80xIH28xIW28xOC80xOH28xOW28xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_127"
+    },
+    "yolov8_nano_sf_dispatch_130": {
+      "id": 130,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_129"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 7.297566406246562,
+      "duration": 0.014542,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_130_ime_k3_x100_silu_s8_n62720",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_128"
+    },
+    "yolov8_nano_sf_dispatch_131": {
+      "id": 131,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_130"
+      ],
+      "hardware_target": "CPU_P#2+CPU_P#3",
+      "start_time": 7.312108406246562,
+      "duration": 0.170333,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_131_ime_k3_x100_conv2d_s8_N1xIC80xIH28xIW28xOC80xOH28xOW28xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_132": {
+      "id": 132,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_126",
+        "yolov8_nano_sf_dispatch_131"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.482441406246562,
+      "duration": 0.016125,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_132_ime_k3_x100_cat2_c1_s8_N1xH28xW28xC_inputs64|80xC_total144",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_108"
+    },
+    "yolov8_nano_sf_dispatch_133": {
+      "id": 133,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_108"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 7.425616187496399,
+      "duration": 0.193375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_133_ime_k3_x100_conv2d_s8_N1xIC128xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_58"
+    },
+    "yolov8_nano_sf_dispatch_134": {
+      "id": 134,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_133"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.619508114579677,
+      "duration": 0.00325,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_134_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_111"
+    },
+    "yolov8_nano_sf_dispatch_135": {
+      "id": 135,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_134"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 7.623275041662956,
+      "duration": 0.118,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_135_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_136": {
+      "id": 136,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_135"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.741791968746235,
+      "duration": 0.003208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_136_ime_k3_x100_silu_s8_n12544",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_114"
+    },
+    "yolov8_nano_sf_dispatch_137": {
+      "id": 137,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_136"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.744999968746235,
+      "duration": 0.0595,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_137_ime_k3_x100_conv2d_s8_N1xIC64xIH14xIW14xOC64xOH14xOW14xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_114"
+    },
+    "yolov8_nano_sf_dispatch_138": {
+      "id": 138,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_108"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 7.425616187496399,
+      "duration": 0.21275,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_138_ime_k3_x100_conv2d_s8_N1xIC128xIH14xIW14xOC80xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "yolov8_nano_sf_dispatch_139": {
+      "id": 139,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_138"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.638883114579677,
+      "duration": 0.003917,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_139_ime_k3_x100_silu_s8_n15680",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_134"
+    },
+    "yolov8_nano_sf_dispatch_140": {
+      "id": 140,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_139"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 7.643317041662956,
+      "duration": 0.161375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_140_ime_k3_x100_conv2d_s8_N1xIC80xIH14xIW14xOC80xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_133"
+    },
+    "yolov8_nano_sf_dispatch_141": {
+      "id": 141,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_140"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.805208968746235,
+      "duration": 0.003792,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_141_ime_k3_x100_silu_s8_n15680",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_137"
+    },
+    "yolov8_nano_sf_dispatch_142": {
+      "id": 142,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_141"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 7.8090009687462345,
+      "duration": 0.0745,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_142_ime_k3_x100_conv2d_s8_N1xIC80xIH14xIW14xOC80xOH14xOW14xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_130"
+    },
+    "yolov8_nano_sf_dispatch_143": {
+      "id": 143,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_137",
+        "yolov8_nano_sf_dispatch_142"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 7.883500968746234,
+      "duration": 0.004167,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_143_ime_k3_x100_cat2_c1_s8_N1xH14xW14xC_inputs64|80xC_total144",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_116"
+    },
+    "yolov8_nano_sf_dispatch_144": {
+      "id": 144,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_121"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 8.107576458329186,
+      "duration": 0.117542,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_144_ime_k3_x100_conv2d_s8_N1xIC256xIH7xIW7xOC64xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_140"
+    },
+    "yolov8_nano_sf_dispatch_145": {
+      "id": 145,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_144"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 8.225635385412465,
+      "duration": 0.001375,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_145_ime_k3_x100_silu_s8_n3136",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_121"
+    },
+    "yolov8_nano_sf_dispatch_146": {
+      "id": 146,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_145"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 8.227527312495743,
+      "duration": 0.0355,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_146_ime_k3_x100_conv2d_s8_N1xIC64xIH7xIW7xOC64xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_144"
+    },
+    "yolov8_nano_sf_dispatch_147": {
+      "id": 147,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_146"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 8.263544239579023,
+      "duration": 0.001292,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_147_ime_k3_x100_silu_s8_n3136",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_150"
+    },
+    "yolov8_nano_sf_dispatch_148": {
+      "id": 148,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_147"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 8.264836239579022,
+      "duration": 0.0185,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_148_ime_k3_x100_conv2d_s8_N1xIC64xIH7xIW7xOC64xOH7xOW7xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_150"
+    },
+    "yolov8_nano_sf_dispatch_149": {
+      "id": 149,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_121"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 8.107576458329186,
+      "duration": 0.134208,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_149_ime_k3_x100_conv2d_s8_N1xIC256xIH7xIW7xOC80xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_120"
+    },
+    "yolov8_nano_sf_dispatch_150": {
+      "id": 150,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_149"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 8.242301385412464,
+      "duration": 0.001167,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_150_ime_k3_x100_silu_s8_n3920",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_145"
+    },
+    "yolov8_nano_sf_dispatch_151": {
+      "id": 151,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_150"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 8.243985312495743,
+      "duration": 0.050333,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_151_ime_k3_x100_conv2d_s8_N1xIC80xIH7xIW7xOC80xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_149"
+    },
+    "yolov8_nano_sf_dispatch_152": {
+      "id": 152,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_151"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 8.294835239579022,
+      "duration": 0.001333,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_152_ime_k3_x100_silu_s8_n3920",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_148"
+    },
+    "yolov8_nano_sf_dispatch_153": {
+      "id": 153,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_152"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 8.296168239579023,
+      "duration": 0.023292,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_153_ime_k3_x100_conv2d_s8_N1xIC80xIH7xIW7xOC80xOH7xOW7xKH1xKW1xSH1xSW1xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_148"
+    },
+    "yolov8_nano_sf_dispatch_154": {
+      "id": 154,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "yolov8_nano_sf_dispatch_148",
+        "yolov8_nano_sf_dispatch_153"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 8.319460239579023,
+      "duration": 0.00125,
+      "job_name": "yolov8_nano_sf",
+      "module_name": "yolov8_nano_sf$dispatch_154_ime_k3_x100_cat2_c1_s8_N1xH7xW7xC_inputs64|80xC_total144",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "yolov8_nano_sf_dispatch_152"
+    }
+  },
+  "metadata": {
+    "makespan": 19.084807927083276,
+    "num_operations": 190,
+    "machines": [
+      "CPU_P#0",
+      "CPU_P#1",
+      "CPU_P#2",
+      "CPU_P#3",
+      "CPU_P#4",
+      "CPU_P#5",
+      "CPU_P#6",
+      "CPU_P#7",
+      "CPU_E#0",
+      "CPU_E#1",
+      "CPU_E#2",
+      "CPU_E#3",
+      "CPU_E#4",
+      "CPU_E#5",
+      "CPU_E#6",
+      "CPU_E#7"
+    ],
+    "machine_combinations": [
+      [
+        "CPU_P#0"
+      ],
+      [
+        "CPU_P#1"
+      ],
+      [
+        "CPU_P#2"
+      ],
+      [
+        "CPU_P#3"
+      ],
+      [
+        "CPU_P#4"
+      ],
+      [
+        "CPU_P#5"
+      ],
+      [
+        "CPU_P#6"
+      ],
+      [
+        "CPU_P#7"
+      ],
+      [
+        "CPU_P#0",
+        "CPU_P#1"
+      ],
+      [
+        "CPU_P#2",
+        "CPU_P#3"
+      ],
+      [
+        "CPU_P#4",
+        "CPU_P#5"
+      ],
+      [
+        "CPU_P#6",
+        "CPU_P#7"
+      ],
+      [
+        "CPU_P#0",
+        "CPU_P#1",
+        "CPU_P#2",
+        "CPU_P#3"
+      ],
+      [
+        "CPU_P#4",
+        "CPU_P#5",
+        "CPU_P#6",
+        "CPU_P#7"
+      ],
+      [
+        "CPU_P#0",
+        "CPU_P#1",
+        "CPU_P#2",
+        "CPU_P#3",
+        "CPU_P#4",
+        "CPU_P#5",
+        "CPU_P#6",
+        "CPU_P#7"
+      ],
+      [
+        "CPU_E#0"
+      ],
+      [
+        "CPU_E#1"
+      ],
+      [
+        "CPU_E#2"
+      ],
+      [
+        "CPU_E#3"
+      ],
+      [
+        "CPU_E#4"
+      ],
+      [
+        "CPU_E#5"
+      ],
+      [
+        "CPU_E#6"
+      ],
+      [
+        "CPU_E#7"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1"
+      ],
+      [
+        "CPU_E#2",
+        "CPU_E#3"
+      ],
+      [
+        "CPU_E#4",
+        "CPU_E#5"
+      ],
+      [
+        "CPU_E#6",
+        "CPU_E#7"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1",
+        "CPU_E#2",
+        "CPU_E#3"
+      ],
+      [
+        "CPU_E#4",
+        "CPU_E#5",
+        "CPU_E#6",
+        "CPU_E#7"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1",
+        "CPU_E#2",
+        "CPU_E#3",
+        "CPU_E#4",
+        "CPU_E#5",
+        "CPU_E#6",
+        "CPU_E#7"
+      ]
+    ],
+    "profile_hw": {
+      "CPU_P": "ime_k3_x100",
+      "CPU_E": "ime_k3_a100"
+    },
+    "periodic_networks": {
+      "mlp_control_sd": 4.768
+    },
+    "granularity_advice": [
+      {
+        "subject": "yolov8_nano_sf",
+        "recommended": "unchanged",
+        "reason": "yolov8_nano_sf's largest dispatch (0.60 ms) fits comfortably within mlp_control_sd's free slot (4.76 ms) (period 4.77 ms, free slot 4.76 ms after mlp_control_sd's own utilization)",
+        "conflicting_periodic_job": "mlp_control_sd",
+        "period_ms": 4.768,
+        "free_slot_ms": 4.7557089999999995,
+        "max_dispatch_duration_ms": 0.59825
+      }
+    ],
+    "core_time_price": {
+      "policy": "auto",
+      "solver": "heft",
+      "implemented_by_solver": true,
+      "level": "1",
+      "misses": 0,
+      "price": 1.0,
+      "lowered_price": null,
+      "lowered_networks": [],
+      "tried": [
+        {
+          "level": "1",
+          "misses": 0
+        }
+      ]
+    },
+    "codegen_contract": {
+      "path": "/scratch2/dima/vsros_sweep/k3/modelblaster/cores/codegen_contract.json",
+      "violations": []
+    }
+  }
+}

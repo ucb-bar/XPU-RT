@@ -1,0 +1,9 @@
+platform,family,config,solve_status,ratio,ci_lo,ci_hi,a_ros_med,a_xpurt_med,n_ros,n_xpurt,note
+K3,3net,full,FEASIBLE,2.0411,1.9143,2.0750,11.172,5.473,5,5,"xpurt misses 0/15, ros misses 0/15"
+K3,bimodal,full,fallback,2.7590,2.6403,2.8356,30.294,10.980,5,5,"xpurt misses 149/2105, ros misses 2100/2105"
+K3,control_mix,full,OPTIMAL,1.8103,1.6201,1.8925,6.895,3.809,5,5,"xpurt misses 5/25, ros misses 0/25"
+K3,depth_contended,full,OPTIMAL,1.6348,1.6015,1.6765,6.440,3.939,5,5,"xpurt misses 0/10, ros misses 0/10"
+K3,perception_heavy,full,OPTIMAL,2.6828,2.6093,2.7040,17.212,6.416,5,5,"xpurt misses 0/25, ros misses 0/25"
+K3,saturation,full,OPTIMAL,1.8578,1.7858,1.9136,12.014,6.467,5,5,"xpurt misses 0/30, ros misses 0/30"
+K3,scale_ladder,full,OPTIMAL,1.1156,1.0745,1.1794,1.778,1.594,5,5,"xpurt misses 0/0, ros misses 0/0"
+K3,tight_loop_hot,full,OPTIMAL,1.0846,1.0118,1.2062,1.073,0.990,5,5,"xpurt misses 5/205, ros misses 0/205"

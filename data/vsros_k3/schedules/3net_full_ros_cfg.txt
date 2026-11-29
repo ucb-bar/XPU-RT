@@ -1,0 +1,3 @@
+net mlp_control a100 10 10000.000 2 10000.000
+net dronet a100 9 20000.000 1 20000.000
+net yolov8_nano a100 8 0.000 1 0.000

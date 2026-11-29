@@ -1,0 +1,57 @@
+# vsros_sweep K3 provenance Sun Nov 29 09:16:47 AM UTC 2026
+XPU-RT vsros-k3: 1f659a1 cpsat warm-best: XPURT_CPSAT_FALLBACK=hint returns the hint when CP-SAT finds no schedule within the cap;5887f9e cpsat warm start: the hint replay charges the integer transfer (hand-off) time on every edge, as the CP model does;4523270 run_xpurt_schedule: XPURT_CPSAT_WARM=best, the cpsat:warmbest hint (best of the six constructive pickers);00de2e8 run_xpurt_schedule: optional CP-SAT warm start from a list schedule (XPURT_CPSAT_WARM=heft|heft_edf; off by default); (base 4a86c2b)
+  tracked changes: 0
+ModelBlaster vsros-k3: cbe55fdf schedule_shards: runtime-sliceable ops (linear_s8, matmul_s8) may take per-instance widths, as the codegen contract states; (base 51e4f1bc)
+  tracked changes: 0
+Toolchain:  spacemit v1.1.2 (gcc 14.3); ROS 2 Humble user-space unpack /root/dima_k3_ros2/ros/root (read only); harness board/ros2_fam_k3.cpp md5 39c8d4fe427856c057f0071b8e3f0f57
+Profiles: xpurt/gen_vs (logs/prof, 136 = 17 models x 2 kinds x widths 1/2/4/8; fastdepth max_abs_err 2 known)
+Board guard: /root/dima_k3_vsros/guard.sh (idle gate 12 %, wait <= 180 s); RT via /root/dima_k3_watch/k3_rt_run.sh
+== bins/3net_full cpsat_status=FEASIBLE
+  6c48cc8bf6802a40cfb25a3186a47269  bins/3net_full/bin_xpurt
+  489d2156e499c664cc85ea8a8e2a4536  bins/3net_full/bin_xpcp
+  98e1cf851df347afd1939e2325e8b900  bins/3net_full/sched.json
+  3d120fdb1d80a45185042a87f3609a7b  bins/3net_full/sched_cpsat.json
+  ros2_fam f31ade36f0a9d626c4890d385b26369f  ros2_fam
+== bins/bimodal_full cpsat_status=fallback
+  1ca233da601c3e3fded181bd14cf3ec5  bins/bimodal_full/bin_xpurt
+  cb11ce6cc0efb314414fa715798310ef  bins/bimodal_full/bin_xpcp
+  bf547b1320732bcf096abbd00d5e3317  bins/bimodal_full/sched.json
+  88303c2794afc57596fea97ad89aa78a  bins/bimodal_full/sched_cpsat.json
+  ros2_fam ad54c2cb18fd7659dd3c4895f48b36c0  ros2_fam
+== bins/control_mix_full cpsat_status=OPTIMAL
+  ad1ddc95cf4167438a621d78f58f8a26  bins/control_mix_full/bin_xpurt
+  d2e12c6c184e16495b64bf23f1cde0d3  bins/control_mix_full/bin_xpcp
+  91a1890018e3ffc9b349bcd988280d13  bins/control_mix_full/sched.json
+  4e679d1c6a27c34ef862745e224bc21d  bins/control_mix_full/sched_cpsat.json
+  ros2_fam beba79354029caa49ced11bd2840b5b6  ros2_fam
+== bins/depth_contended_full cpsat_status=OPTIMAL
+  651562c83dcc801ca42c5d20f4ba0eab  bins/depth_contended_full/bin_xpurt
+  af1a6194050cef1f5cb4ed8f585f7897  bins/depth_contended_full/bin_xpcp
+  f9c928511ee9effcd807a326a0591a52  bins/depth_contended_full/sched.json
+  900dba80cd0f0f1ce14bc66230feb1a0  bins/depth_contended_full/sched_cpsat.json
+  ros2_fam e5e0b29e10e00369c33c03a8912d6b8d  ros2_fam
+== bins/perception_heavy_full cpsat_status=OPTIMAL
+  bfeb9ef294338b868a3b11cf37436112  bins/perception_heavy_full/bin_xpurt
+  082542b532ed4ec371f951b15f76376e  bins/perception_heavy_full/bin_xpcp
+  d7769278de570103125f88592eba50df  bins/perception_heavy_full/sched.json
+  86ea01a03b71b81bcfc50c60352962cc  bins/perception_heavy_full/sched_cpsat.json
+  ros2_fam 94d40ae03337f647816b5aafe3501c2e  ros2_fam
+== bins/saturation_full cpsat_status=OPTIMAL
+  fadc03797e8a618b1bb44a03ae6dce1d  bins/saturation_full/bin_xpurt
+  9dfff92944f8a8425d09bd56e4aecaa0  bins/saturation_full/bin_xpcp
+  0cc8c8e17d641a8e3a9bb70059740f2d  bins/saturation_full/sched.json
+  b62e5d23945673efc2c9c6378466da22  bins/saturation_full/sched_cpsat.json
+  ros2_fam e764c919d72827f9885c3a8ea39a0057  ros2_fam
+== bins/scale_ladder_full cpsat_status=OPTIMAL
+  8db664c9ef31f764c9aed9f201558f0b  bins/scale_ladder_full/bin_xpurt
+  4396b45b25112b04ec3ecddb8c7cec7b  bins/scale_ladder_full/bin_xpcp
+  52320e914bdd612363acdcd496e08735  bins/scale_ladder_full/sched.json
+  9ef49077ea849b8cebd36bbf054f6fb0  bins/scale_ladder_full/sched_cpsat.json
+  ros2_fam 90ff030d6ef081981903a7b1971091d4  ros2_fam
+== bins/tight_loop_hot_full cpsat_status=OPTIMAL
+  b53640b2ff3a8fae0ef424f39696b1a0  bins/tight_loop_hot_full/bin_xpurt
+  cdd9e3619d136aef667cf9b67723f3d7  bins/tight_loop_hot_full/bin_xpcp
+  4639af2394e9c08a60cc9a24227a99ba  bins/tight_loop_hot_full/sched.json
+  89fc0aaa752ec36f97960f4833421d90  bins/tight_loop_hot_full/sched_cpsat.json
+  ros2_fam a79ab95bcda002868c1474465a5e5a4f  ros2_fam
+Code timeline: 3net/perception_heavy/saturation CP-SAT solves before 5887f9e (A3a) and before 1f659a1 (A4); control_mix re-solved with 5887f9e; scale_ladder onward with 5887f9e + 1f659a1; 3net CP-SAT build needed MB schedule_shards narrowing (vsros-k3).

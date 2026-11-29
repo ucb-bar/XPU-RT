@@ -1,0 +1,3 @@
+net mlp_control_sd a100 10 2384.000 4 2384.000
+net dronet_se a100 9 39560.000 1 39560.000
+net yolov8_nano_sc a100 8 0.000 1 0.000

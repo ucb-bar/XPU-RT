@@ -1,0 +1,2 @@
+net mlp_control_sd a100 9 4768.000 5 4768.000
+net yolov8_nano_sf a100 8 0.000 1 0.000

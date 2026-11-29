@@ -1,0 +1,39 @@
+{
+ "xpurt": [
+  {
+   "run": "r1",
+   "A": 7.18325,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  }
+ ],
+ "ros": [
+  {
+   "run": "r1",
+   "A": 11.299041666666668,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  }
+ ],
+ "ratio": 1.572970684114665,
+ "ci": [
+  1.572970684114665,
+  1.572970684114665
+ ],
+ "a_ros_med": 11.299041666666668,
+ "a_xpurt_med": 7.18325,
+ "n_xpurt": 1,
+ "n_ros": 1
+}

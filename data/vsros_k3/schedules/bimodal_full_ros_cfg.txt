@@ -1,0 +1,2 @@
+net mlp_control_sa x100 0 90.000 421 90.000
+net yolov8_nano_sh a100 8 0.000 1 0.000

@@ -1,0 +1,9 @@
+platform,family,config,ratio,ci_lo,ci_hi,note
+K3,3net,full,1.4646,1.4511,1.5805,auto arm misses 0/15
+K3,bimodal,full,1.6093,1.5896,1.6358,auto arm misses 1251/2105
+K3,control_mix,full,1.3999,1.3546,1.5398,auto arm misses 0/25
+K3,depth_contended,full,1.2283,1.1320,1.2737,auto arm misses 0/10
+K3,perception_heavy,full,1.5524,1.4749,1.5714,auto arm misses 0/25
+K3,saturation,full,1.2840,1.2142,1.3546,auto arm misses 2/30
+K3,scale_ladder,full,1.3958,1.2945,1.4759,auto arm misses 0/0
+K3,tight_loop_hot,full,1.1574,1.0648,1.2327,auto arm misses 2/205

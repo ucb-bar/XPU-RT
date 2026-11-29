@@ -1,0 +1,135 @@
+{
+ "xpurt": [
+  {
+   "run": "r1",
+   "A": 7.103791666666666,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 7.1193333333333335,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 7.122083333333333,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 7.121708333333333,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 7.130666666666667,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  }
+ ],
+ "ros": [
+  {
+   "run": "r1",
+   "A": 10.430291666666665,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 10.334333333333333,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 11.130875,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 10.392833333333334,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 11.255708333333333,
+   "miss": 0,
+   "delivered": 3,
+   "declared": 3,
+   "verify": {
+    "mlp_control": 0.0,
+    "dronet": 0.0,
+    "yolov8_nano": 0.0
+   }
+  }
+ ],
+ "ratio": 1.4645772023332415,
+ "ci": [
+  1.4511031412172875,
+  1.580478700686282
+ ],
+ "a_ros_med": 10.430291666666665,
+ "a_xpurt_med": 7.121708333333333,
+ "n_xpurt": 5,
+ "n_ros": 5
+}

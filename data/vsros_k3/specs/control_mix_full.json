@@ -1,0 +1,69 @@
+{
+ "_comment": "vsros_sweep: family 'control_mix' on the K3 config 'full' (8 X100 + 8 A100). Networks and periods verbatim from the FireSim wl_sweep spec; horizon K3-specific (PREDECLARE A1).",
+ "horizon_ms": 7.577,
+ "horizon_note": "1.3 x K3 single-core serial aperiodic time 5.828 ms (fastest kind)",
+ "hyperperiod_ms": 7.577,
+ "hardware": {
+  "machines": {
+   "cpu_p": 8,
+   "cpu_e": 8
+  },
+  "profile_hw": {
+   "cpu_p": "ime_k3_x100",
+   "cpu_e": "ime_k3_a100"
+  },
+  "profile": {
+   "target": "spacemit_k3",
+   "topo_tag_override": false,
+   "gen_root": "gen_vs"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "cpsat_workers": 4,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": true,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true,
+  "handoff_ms": {
+   "cpu_e": {
+    "cpu_e": 0.0050934343434359125,
+    "cpu_p": 0.0005169270832787731
+   },
+   "cpu_p": {
+    "cpu_p": 0.0,
+    "cpu_e": 0.0005169270832787731
+   }
+  }
+ },
+ "networks": {
+  "mlp_control_sd": {
+   "id": 0,
+   "identifier": "mlp_control_sd",
+   "dispatch_deps_path": "gen_vs/vmfb/mlp_control_sd/spacemit_k3/rvv_k3/mlp_control_sd.int8/mlp_control_sd.int8_dispatch_graph.json",
+   "period": 2.384,
+   "window_duration": 2.384,
+   "num_instances": 4
+  },
+  "dronet_se": {
+   "id": 1,
+   "identifier": "dronet_se",
+   "dispatch_deps_path": "gen_vs/vmfb/dronet_se/spacemit_k3/rvv_k3/dronet_se.int8/dronet_se.int8_dispatch_graph.json",
+   "period": 39.56,
+   "window_duration": 39.56,
+   "num_instances": 1
+  },
+  "yolov8_nano_sc": {
+   "id": 2,
+   "identifier": "yolov8_nano_sc",
+   "dispatch_deps_path": "gen_vs/vmfb/yolov8_nano_sc/spacemit_k3/rvv_k3/yolov8_nano_sc.int8/yolov8_nano_sc.int8_dispatch_graph.json"
+  }
+ },
+ "edges": []
+}

@@ -1,0 +1,189 @@
+{
+ "xpurt": [
+  {
+   "run": "r1",
+   "A": 18.824916666666667,
+   "miss": 259,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 18.78,
+   "miss": 246,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 18.893791666666665,
+   "miss": 249,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 19.05708333333333,
+   "miss": 251,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 18.67291666666667,
+   "miss": 246,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  }
+ ],
+ "xpcp": [
+  {
+   "run": "r1",
+   "A": 10.980166666666666,
+   "miss": 34,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 10.683541666666667,
+   "miss": 23,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 10.875124999999999,
+   "miss": 20,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 11.296208333333334,
+   "miss": 34,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 11.473708333333335,
+   "miss": 38,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  }
+ ],
+ "ros": [
+  {
+   "run": "r1",
+   "A": 30.599,
+   "miss": 420,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 30.721208333333333,
+   "miss": 420,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 30.225375,
+   "miss": 420,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 30.104333333333333,
+   "miss": 420,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 30.294,
+   "miss": 420,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  }
+ ],
+ "ratio": 1.6092501516164304,
+ "ci": [
+  1.5896451450685443,
+  1.6358470891018813
+ ],
+ "a_ros_med": 30.294,
+ "a_xpurt_med": 18.824916666666667,
+ "n_xpurt": 5,
+ "n_ros": 5,
+ "ratio_cpsat": 2.758974514655212,
+ "ci_cpsat": [
+  2.6402972012100125,
+  2.835576529318851
+ ],
+ "a_xpcp_med": 10.980166666666666,
+ "n_xpcp": 5
+}

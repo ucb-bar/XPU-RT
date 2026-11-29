@@ -1,0 +1,2178 @@
+{
+  "dot_file": "combined_schedule_periodic.json",
+  "dispatches": {
+    "dronet_sb_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.0,
+      "duration": 0.068167,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_0_ime_k3_x100_conv2d_s8_N1xIC3xIH48xIW48xOC32xOH24xOW24xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sb_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_0"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.068167,
+      "duration": 0.059083,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_1_ime_k3_x100_maxpool2d_s8_N1xC32xIH24xIW24xOH11xOW11xKH3xKW3xSH2xSW2xPH0xPW0xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sb_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_1"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.12725,
+      "duration": 0.007667,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_2_ime_k3_x100_batchnorm2d_s8_N1xC32xH11xW11",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_0"
+    },
+    "dronet_sb_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_2"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.134917,
+      "duration": 0.016875,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_3_ime_k3_x100_conv2d_s8_N1xIC32xIH11xIW11xOC32xOH6xOW6xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_1"
+    },
+    "dronet_sb_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_3"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.151792,
+      "duration": 0.010125,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_4_ime_k3_x100_conv2d_s8_N1xIC32xIH6xIW6xOC32xOH6xOW6xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_2"
+    },
+    "dronet_sb_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_1"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.13234343434343593,
+      "duration": 0.014167,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_5_ime_k3_x100_conv2d_s8_N1xIC32xIH11xIW11xOC32xOH6xOW6xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_0"
+    },
+    "dronet_sb_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_4",
+        "dronet_sb_dispatch_5"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.161917,
+      "duration": 0.001125,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_6_ime_k3_x100_add_s8_n1152",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_3"
+    },
+    "dronet_sb_dispatch_7": {
+      "id": 7,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#5",
+      "start_time": 0.173667,
+      "duration": 0.001917,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_7_ime_k3_x100_batchnorm2d_s8_N1xC32xH6xW6",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sb_dispatch_8": {
+      "id": 8,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_7"
+      ],
+      "hardware_target": "CPU_P#7",
+      "start_time": 0.175584,
+      "duration": 0.01025,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_8_ime_k3_x100_conv2d_s8_N1xIC32xIH6xIW6xOC64xOH3xOW3xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sb_dispatch_9": {
+      "id": 9,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_8"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.18635092708327877,
+      "duration": 0.014708,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_9_ime_k3_x100_conv2d_s8_N1xIC64xIH3xIW3xOC64xOH3xOW3xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_0"
+    },
+    "dronet_sb_dispatch_10": {
+      "id": 10,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_6"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.163042,
+      "duration": 0.0085,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_10_ime_k3_x100_conv2d_s8_N1xIC32xIH6xIW6xOC64xOH3xOW3xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_4"
+    },
+    "dronet_sb_dispatch_11": {
+      "id": 11,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_9",
+        "dronet_sb_dispatch_10"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.20105892708327877,
+      "duration": 0.000667,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_11_ime_k3_x100_add_s8_n576",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_0"
+    },
+    "dronet_sb_dispatch_12": {
+      "id": 12,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#7",
+      "start_time": 0.20224285416655755,
+      "duration": 0.003792,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_12_ime_k3_x100_batchnorm2d_s8_N1xC64xH3xW3",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_5"
+    },
+    "dronet_sb_dispatch_13": {
+      "id": 13,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_12"
+      ],
+      "hardware_target": "CPU_E#4",
+      "start_time": 0.2065517812498363,
+      "duration": 0.019292,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_13_ime_k3_x100_conv2d_s8_N1xIC64xIH3xIW3xOC128xOH2xOW2xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sb_dispatch_14": {
+      "id": 14,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_13"
+      ],
+      "hardware_target": "CPU_E#4",
+      "start_time": 0.2258437812498363,
+      "duration": 0.025792,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_14_ime_k3_x100_conv2d_s8_N1xIC128xIH2xIW2xOC128xOH2xOW2xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sb_dispatch_15": {
+      "id": 15,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#7",
+      "start_time": 0.20603485416655754,
+      "duration": 0.005417,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_15_ime_k3_x100_conv2d_s8_N1xIC64xIH3xIW3xOC128xOH2xOW2xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_5"
+    },
+    "dronet_sb_dispatch_16": {
+      "id": 16,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_14",
+        "dronet_sb_dispatch_15"
+      ],
+      "hardware_target": "CPU_E#4",
+      "start_time": 0.2516357812498363,
+      "duration": 0.000458,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_16_ime_k3_x100_add_s8_n512",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_13"
+    },
+    "dronet_sb_dispatch_17": {
+      "id": 17,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_16"
+      ],
+      "hardware_target": "CPU_E#4",
+      "start_time": 0.25209378124983634,
+      "duration": 4.2e-05,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_17_ime_k3_x100_relu_s8_n512",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_14"
+    },
+    "dronet_sb_dispatch_18": {
+      "id": 18,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.2526527083331151,
+      "duration": 0.000125,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_18_ime_k3_x100_linear_s8_M1xK512xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sb_dispatch_19": {
+      "id": 19,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.2526527083331151,
+      "duration": 0.000125,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_19_ime_k3_x100_linear_s8_M1xK512xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sb_dispatch_20": {
+      "id": 20,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sb_dispatch_19"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.2527777083331151,
+      "duration": 4.2e-05,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_20_ime_k3_x100_sigmoid_s8_n1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sc_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.0,
+      "duration": 0.119375,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_0_ime_k3_x100_conv2d_s8_N1xIC3xIH64xIW64xOC32xOH32xOW32xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sc_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_0"
+      ],
+      "hardware_target": "CPU_P#6",
+      "start_time": 0.173667,
+      "duration": 0.0125,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_1_ime_k3_x100_maxpool2d_s8_N1xC32xIH32xIW32xOH15xOW15xKH3xKW3xSH2xSW2xPH0xPW0xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sc_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#6",
+      "start_time": 0.186167,
+      "duration": 0.007542,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_2_ime_k3_x100_batchnorm2d_s8_N1xC32xH15xW15",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sc_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_2"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.19422592708327877,
+      "duration": 0.022208,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_3_ime_k3_x100_conv2d_s8_N1xIC32xIH15xIW15xOC32xOH8xOW8xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_5"
+    },
+    "dronet_sc_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_3"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.21643392708327877,
+      "duration": 0.01125,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_4_ime_k3_x100_conv2d_s8_N1xIC32xIH8xIW8xOC32xOH8xOW8xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_5"
+    },
+    "dronet_sc_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#7",
+      "start_time": 0.186167,
+      "duration": 0.010083,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_5_ime_k3_x100_conv2d_s8_N1xIC32xIH15xIW15xOC32xOH8xOW8xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_8"
+    },
+    "dronet_sc_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_4",
+        "dronet_sc_dispatch_5"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.22768392708327878,
+      "duration": 0.001667,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_6_ime_k3_x100_add_s8_n2048",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_3"
+    },
+    "dronet_sc_dispatch_7": {
+      "id": 7,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#5",
+      "start_time": 0.22986785416655756,
+      "duration": 0.001958,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_7_ime_k3_x100_batchnorm2d_s8_N1xC32xH8xW8",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_2"
+    },
+    "dronet_sc_dispatch_8": {
+      "id": 8,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_7"
+      ],
+      "hardware_target": "CPU_P#5",
+      "start_time": 0.23182585416655754,
+      "duration": 0.012708,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_8_ime_k3_x100_conv2d_s8_N1xIC32xIH8xIW8xOC64xOH4xOW4xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_2"
+    },
+    "dronet_sc_dispatch_9": {
+      "id": 9,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_8"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.2450507812498363,
+      "duration": 0.016667,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_9_ime_k3_x100_conv2d_s8_N1xIC64xIH4xIW4xOC64xOH4xOW4xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_2"
+    },
+    "dronet_sc_dispatch_10": {
+      "id": 10,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#6",
+      "start_time": 0.22986785416655756,
+      "duration": 0.005083,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_10_ime_k3_x100_conv2d_s8_N1xIC32xIH8xIW8xOC64xOH4xOW4xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_5"
+    },
+    "dronet_sc_dispatch_11": {
+      "id": 11,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_9",
+        "dronet_sc_dispatch_10"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.2617177812498363,
+      "duration": 0.000833,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_11_ime_k3_x100_add_s8_n1024",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_2"
+    },
+    "dronet_sc_dispatch_12": {
+      "id": 12,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.26306770833311505,
+      "duration": 0.003792,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_12_ime_k3_x100_batchnorm2d_s8_N1xC64xH4xW4",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_20"
+    },
+    "dronet_sc_dispatch_13": {
+      "id": 13,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_12"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.26737663541639384,
+      "duration": 0.018583,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_13_ime_k3_x100_conv2d_s8_N1xIC64xIH4xIW4xOC128xOH2xOW2xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_11"
+    },
+    "dronet_sc_dispatch_14": {
+      "id": 14,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_13"
+      ],
+      "hardware_target": "CPU_E#4",
+      "start_time": 0.29105306975982975,
+      "duration": 0.0245,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_14_ime_k3_x100_conv2d_s8_N1xIC128xIH2xIW2xOC128xOH2xOW2xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_17"
+    },
+    "dronet_sc_dispatch_15": {
+      "id": 15,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.26306770833311505,
+      "duration": 0.0055,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_15_ime_k3_x100_conv2d_s8_N1xIC64xIH4xIW4xOC128xOH2xOW2xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_19"
+    },
+    "dronet_sc_dispatch_16": {
+      "id": 16,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_14",
+        "dronet_sc_dispatch_15"
+      ],
+      "hardware_target": "CPU_E#4",
+      "start_time": 0.3155530697598298,
+      "duration": 0.000542,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_16_ime_k3_x100_add_s8_n512",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_17"
+    },
+    "dronet_sc_dispatch_17": {
+      "id": 17,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_16"
+      ],
+      "hardware_target": "CPU_E#4",
+      "start_time": 0.31609506975982976,
+      "duration": 4.2e-05,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_17_ime_k3_x100_relu_s8_n512",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_14"
+    },
+    "dronet_sc_dispatch_18": {
+      "id": 18,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.3166539968431085,
+      "duration": 0.000125,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_18_ime_k3_x100_linear_s8_M1xK512xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_7"
+    },
+    "dronet_sc_dispatch_19": {
+      "id": 19,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.3166539968431085,
+      "duration": 0.000125,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_19_ime_k3_x100_linear_s8_M1xK512xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_10"
+    },
+    "dronet_sc_dispatch_20": {
+      "id": 20,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sc_dispatch_19"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.3167789968431085,
+      "duration": 4.2e-05,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_20_ime_k3_x100_sigmoid_s8_n1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_7"
+    },
+    "dronet_sd_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.0,
+      "duration": 0.17875,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_0_ime_k3_x100_conv2d_s8_N1xIC3xIH80xIW80xOC32xOH40xOW40xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sd_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_0"
+      ],
+      "hardware_target": "CPU_P#5",
+      "start_time": 0.17926692708327877,
+      "duration": 0.019375,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_1_ime_k3_x100_maxpool2d_s8_N1xC32xIH40xIW40xOH19xOW19xKH3xKW3xSH2xSW2xPH0xPW0xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_7"
+    },
+    "dronet_sd_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#5",
+      "start_time": 0.19864192708327877,
+      "duration": 0.01125,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_2_ime_k3_x100_batchnorm2d_s8_N1xC32xH19xW19",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_7"
+    },
+    "dronet_sd_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_2"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.21040885416655755,
+      "duration": 0.040917,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_3_ime_k3_x100_conv2d_s8_N1xIC32xIH19xIW19xOC32xOH10xOW10xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_10"
+    },
+    "dronet_sd_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_3"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.25132585416655756,
+      "duration": 0.024792,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_4_ime_k3_x100_conv2d_s8_N1xIC32xIH10xIW10xOC32xOH10xOW10xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_10"
+    },
+    "dronet_sd_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#6",
+      "start_time": 0.19864192708327877,
+      "duration": 0.015542,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_5_ime_k3_x100_conv2d_s8_N1xIC32xIH19xIW19xOC32xOH10xOW10xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_2"
+    },
+    "dronet_sd_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_4",
+        "dronet_sd_dispatch_5"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.27611785416655754,
+      "duration": 0.002542,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_6_ime_k3_x100_add_s8_n3200",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_3"
+    },
+    "dronet_sd_dispatch_7": {
+      "id": 7,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.2791767812498363,
+      "duration": 0.003833,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_7_ime_k3_x100_batchnorm2d_s8_N1xC32xH10xW10",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_12"
+    },
+    "dronet_sd_dispatch_8": {
+      "id": 8,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_7"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.28352670833311505,
+      "duration": 0.02,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_8_ime_k3_x100_conv2d_s8_N1xIC32xIH10xIW10xOC64xOH5xOW5xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_6"
+    },
+    "dronet_sd_dispatch_9": {
+      "id": 9,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_8"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.30352670833311507,
+      "duration": 0.020708,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_9_ime_k3_x100_conv2d_s8_N1xIC64xIH5xIW5xOC64xOH5xOW5xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_6"
+    },
+    "dronet_sd_dispatch_10": {
+      "id": 10,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.2791767812498363,
+      "duration": 0.008,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_10_ime_k3_x100_conv2d_s8_N1xIC32xIH10xIW10xOC64xOH5xOW5xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_15"
+    },
+    "dronet_sd_dispatch_11": {
+      "id": 11,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_9",
+        "dronet_sd_dispatch_10"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.3242347083331151,
+      "duration": 0.001375,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_11_ime_k3_x100_add_s8_n1600",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_8"
+    },
+    "dronet_sd_dispatch_12": {
+      "id": 12,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.32612663541639386,
+      "duration": 0.003833,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_12_ime_k3_x100_batchnorm2d_s8_N1xC64xH5xW5",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_20"
+    },
+    "dronet_sd_dispatch_13": {
+      "id": 13,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_12"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.3304765624996726,
+      "duration": 0.02575,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_13_ime_k3_x100_conv2d_s8_N1xIC64xIH5xIW5xOC128xOH3xOW3xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_11"
+    },
+    "dronet_sd_dispatch_14": {
+      "id": 14,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_13"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.3562265624996726,
+      "duration": 0.037917,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_14_ime_k3_x100_conv2d_s8_N1xIC128xIH3xIW3xOC128xOH3xOW3xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_11"
+    },
+    "dronet_sd_dispatch_15": {
+      "id": 15,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.32612663541639386,
+      "duration": 0.008333,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_15_ime_k3_x100_conv2d_s8_N1xIC64xIH5xIW5xOC128xOH3xOW3xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_19"
+    },
+    "dronet_sd_dispatch_16": {
+      "id": 16,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_14",
+        "dronet_sd_dispatch_15"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.3941435624996726,
+      "duration": 0.001042,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_16_ime_k3_x100_add_s8_n1152",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_13"
+    },
+    "dronet_sd_dispatch_17": {
+      "id": 17,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_16"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.39518556249967257,
+      "duration": 8.3e-05,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_17_ime_k3_x100_relu_s8_n1152",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_14"
+    },
+    "dronet_sd_dispatch_18": {
+      "id": 18,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.39578548958295134,
+      "duration": 0.000208,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_18_ime_k3_x100_linear_s8_M1xK1152xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_15"
+    },
+    "dronet_sd_dispatch_19": {
+      "id": 19,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_17"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.39526856249967257,
+      "duration": 0.000458,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_19_ime_k3_x100_linear_s8_M1xK1152xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_16"
+    },
+    "dronet_sd_dispatch_20": {
+      "id": 20,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sd_dispatch_19"
+      ],
+      "hardware_target": "CPU_E#3",
+      "start_time": 0.3957265624996726,
+      "duration": 0.000167,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_20_ime_k3_x100_sigmoid_s8_n1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_17"
+    },
+    "dronet_se_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.0,
+      "duration": 0.379208,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_0_ime_k3_x100_conv2d_s8_N1xIC3xIH112xIW112xOC32xOH56xOW56xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_se_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_0"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.37972492708327876,
+      "duration": 0.027917,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_1_ime_k3_x100_maxpool2d_s8_N1xC32xIH56xIW56xOH27xOW27xKH3xKW3xSH2xSW2xPH0xPW0xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_5"
+    },
+    "dronet_se_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_1"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.40815885416655756,
+      "duration": 0.019167,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_2_ime_k3_x100_batchnorm2d_s8_N1xC32xH27xW27",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_0"
+    },
+    "dronet_se_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_2"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.42732585416655755,
+      "duration": 0.072958,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_3_ime_k3_x100_conv2d_s8_N1xIC32xIH27xIW27xOC32xOH14xOW14xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_0"
+    },
+    "dronet_se_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_3"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.5002838541665575,
+      "duration": 0.035292,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_4_ime_k3_x100_conv2d_s8_N1xIC32xIH14xIW14xOC32xOH14xOW14xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_2"
+    },
+    "dronet_se_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.4076419270832788,
+      "duration": 0.032625,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_5_ime_k3_x100_conv2d_s8_N1xIC32xIH27xIW27xOC32xOH14xOW14xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_5"
+    },
+    "dronet_se_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_4",
+        "dronet_se_dispatch_5"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.5355758541665575,
+      "duration": 0.004667,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_6_ime_k3_x100_add_s8_n6272",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_3"
+    },
+    "dronet_se_dispatch_7": {
+      "id": 7,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_6"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.5402428541665575,
+      "duration": 0.007708,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_7_ime_k3_x100_batchnorm2d_s8_N1xC32xH14xW14",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_4"
+    },
+    "dronet_se_dispatch_8": {
+      "id": 8,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_7"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.5530442885099934,
+      "duration": 0.03075,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_8_ime_k3_x100_conv2d_s8_N1xIC32xIH14xIW14xOC64xOH7xOW7xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_6"
+    },
+    "dronet_se_dispatch_9": {
+      "id": 9,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_8"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.5837942885099934,
+      "duration": 0.029042,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_9_ime_k3_x100_conv2d_s8_N1xIC64xIH7xIW7xOC64xOH7xOW7xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_6"
+    },
+    "dronet_se_dispatch_10": {
+      "id": 10,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.5407597812498363,
+      "duration": 0.013833,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_10_ime_k3_x100_conv2d_s8_N1xIC32xIH14xIW14xOC64xOH7xOW7xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_18"
+    },
+    "dronet_se_dispatch_11": {
+      "id": 11,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_9",
+        "dronet_se_dispatch_10"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.6128362885099934,
+      "duration": 0.002583,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_11_ime_k3_x100_add_s8_n3136",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_8"
+    },
+    "dronet_se_dispatch_12": {
+      "id": 12,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.6159362155932722,
+      "duration": 0.004667,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_12_ime_k3_x100_batchnorm2d_s8_N1xC64xH7xW7",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_7"
+    },
+    "dronet_se_dispatch_13": {
+      "id": 13,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_12"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.6206032155932721,
+      "duration": 0.033375,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_13_ime_k3_x100_conv2d_s8_N1xIC64xIH7xIW7xOC128xOH4xOW4xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_7"
+    },
+    "dronet_se_dispatch_14": {
+      "id": 14,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_13"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.654495142676551,
+      "duration": 0.057,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_14_ime_k3_x100_conv2d_s8_N1xIC128xIH4xIW4xOC128xOH4xOW4xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_11"
+    },
+    "dronet_se_dispatch_15": {
+      "id": 15,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.6159362155932722,
+      "duration": 0.010083,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_15_ime_k3_x100_conv2d_s8_N1xIC64xIH7xIW7xOC128xOH4xOW4xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_10"
+    },
+    "dronet_se_dispatch_16": {
+      "id": 16,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_14",
+        "dronet_se_dispatch_15"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.711495142676551,
+      "duration": 0.001583,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_16_ime_k3_x100_add_s8_n2048",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_11"
+    },
+    "dronet_se_dispatch_17": {
+      "id": 17,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_16"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.713078142676551,
+      "duration": 0.00025,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_17_ime_k3_x100_relu_s8_n2048",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_14"
+    },
+    "dronet_se_dispatch_18": {
+      "id": 18,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.7138450697598298,
+      "duration": 0.000375,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_18_ime_k3_x100_linear_s8_M1xK2048xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_12"
+    },
+    "dronet_se_dispatch_19": {
+      "id": 19,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.7138450697598298,
+      "duration": 0.000333,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_19_ime_k3_x100_linear_s8_M1xK2048xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_15"
+    },
+    "dronet_se_dispatch_20": {
+      "id": 20,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_se_dispatch_19"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.7141780697598298,
+      "duration": 4.2e-05,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_20_ime_k3_x100_sigmoid_s8_n1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_15"
+    },
+    "dronet_sf_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_P#4+CPU_P#5+CPU_P#6+CPU_P#7",
+      "start_time": 0.0,
+      "duration": 0.173667,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_0_ime_k3_x100_conv2d_s8_N1xIC3xIH128xIW128xOC32xOH64xOW64xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sf_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_0"
+      ],
+      "hardware_target": "CPU_P#4",
+      "start_time": 0.173667,
+      "duration": 0.036542,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_1_ime_k3_x100_maxpool2d_s8_N1xC32xIH64xIW64xOH31xOW31xKH3xKW3xSH2xSW2xPH0xPW0xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sf_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_1"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.21072592708327875,
+      "duration": 0.0255,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_2_ime_k3_x100_batchnorm2d_s8_N1xC32xH31xW31",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sb_dispatch_11"
+    },
+    "dronet_sf_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_2"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.24131936142671467,
+      "duration": 0.1,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_3_ime_k3_x100_conv2d_s8_N1xIC32xIH31xIW31xOC32xOH16xOW16xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_6"
+    },
+    "dronet_sf_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_3"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.3413193614267147,
+      "duration": 0.037708,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_4_ime_k3_x100_conv2d_s8_N1xIC32xIH16xIW16xOC32xOH16xOW16xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_6"
+    },
+    "dronet_sf_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#4",
+      "start_time": 0.21020899999999998,
+      "duration": 0.044458,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_5_ime_k3_x100_conv2d_s8_N1xIC32xIH31xIW31xOC32xOH16xOW16xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sf_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_4",
+        "dronet_sf_dispatch_5"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.3790273614267147,
+      "duration": 0.006125,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_6_ime_k3_x100_add_s8_n8192",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_3"
+    },
+    "dronet_sf_dispatch_7": {
+      "id": 7,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_6"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.3851523614267147,
+      "duration": 0.007292,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_7_ime_k3_x100_batchnorm2d_s8_N1xC32xH16xW16",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_4"
+    },
+    "dronet_sf_dispatch_8": {
+      "id": 8,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_7"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.39244436142671474,
+      "duration": 0.029833,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_8_ime_k3_x100_conv2d_s8_N1xIC32xIH16xIW16xOC64xOH8xOW8xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_6"
+    },
+    "dronet_sf_dispatch_9": {
+      "id": 9,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_8"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.42227736142671474,
+      "duration": 0.030625,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_9_ime_k3_x100_conv2d_s8_N1xIC64xIH8xIW8xOC64xOH8xOW8xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_7"
+    },
+    "dronet_sf_dispatch_10": {
+      "id": 10,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.3856692885099935,
+      "duration": 0.017167,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_10_ime_k3_x100_conv2d_s8_N1xIC32xIH16xIW16xOC64xOH8xOW8xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sd_dispatch_12"
+    },
+    "dronet_sf_dispatch_11": {
+      "id": 11,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_9",
+        "dronet_sf_dispatch_10"
+      ],
+      "hardware_target": "CPU_E#2",
+      "start_time": 0.45290236142671475,
+      "duration": 0.003208,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_11_ime_k3_x100_add_s8_n4096",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_8"
+    },
+    "dronet_sf_dispatch_12": {
+      "id": 12,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.4566272885099935,
+      "duration": 0.003833,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_12_ime_k3_x100_batchnorm2d_s8_N1xC64xH8xW8",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_5"
+    },
+    "dronet_sf_dispatch_13": {
+      "id": 13,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_12"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.4604602885099935,
+      "duration": 0.033417,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_13_ime_k3_x100_conv2d_s8_N1xIC64xIH8xIW8xOC128xOH4xOW4xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_5"
+    },
+    "dronet_sf_dispatch_14": {
+      "id": 14,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_13"
+      ],
+      "hardware_target": "CPU_P#3",
+      "start_time": 0.49387728850999346,
+      "duration": 0.063792,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_14_ime_k3_x100_conv2d_s8_N1xIC128xIH4xIW4xOC128xOH4xOW4xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sf_dispatch_15": {
+      "id": 15,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.4566272885099935,
+      "duration": 0.010375,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_15_ime_k3_x100_conv2d_s8_N1xIC64xIH8xIW8xOC128xOH4xOW4xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_10"
+    },
+    "dronet_sf_dispatch_16": {
+      "id": 16,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_14",
+        "dronet_sf_dispatch_15"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.5581862155932722,
+      "duration": 0.001583,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_16_ime_k3_x100_add_s8_n2048",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_7"
+    },
+    "dronet_sf_dispatch_17": {
+      "id": 17,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_16"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.560286142676551,
+      "duration": 0.000167,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_17_ime_k3_x100_relu_s8_n2048",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_10"
+    },
+    "dronet_sf_dispatch_18": {
+      "id": 18,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.560453142676551,
+      "duration": 0.000333,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_18_ime_k3_x100_linear_s8_M1xK2048xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_10"
+    },
+    "dronet_sf_dispatch_19": {
+      "id": 19,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#3",
+      "start_time": 0.560453142676551,
+      "duration": 0.000333,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_19_ime_k3_x100_linear_s8_M1xK2048xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_14"
+    },
+    "dronet_sf_dispatch_20": {
+      "id": 20,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sf_dispatch_19"
+      ],
+      "hardware_target": "CPU_P#2",
+      "start_time": 0.560786142676551,
+      "duration": 4.2e-05,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_20_ime_k3_x100_sigmoid_s8_n1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_17"
+    },
+    "dronet_sg_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3",
+      "start_time": 0.0,
+      "duration": 0.240375,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_0_ime_k3_x100_conv2d_s8_N1xIC3xIH144xIW144xOC32xOH72xOW72xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sg_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_0"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.240375,
+      "duration": 0.056458,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_1_ime_k3_x100_maxpool2d_s8_N1xC32xIH72xIW72xOH35xOW35xKH3xKW3xSH2xSW2xPH0xPW0xDH1xDW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sg_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_1"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.2973499270832788,
+      "duration": 0.031542,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_2_ime_k3_x100_batchnorm2d_s8_N1xC32xH35xW35",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_13"
+    },
+    "dronet_sg_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_2"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.3288919270832788,
+      "duration": 0.1495,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_3_ime_k3_x100_conv2d_s8_N1xIC32xIH35xIW35xOC32xOH18xOW18xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sc_dispatch_13"
+    },
+    "dronet_sg_dispatch_4": {
+      "id": 4,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_3"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.4783919270832788,
+      "duration": 0.066292,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_4_ime_k3_x100_conv2d_s8_N1xIC32xIH18xIW18xOC32xOH18xOW18xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_2"
+    },
+    "dronet_sg_dispatch_5": {
+      "id": 5,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_1"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.296833,
+      "duration": 0.057833,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_5_ime_k3_x100_conv2d_s8_N1xIC32xIH35xIW35xOC32xOH18xOW18xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sg_dispatch_6": {
+      "id": 6,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_4",
+        "dronet_sg_dispatch_5"
+      ],
+      "hardware_target": "CPU_E#1",
+      "start_time": 0.5446839270832788,
+      "duration": 0.007792,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_6_ime_k3_x100_add_s8_n10368",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_3"
+    },
+    "dronet_sg_dispatch_7": {
+      "id": 7,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.5529928541665576,
+      "duration": 0.011292,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_7_ime_k3_x100_batchnorm2d_s8_N1xC32xH18xW18",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_13"
+    },
+    "dronet_sg_dispatch_8": {
+      "id": 8,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_7"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.5648017812498364,
+      "duration": 0.058083,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_8_ime_k3_x100_conv2d_s8_N1xIC32xIH18xIW18xOC64xOH9xOW9xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_16"
+    },
+    "dronet_sg_dispatch_9": {
+      "id": 9,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_8"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.6228847812498364,
+      "duration": 0.063333,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_9_ime_k3_x100_conv2d_s8_N1xIC64xIH9xIW9xOC64xOH9xOW9xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_16"
+    },
+    "dronet_sg_dispatch_10": {
+      "id": 10,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_6"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.5529928541665576,
+      "duration": 0.022125,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_10_ime_k3_x100_conv2d_s8_N1xIC32xIH18xIW18xOC64xOH9xOW9xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sf_dispatch_15"
+    },
+    "dronet_sg_dispatch_11": {
+      "id": 11,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_9",
+        "dronet_sg_dispatch_10"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.6862177812498363,
+      "duration": 0.004,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_11_ime_k3_x100_add_s8_n5184",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_8"
+    },
+    "dronet_sg_dispatch_12": {
+      "id": 12,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.6907347083331151,
+      "duration": 0.007542,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_12_ime_k3_x100_batchnorm2d_s8_N1xC64xH9xW9",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_13"
+    },
+    "dronet_sg_dispatch_13": {
+      "id": 13,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_12"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.6987936354163939,
+      "duration": 0.061375,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_13_ime_k3_x100_conv2d_s8_N1xIC64xIH9xIW9xOC128xOH5xOW5xKH3xKW3xSH2xSW2xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_11"
+    },
+    "dronet_sg_dispatch_14": {
+      "id": 14,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_13"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.7601686354163939,
+      "duration": 0.086458,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_14_ime_k3_x100_conv2d_s8_N1xIC128xIH5xIW5xOC128xOH5xOW5xKH3xKW3xSH1xSW1xPH1xPW1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_11"
+    },
+    "dronet_sg_dispatch_15": {
+      "id": 15,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_11"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.6907347083331151,
+      "duration": 0.016833,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_15_ime_k3_x100_conv2d_s8_N1xIC64xIH9xIW9xOC128xOH5xOW5xKH1xKW1xSH2xSW2xPH0xPW0",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_15"
+    },
+    "dronet_sg_dispatch_16": {
+      "id": 16,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_14",
+        "dronet_sg_dispatch_15"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.8466266354163939,
+      "duration": 0.002542,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_16_ime_k3_x100_add_s8_n3200",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_13"
+    },
+    "dronet_sg_dispatch_17": {
+      "id": 17,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_16"
+      ],
+      "hardware_target": "CPU_E#0",
+      "start_time": 0.849168635416394,
+      "duration": 0.0005,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_17_ime_k3_x100_relu_s8_n3200",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_sg_dispatch_14"
+    },
+    "dronet_sg_dispatch_18": {
+      "id": 18,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#0",
+      "start_time": 0.8501855624996727,
+      "duration": 0.000542,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_18_ime_k3_x100_linear_s8_M1xK3200xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_18"
+    },
+    "dronet_sg_dispatch_19": {
+      "id": 19,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_17"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.8501855624996727,
+      "duration": 0.000458,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_19_ime_k3_x100_linear_s8_M1xK3200xN1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_20"
+    },
+    "dronet_sg_dispatch_20": {
+      "id": 20,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "dronet_sg_dispatch_19"
+      ],
+      "hardware_target": "CPU_P#1",
+      "start_time": 0.8506435624996727,
+      "duration": 8.3e-05,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_20_ime_k3_x100_sigmoid_s8_n1",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_20"
+    }
+  },
+  "metadata": {
+    "makespan": 0.8507275624996727,
+    "num_operations": 126,
+    "machines": [
+      "CPU_P#0",
+      "CPU_P#1",
+      "CPU_P#2",
+      "CPU_P#3",
+      "CPU_P#4",
+      "CPU_P#5",
+      "CPU_P#6",
+      "CPU_P#7",
+      "CPU_E#0",
+      "CPU_E#1",
+      "CPU_E#2",
+      "CPU_E#3",
+      "CPU_E#4",
+      "CPU_E#5",
+      "CPU_E#6",
+      "CPU_E#7"
+    ],
+    "machine_combinations": [
+      [
+        "CPU_P#0"
+      ],
+      [
+        "CPU_P#1"
+      ],
+      [
+        "CPU_P#2"
+      ],
+      [
+        "CPU_P#3"
+      ],
+      [
+        "CPU_P#4"
+      ],
+      [
+        "CPU_P#5"
+      ],
+      [
+        "CPU_P#6"
+      ],
+      [
+        "CPU_P#7"
+      ],
+      [
+        "CPU_P#0",
+        "CPU_P#1"
+      ],
+      [
+        "CPU_P#2",
+        "CPU_P#3"
+      ],
+      [
+        "CPU_P#4",
+        "CPU_P#5"
+      ],
+      [
+        "CPU_P#6",
+        "CPU_P#7"
+      ],
+      [
+        "CPU_P#0",
+        "CPU_P#1",
+        "CPU_P#2",
+        "CPU_P#3"
+      ],
+      [
+        "CPU_P#4",
+        "CPU_P#5",
+        "CPU_P#6",
+        "CPU_P#7"
+      ],
+      [
+        "CPU_P#0",
+        "CPU_P#1",
+        "CPU_P#2",
+        "CPU_P#3",
+        "CPU_P#4",
+        "CPU_P#5",
+        "CPU_P#6",
+        "CPU_P#7"
+      ],
+      [
+        "CPU_E#0"
+      ],
+      [
+        "CPU_E#1"
+      ],
+      [
+        "CPU_E#2"
+      ],
+      [
+        "CPU_E#3"
+      ],
+      [
+        "CPU_E#4"
+      ],
+      [
+        "CPU_E#5"
+      ],
+      [
+        "CPU_E#6"
+      ],
+      [
+        "CPU_E#7"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1"
+      ],
+      [
+        "CPU_E#2",
+        "CPU_E#3"
+      ],
+      [
+        "CPU_E#4",
+        "CPU_E#5"
+      ],
+      [
+        "CPU_E#6",
+        "CPU_E#7"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1",
+        "CPU_E#2",
+        "CPU_E#3"
+      ],
+      [
+        "CPU_E#4",
+        "CPU_E#5",
+        "CPU_E#6",
+        "CPU_E#7"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1",
+        "CPU_E#2",
+        "CPU_E#3",
+        "CPU_E#4",
+        "CPU_E#5",
+        "CPU_E#6",
+        "CPU_E#7"
+      ]
+    ],
+    "profile_hw": {
+      "CPU_P": "ime_k3_x100",
+      "CPU_E": "ime_k3_a100"
+    },
+    "core_time_price": {
+      "policy": "auto",
+      "solver": "heft",
+      "implemented_by_solver": true,
+      "level": "1",
+      "misses": 0,
+      "price": 1.0,
+      "lowered_price": null,
+      "lowered_networks": [],
+      "tried": [
+        {
+          "level": "1",
+          "misses": 0
+        }
+      ]
+    },
+    "codegen_contract": {
+      "path": "/scratch2/dima/vsros_sweep/k3/modelblaster/cores/codegen_contract.json",
+      "violations": []
+    }
+  }
+}

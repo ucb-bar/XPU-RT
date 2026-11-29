@@ -1,0 +1,3 @@
+net fastdepth x100 0 359972.000 1 359972.000
+net dronet_sf x100 1 359972.000 1 359972.000
+net yolov8_nano_sc a100 8 0.000 1 0.000

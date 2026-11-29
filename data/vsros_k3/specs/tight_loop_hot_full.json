@@ -1,0 +1,85 @@
+{
+ "_comment": "vsros_sweep: family 'tight_loop_hot' on the K3 config 'full' (8 X100 + 8 A100). Networks and periods verbatim from the FireSim wl_sweep spec; horizon K3-specific (PREDECLARE A1).",
+ "horizon_ms": 16.757,
+ "horizon_note": "FireSim horizon verbatim (as on K1; the 1.3x rule makes the periodic set infeasible)",
+ "hyperperiod_ms": 16.757,
+ "hardware": {
+  "machines": {
+   "cpu_p": 8,
+   "cpu_e": 8
+  },
+  "profile_hw": {
+   "cpu_p": "ime_k3_x100",
+   "cpu_e": "ime_k3_a100"
+  },
+  "profile": {
+   "target": "spacemit_k3",
+   "topo_tag_override": false,
+   "gen_root": "gen_vs"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "cpsat_workers": 4,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": true,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true,
+  "handoff_ms": {
+   "cpu_e": {
+    "cpu_e": 0.0050934343434359125,
+    "cpu_p": 0.0005169270832787731
+   },
+   "cpu_p": {
+    "cpu_p": 0.0,
+    "cpu_e": 0.0005169270832787731
+   }
+  }
+ },
+ "networks": {
+  "mlp_control_sd": {
+   "id": 0,
+   "identifier": "mlp_control_sd",
+   "dispatch_deps_path": "gen_vs/vmfb/mlp_control_sd/spacemit_k3/rvv_k3/mlp_control_sd.int8/mlp_control_sd.int8_dispatch_graph.json",
+   "period": 0.598,
+   "window_duration": 0.598,
+   "num_instances": 29
+  },
+  "mlp_control_sf": {
+   "id": 1,
+   "identifier": "mlp_control_sf",
+   "dispatch_deps_path": "gen_vs/vmfb/mlp_control_sf/spacemit_k3/rvv_k3/mlp_control_sf.int8/mlp_control_sf.int8_dispatch_graph.json",
+   "period": 1.862,
+   "window_duration": 1.862,
+   "num_instances": 9
+  },
+  "dronet_sc": {
+   "id": 2,
+   "identifier": "dronet_sc",
+   "dispatch_deps_path": "gen_vs/vmfb/dronet_sc/spacemit_k3/rvv_k3/dronet_sc.int8/dronet_sc.int8_dispatch_graph.json",
+   "period": 8.379,
+   "window_duration": 8.379,
+   "num_instances": 2
+  },
+  "dronet_se": {
+   "id": 3,
+   "identifier": "dronet_se",
+   "dispatch_deps_path": "gen_vs/vmfb/dronet_se/spacemit_k3/rvv_k3/dronet_se.int8/dronet_se.int8_dispatch_graph.json",
+   "period": 16.757,
+   "window_duration": 16.757,
+   "num_instances": 1
+  },
+  "dronet_sd": {
+   "id": 4,
+   "identifier": "dronet_sd",
+   "dispatch_deps_path": "gen_vs/vmfb/dronet_sd/spacemit_k3/rvv_k3/dronet_sd.int8/dronet_sd.int8_dispatch_graph.json"
+  }
+ },
+ "edges": []
+}

@@ -1,0 +1,249 @@
+{
+ "xpurt": [
+  {
+   "run": "r1",
+   "A": 1.3465,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 1.2144166666666667,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 1.2741666666666667,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 1.3680416666666666,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 1.2679166666666668,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  }
+ ],
+ "xpcp": [
+  {
+   "run": "r1",
+   "A": 1.5664166666666668,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 1.5866666666666667,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 1.59425,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 1.6063749999999999,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 1.61325,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  }
+ ],
+ "ros": [
+  {
+   "run": "r1",
+   "A": 1.8652916666666666,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 1.7785,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 1.7708750000000002,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 1.7130416666666668,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 1.8712916666666668,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  }
+ ],
+ "ratio": 1.3958142576847612,
+ "ci": [
+  1.2944598422319011,
+  1.475879066710483
+ ],
+ "a_ros_med": 1.7785,
+ "a_xpurt_med": 1.2741666666666667,
+ "n_xpurt": 5,
+ "n_ros": 5,
+ "ratio_cpsat": 1.1155715853849772,
+ "ci_cpsat": [
+  1.0745125712194867,
+  1.1793855042016808
+ ],
+ "a_xpcp_med": 1.59425,
+ "n_xpcp": 5
+}

@@ -1,0 +1,5 @@
+net mlp_control_sd a100 11 598.000 29 598.000
+net mlp_control_sf a100 10 1862.000 9 1862.000
+net dronet_sc x100 0 8379.000 2 8379.000
+net dronet_se a100 8 16757.000 1 16757.000
+net dronet_sd a100 9 0.000 1 0.000

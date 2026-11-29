@@ -1,0 +1,6 @@
+net dronet_sb x100 2 0.000 1 0.000
+net dronet_sc x100 1 0.000 1 0.000
+net dronet_sd a100 10 0.000 1 0.000
+net dronet_se a100 9 0.000 1 0.000
+net dronet_sf x100 0 0.000 1 0.000
+net dronet_sg a100 8 0.000 1 0.000
