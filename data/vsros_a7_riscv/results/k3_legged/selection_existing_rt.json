@@ -1,0 +1,111 @@
+{
+ "nets": {
+  "clip": {
+   "model_file": "clip",
+   "runtime": "ep",
+   "precision": "fp16",
+   "latency_ms": 270.80440549980267,
+   "rel_l2": 0.0015430966624148676
+  },
+  "da2": {
+   "model_file": "da2",
+   "runtime": "ep",
+   "precision": "fp16",
+   "latency_ms": 267.28526000079,
+   "rel_l2": 0.014267181515150142
+  },
+  "dlm": {
+   "model_file": "dlm",
+   "runtime": "ep",
+   "precision": "fp16",
+   "latency_ms": 16.150530500453897,
+   "rel_l2": 0.0009577881732457079
+  },
+  "svla": {
+   "model_file": "svla",
+   "runtime": "cpu",
+   "precision": "fp32",
+   "latency_ms": 3131.5309470010106,
+   "rel_l2": 2.4675064565467392e-06
+  },
+  "vipl": {
+   "model_file": "viplx",
+   "runtime": "ep",
+   "precision": "fp16",
+   "latency_ms": 63.14167449454544,
+   "rel_l2": 0.0003193493723090721
+  }
+ },
+ "cells": {
+  "legged_nav": {
+   "loco": "dlm",
+   "viplanner": "vipl",
+   "da2_depth_2hz": "da2",
+   "clipseg": "clip"
+  },
+  "legged_vla": {
+   "loco": "dlm",
+   "viplanner": "vipl",
+   "smolvla": "svla"
+  }
+ },
+ "mb": {
+  "dlm": {
+   "status": "ok",
+   "n": 64,
+   "rel_l2_mean": 0.013402473319757637,
+   "rel_l2_max": 0.015218748205575063,
+   "max_abs": 0.01411399245262146,
+   "nan": false,
+   "task": "idx8_maxerr_median",
+   "task_val": 0.04574330924982534
+  },
+  "vipl": {
+   "status": "ok",
+   "n": 24,
+   "rel_l2_mean": 0.006283529098702331,
+   "rel_l2_max": 0.010494184052167288,
+   "max_abs": 0.0519595742225647,
+   "nan": false,
+   "task": "wp_err_mean_m",
+   "task_val": 0.020654198209929392,
+   "wp_err_max_m": 0.05254806776452512
+  },
+  "da2": {
+   "status": "ok",
+   "n": 13,
+   "rel_l2_mean": 0.04363631284316312,
+   "rel_l2_max": 0.15290475039443252,
+   "max_abs": 33.08418273925781,
+   "nan": false,
+   "task": "absrel",
+   "task_val": 0.018909227252213983
+  },
+  "clip": {
+   "status": "ok",
+   "n": 1,
+   "rel_l2_mean": 0.011214937449118521,
+   "rel_l2_max": 0.011214937449118521,
+   "max_abs": 0.38600242137908936,
+   "nan": false,
+   "task": "mask_iou",
+   "task_val": 0.985501525210838
+  },
+  "svla": {
+   "status": "ok",
+   "n": 35,
+   "rel_l2_mean": 0.1207972434996141,
+   "rel_l2_max": 0.45041918825229954,
+   "max_abs": 3.295179605484009,
+   "nan": false,
+   "task": "first10_maxerr_median_pilot",
+   "task_val": [
+    0.01192,
+    0.01479,
+    0.0234,
+    0.00588
+   ],
+   "task_val_max": 0.02339694830361516
+  }
+ }
+}

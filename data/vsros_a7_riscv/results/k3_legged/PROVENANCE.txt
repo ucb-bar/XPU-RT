@@ -1,0 +1,47 @@
+# vsros_sweep PREDECLARE A7 ("ROS 2 + best existing runtime"), SpacemiT K3, legged stacks (legged_nav, legged_vla)
+Study dir /scratch2/dima/vsros_sweep/a7_riscv (legged/{onnx,data,cfg,board,mbout,vout}, scripts/, results/k3_legged/).
+Board dir /root/dima_vsros_a7/legged (onnx, data, cfg, board scripts; x/ = run dir of both arms).
+
+== Networks and model sources (same weights as the deployed k3ir builds of k3_synth)
+dlm   DiffuseLoco student denoiser (x, temb, cond -> eps), ModelBlaster models/dlm_student.py (mb_k3_ports tree;
+      checkpoint /scratch2/dima/diffloco_steer/weights/dlm_fused.pt), exported here (scripts/export_legged.py);
+      ONNX DDPM vs the fp32 PyTorch reference actions on the 64 held-out windows: rel-L2 5e-7.
+vipl  ViPlanner (k3_stacks models/viplanner.py, published model.pt), exported here; vs ref_kp 1.4e-6.
+      viplx = the same graph with the decoder Expand's target shape written out ([1,1,12,20] -> [1,16,12,20],
+      identical output on host ORT): the SpaceMIT EP rejects the original Expand ("cannot broadcast dim 1").
+da2   Depth-Anything-V2-Metric-Outdoor-Small 280x378 and clip CLIPSeg rd64-refined image path ('a dirt path'
+      embedding): the k3_eval fp32 exports (C349) of the same HF models; checked against the fp32 references the
+      deployed builds are judged on (rel-L2 1.4e-6 / 6e-7).
+svla  SmolVLA gate checkpoint D2 ckpt_015000 (md5 922231fe), L6 prompt, smolvla_split vision / prefix / step
+      (smolvla_gate/mb/tree), exported here (scripts/export_svla.py); time embedding identical to the board's
+      svla/temb.bin (md5 f1dec538); obs order = the deployed obs_L6.bin (md5 3b8fedb4).
+Candidate builds: fp32, fp16 (fp32 I/O), int8 QDQ static (sym per-tensor activations MinMax, per-channel weights);
+calibration: vipl cal0..7 (the build's frames), dlm get_calibration_samples(8), svla the build's 8 cal observations,
+clip / da2 the deployed frame (the build's calibration frames are not on garden). SmolVLA also a per-graph mix
+(vision fp16 EP, prefix fp32 CPU, step fp16 EP).
+
+== Accuracy (the sets and task metrics our builds were judged on; vs fp32 PyTorch)
+clip 1 frame (mask IoU), da2 13 frames (abs-rel), vipl 24 frames (waypoint error), dlm 64 windows x 5-step DDPM
+(idx8 max error, action units), svla 35 L6 observations x chunk (first-10 max error, PILOT units); rel-L2 per record,
+mean over the set. Deployed builds re-run on the board on the same sets (legged/board/mb_acc.sh, k3ir_mm md5 58c39e3f,
+the cfg flags; outputs legged/mbout): rel-L2 clip 0.0112 (IoU 0.986), da2 0.0436 (abs-rel 0.0189), vipl 0.0063
+(0.0207 m), dlm 0.0134 (idx8 0.0457), svla 0.121 (first-10 [0.0119, 0.0148, 0.0234, 0.0059]).
+Gate (A7): no NaN, no failing op, rel-L2 <= max(2 x deployed build rel-L2, 0.02). Candidates: candidates_existing_rt.csv.
+
+== Selection (selection_existing_rt.csv; latency = node job, median of 20 after 5 warm-ups, python, board idle-gated)
+dlm EP fp16 16.2 ms / action; vipl (viplx) EP fp16 63.1 ms; da2 EP fp16 267 ms; clip EP fp16 271 ms;
+svla ORT CPU EP fp32 3132 ms / chunk (every SpaceMIT EP SmolVLA build is wrong: fp32 rel-L2 1.04, fp16 1.03,
+int8 1.24, per-graph mix 1.02; CPU int8 1.89; CPU fp16 fails to initialise).
+
+== Runs
+ROS 2 arm: board/ros2_ort_synth.cpp (md5 a65cc1e9; binary 60e7c133), one process per node (as k3_synth ros2_synth),
+launcher legged/board/run_ros_a7s.sh (md5 d4d3dcfc): nodes started one after another (next after READY; concurrent
+SpaceMIT EP session construction across processes segfaulted once, superseded_h1), common T0 = launch + 45 s,
+SCHED_OTHER, no affinity, rmw_fastrtps_cpp; ready slack checked (> 0) per run; each process's EP registers its own
+8 workers on A100 8-15 (EP default); CPU EP pools on X100 0-7.
+XPU-RT arm: unchanged primary arm of k3_synth (k3ir_mm md5 58c39e3f, models.txt 3ad2370d, CP-SAT warm-best tables
+x_cpsat_legged_nav.txt 8abcd32e / x_cpsat_legged_vla.txt e088b17d, --shed 0, FIFO 20 via k3_rt_run.sh), run from
+/root/dima_vsros_a7/legged/x (model dirs symlinked to /root/dima_k3_mmkopt): legged/board/run_x_a7.sh.
+5 + 5 runs per family, blocks alternating arm order, each run one locked hold (garden queue + board lock, guard idle
+gate): scripts/drive_a7_legged.sh. Analysis: scripts/analyze_legged.py with k3_synth analyze.py run_ros / run_x / boot
+unchanged; misses = late periodic instances summed over the 5 runs.

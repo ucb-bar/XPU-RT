@@ -1,0 +1,6 @@
+board,network,runtime,precision,latency_ms,rel_l2,task_metric,task_val,mb_rel_l2,mb_task_val,threshold,note
+K3,dlm,SpaceMIT EP (no options),fp16,16.151,0.00096,idx8_maxerr_median,0.0036039230980950965,0.01340,0.04574330924982534,0.02680,
+K3,vipl,SpaceMIT EP (no options),fp16 (Expand target shape written out),63.142,0.00032,wp_err_mean_m,0.0009989696668784118,0.00628,0.020654198209929392,0.02000,
+K3,da2,SpaceMIT EP (no options),fp16,267.285,0.01427,absrel,0.010384656474154909,0.04364,0.018909227252213983,0.08727,
+K3,clip,SpaceMIT EP (no options),fp16,270.804,0.00154,mask_iou,0.9981887339250136,0.01121,0.985501525210838,0.02243,
+K3,svla,ORT CPU EP (MLAS),fp32,3131.531,0.00000,first10_maxerr_median_pilot,5.733495012094636e-07,0.12080,0.02339694830361516,0.24159,
