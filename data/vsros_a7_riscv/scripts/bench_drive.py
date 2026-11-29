@@ -41,7 +41,7 @@ while True:
              "rm -f res/hold.jsonl", "T0=$(date +%s)"]
     for m, v, rt in todo:
         lines.append(f"[ $(( $(date +%s) - T0 )) -lt {int(a.budget)} ] && timeout 120 python3 board/a7bench.py {m} {v} {rt} "
-                     f"--dir onnx --board {a.board} --out res/hold.jsonl > /dev/null 2>> res/hold.err")
+                     f"--dir {os.environ.get('ONNXDIR', 'onnx')} --board {a.board} --out res/hold.jsonl > /dev/null 2>> res/hold.err")
     lines.append("ps -eo pid,user,psr,pcpu,etime,comm --sort=-pcpu | head -8 > res/hold.ps_post")
     loc = f"/tmp/claude-1172/a7_hold_{a.board}.sh"
     os.makedirs(os.path.dirname(loc), exist_ok=True)

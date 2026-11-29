@@ -1,0 +1,104 @@
+{
+ "dronet": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.4359459999250248,
+  "rel_l2": 0.0017067457894564756
+ },
+ "dronet_sb": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.2840410015778616,
+  "rel_l2": 0.0018885323459341967
+ },
+ "dronet_sc": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.2822909955284558,
+  "rel_l2": 0.0018723022046600113
+ },
+ "dronet_sd": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.34997349575860426,
+  "rel_l2": 0.0016150957206864216
+ },
+ "dronet_se": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.4392374903545715,
+  "rel_l2": 0.0017067457894564756
+ },
+ "dronet_sf": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.44538299698615447,
+  "rel_l2": 0.00213161139451833
+ },
+ "dronet_sg": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.5371885054046288,
+  "rel_l2": 0.0018062781644854653
+ },
+ "fastdepth": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 11.232442499022,
+  "rel_l2": 0.0011194477597798094
+ },
+ "mlp_control": {
+  "runtime": "cpu",
+  "precision": "fp32",
+  "median_ms": 0.10367950017098337,
+  "rel_l2": 3.433401352141966e-06
+ },
+ "mlp_control_sa": {
+  "runtime": "cpu",
+  "precision": "fp32",
+  "median_ms": 0.06157899770187214,
+  "rel_l2": 6.133928030572114e-08
+ },
+ "mlp_control_sd": {
+  "runtime": "ep",
+  "precision": "fp32",
+  "median_ms": 0.1051379949785769,
+  "rel_l2": 3.0603333702424444e-06
+ },
+ "mlp_control_sf": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.106387997220736,
+  "rel_l2": 0.0006338742214716865
+ },
+ "yolov8_nano": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 2.4441505011054687,
+  "rel_l2": 0.0007230912483275371
+ },
+ "yolov8_nano_sc": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 2.025786496233195,
+  "rel_l2": 0.0007409595346643547
+ },
+ "yolov8_nano_se": {
+  "runtime": "ep",
+  "precision": "qdq_s8",
+  "median_ms": 2.6561165068414994,
+  "rel_l2": 0.04289028708923978
+ },
+ "yolov8_nano_sf": {
+  "runtime": "ep",
+  "precision": "qdq_s8",
+  "median_ms": 2.911640993261244,
+  "rel_l2": 0.0425271385450619
+ },
+ "yolov8_nano_sh": {
+  "runtime": "ep",
+  "precision": "qdq_s8",
+  "median_ms": 3.98446100007277,
+  "rel_l2": 0.03961997898984064
+ }
+}

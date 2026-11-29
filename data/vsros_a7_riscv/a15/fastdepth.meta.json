@@ -1,0 +1,6 @@
+{
+ "model": "fastdepth (trained ckpt_epoch12, SKIPS=1, 224)",
+ "ckpt": "/scratch/dima/rose-infra/RoSE/experiments/fastdepth_int8/data/ckpt_epoch12.pt",
+ "export_max_abs": 2.6702880859375e-05,
+ "ref_absmax": 23.561248779296875
+}

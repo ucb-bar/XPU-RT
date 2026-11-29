@@ -1,0 +1,40 @@
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano.qdq_s8.onnx -> raw_yolov8_nano_qdq_s8.npz (500, 75600) 4s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano.qdq_u8.onnx -> raw_yolov8_nano_qdq_u8.npz (500, 75600) 1s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano.fp16.onnx -> raw_yolov8_nano_fp16.npz (500, 75600) 2s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano.fp32.onnx -> raw_yolov8_nano_fp32.npz (500, 75600) 2s ort 1.32.0
+yolov8_nano A11MAP {"build": "raw_yolov8_nano_qdq_s8", "mAP50_95": 0.1642559108955016, "mAP50": 0.24615139159587032, "mAP_small": 0.017123380780520458, "mAP_medium": 0.12690261799314978, "mAP_large": 0.33829024796790186, "n_det": 60533, "n_img": 500}
+yolov8_nano A11MAP {"build": "raw_yolov8_nano_qdq_u8", "mAP50_95": 0.15228715884555838, "mAP50": 0.23237574887755635, "mAP_small": 0.011252916645845025, "mAP_medium": 0.12297557069425405, "mAP_large": 0.31066439529858286, "n_det": 77805, "n_img": 500}
+yolov8_nano A11MAP {"build": "raw_yolov8_nano_fp16", "mAP50_95": 0.17010512386123317, "mAP50": 0.2548130164380405, "mAP_small": 0.018614734322081033, "mAP_medium": 0.13484338063559026, "mAP_large": 0.3494854194943958, "n_det": 64263, "n_img": 500}
+yolov8_nano A11MAP {"build": "raw_yolov8_nano_fp32", "mAP50_95": 0.16981874655952062, "mAP50": 0.2542003711447727, "mAP_small": 0.018616472262265617, "mAP_medium": 0.13491215179140775, "mAP_large": 0.34900674757658423, "n_det": 64215, "n_img": 500}
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sc.qdq_s8.onnx -> raw_yolov8_nano_sc_qdq_s8.npz (500, 48384) 3s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sc.qdq_u8.onnx -> raw_yolov8_nano_sc_qdq_u8.npz (500, 48384) 1s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sc.fp16.onnx -> raw_yolov8_nano_sc_fp16.npz (500, 48384) 1s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sc.fp32.onnx -> raw_yolov8_nano_sc_fp32.npz (500, 48384) 1s ort 1.32.0
+yolov8_nano_sc A11MAP {"build": "raw_yolov8_nano_sc_qdq_s8", "mAP50_95": 0.1182603627526639, "mAP50": 0.18384299344066476, "mAP_small": 0.004192979737534192, "mAP_medium": 0.07236355878020367, "mAP_large": 0.2498545734237694, "n_det": 53419, "n_img": 500}
+yolov8_nano_sc A11MAP {"build": "raw_yolov8_nano_sc_qdq_u8", "mAP50_95": 0.11075107651261716, "mAP50": 0.17535827748380586, "mAP_small": 0.006087359010626336, "mAP_medium": 0.06612244541030747, "mAP_large": 0.23852381520665955, "n_det": 61407, "n_img": 500}
+yolov8_nano_sc A11MAP {"build": "raw_yolov8_nano_sc_fp16", "mAP50_95": 0.12551772597172728, "mAP50": 0.19533734098551284, "mAP_small": 0.005469854272876679, "mAP_medium": 0.07795831599549237, "mAP_large": 0.2666610072185419, "n_det": 54526, "n_img": 500}
+yolov8_nano_sc A11MAP {"build": "raw_yolov8_nano_sc_fp32", "mAP50_95": 0.1252276370000065, "mAP50": 0.19546316316645976, "mAP_small": 0.005469854272876679, "mAP_medium": 0.0781009131061973, "mAP_large": 0.2658253224506975, "n_det": 54432, "n_img": 500}
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_se.qdq_s8.onnx -> raw_yolov8_nano_se_qdq_s8.npz (500, 108864) 6s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_se.qdq_u8.onnx -> raw_yolov8_nano_se_qdq_u8.npz (500, 108864) 5s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_se.fp16.onnx -> raw_yolov8_nano_se_fp16.npz (500, 108864) 2s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_se.fp32.onnx -> raw_yolov8_nano_se_fp32.npz (500, 108864) 2s ort 1.32.0
+yolov8_nano_se A11MAP {"build": "raw_yolov8_nano_se_qdq_s8", "mAP50_95": 0.19733387370300942, "mAP50": 0.2970850441833685, "mAP_small": 0.03634242183935924, "mAP_medium": 0.16472738921258906, "mAP_large": 0.3892957151596938, "n_det": 68930, "n_img": 500}
+yolov8_nano_se A11MAP {"build": "raw_yolov8_nano_se_qdq_u8", "mAP50_95": 0.18455033980598273, "mAP50": 0.27813013654515656, "mAP_small": 0.022173908484558726, "mAP_medium": 0.16296578493682068, "mAP_large": 0.36091633677774826, "n_det": 77497, "n_img": 500}
+yolov8_nano_se A11MAP {"build": "raw_yolov8_nano_se_fp16", "mAP50_95": 0.20917903706117927, "mAP50": 0.31080615640426734, "mAP_small": 0.02673310767487428, "mAP_medium": 0.17705330450249265, "mAP_large": 0.40282111076303706, "n_det": 70189, "n_img": 500}
+yolov8_nano_se A11MAP {"build": "raw_yolov8_nano_se_fp32", "mAP50_95": 0.20924944286785288, "mAP50": 0.3107647338323528, "mAP_small": 0.02678604869672292, "mAP_medium": 0.1771195307566408, "mAP_large": 0.40285059913594445, "n_det": 70146, "n_img": 500}
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sf.qdq_s8.onnx -> raw_yolov8_nano_sf_qdq_s8.npz (500, 148176) 7s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sf.qdq_u8.onnx -> raw_yolov8_nano_sf_qdq_u8.npz (500, 148176) 2s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sf.fp16.onnx -> raw_yolov8_nano_sf_fp16.npz (500, 148176) 3s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sf.fp32.onnx -> raw_yolov8_nano_sf_fp32.npz (500, 148176) 2s ort 1.32.0
+yolov8_nano_sf A11MAP {"build": "raw_yolov8_nano_sf_qdq_s8", "mAP50_95": 0.22980924284784843, "mAP50": 0.33768679272112684, "mAP_small": 0.049866546575045814, "mAP_medium": 0.20751834120397103, "mAP_large": 0.4246288076307528, "n_det": 75023, "n_img": 500}
+yolov8_nano_sf A11MAP {"build": "raw_yolov8_nano_sf_qdq_u8", "mAP50_95": 0.21777282521047167, "mAP50": 0.3223429317528351, "mAP_small": 0.04332506795780843, "mAP_medium": 0.20256029262017558, "mAP_large": 0.40154357560296716, "n_det": 79315, "n_img": 500}
+yolov8_nano_sf A11MAP {"build": "raw_yolov8_nano_sf_fp16", "mAP50_95": 0.24384628253589957, "mAP50": 0.3551961236534469, "mAP_small": 0.053454498132024526, "mAP_medium": 0.2266729831139016, "mAP_large": 0.447031339170535, "n_det": 74682, "n_img": 500}
+yolov8_nano_sf A11MAP {"build": "raw_yolov8_nano_sf_fp32", "mAP50_95": 0.24372209225191843, "mAP50": 0.3552184491008946, "mAP_small": 0.05340279551575724, "mAP_medium": 0.22688835066500687, "mAP_large": 0.4464786193361124, "n_det": 74583, "n_img": 500}
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sh.qdq_s8.onnx -> raw_yolov8_nano_sh_qdq_s8.npz (500, 302400) 14s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sh.qdq_u8.onnx -> raw_yolov8_nano_sh_qdq_u8.npz (500, 302400) 6s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sh.fp16.onnx -> raw_yolov8_nano_sh_fp16.npz (500, 302400) 6s ort 1.32.0
+run_onnx /scratch2/dima/vsros_sweep/a7_riscv/onnx_a15/yolov8_nano_sh.fp32.onnx -> raw_yolov8_nano_sh_fp32.npz (500, 302400) 8s ort 1.32.0
+yolov8_nano_sh A11MAP {"build": "raw_yolov8_nano_sh_qdq_s8", "mAP50_95": 0.3038357143882561, "mAP50": 0.437473620872073, "mAP_small": 0.08825777805822026, "mAP_medium": 0.31330692037425867, "mAP_large": 0.5098241759816342, "n_det": 75048, "n_img": 500}
+yolov8_nano_sh A11MAP {"build": "raw_yolov8_nano_sh_qdq_u8", "mAP50_95": 0.2875100412478973, "mAP50": 0.42143882803447824, "mAP_small": 0.08773232871591863, "mAP_medium": 0.30379611392903066, "mAP_large": 0.496190232777797, "n_det": 87877, "n_img": 500}
+yolov8_nano_sh A11MAP {"build": "raw_yolov8_nano_sh_fp16", "mAP50_95": 0.3160758810366284, "mAP50": 0.4520197830759541, "mAP_small": 0.09676282104895888, "mAP_medium": 0.33832260169304057, "mAP_large": 0.5302922191722785, "n_det": 78951, "n_img": 500}
+yolov8_nano_sh A11MAP {"build": "raw_yolov8_nano_sh_fp32", "mAP50_95": 0.3162935862865101, "mAP50": 0.45232474417246143, "mAP_small": 0.09686240859880843, "mAP_medium": 0.3384796777403712, "mAP_large": 0.5303914186873883, "n_det": 78850, "n_img": 500}

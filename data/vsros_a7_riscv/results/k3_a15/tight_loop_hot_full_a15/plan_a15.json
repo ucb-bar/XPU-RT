@@ -1,0 +1,23 @@
+{
+ "point": "tight_loop_hot_full_a15",
+ "arms": [
+  {
+   "name": "xpcp",
+   "bin": "/scratch2/dima/vsros_sweep/k3/bins/tight_loop_hot_full/bin_xpcp",
+   "env": [
+    "XPURT_CYCLES=1"
+   ],
+   "est_s": 8,
+   "limit_s": 48,
+   "cmd": "/root/dima_k3_watch/k3_rt_run.sh 38 vsros -- taskset -c 0-7 ./bin"
+  },
+  {
+   "name": "ros",
+   "cfg": "/scratch2/dima/vsros_sweep/a7_riscv/k3/tight_loop_hot_full/ros_cfg_a7.txt",
+   "env": [],
+   "est_s": 15,
+   "limit_s": 90,
+   "cmd": "/root/dima_vsros_a7/board/run_ros_a7.sh"
+  }
+ ]
+}

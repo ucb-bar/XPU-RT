@@ -1,0 +1,18 @@
+board,network,old_runtime,old_precision,old_latency_ms,old_rel_l2_randn,new_runtime,new_precision,new_latency_ms,new_rel_l2_bank,threshold_base,threshold,base_source,changed,sel_under_a9_k3ir_base
+K3,dronet,SpaceMIT EP (no options),fp16,0.4327,0.00129,SpaceMIT EP (no options),fp16,0.4359,0.00171,0.04888,0.09776,"A8 new (codegen, 32)",False,ep fp16
+K3,dronet_sb,SpaceMIT EP (no options),fp16,0.2917,0.00174,SpaceMIT EP (no options),fp16,0.2840,0.00189,0.00675,0.02000,"A8 new (codegen, 32)",False,ep fp16
+K3,dronet_sc,SpaceMIT EP (no options),fp16,0.2836,0.00152,SpaceMIT EP (no options),fp16,0.2823,0.00187,0.00820,0.02000,"A8 new (codegen, 32)",False,ep fp16
+K3,dronet_sd,SpaceMIT EP (no options),fp16,0.3549,0.00177,SpaceMIT EP (no options),fp16,0.3500,0.00162,0.01117,0.02235,"A8 new (codegen, 32)",False,ep fp16
+K3,dronet_se,SpaceMIT EP (no options),fp16,0.4312,0.00129,SpaceMIT EP (no options),fp16,0.4392,0.00171,0.04888,0.09776,"A8 new (codegen, 32)",False,ep fp16
+K3,dronet_sf,SpaceMIT EP (no options),fp16,0.4410,0.00157,SpaceMIT EP (no options),fp16,0.4454,0.00213,0.01476,0.02952,"A8 new (codegen, 32)",False,ep fp16
+K3,dronet_sg,SpaceMIT EP (no options),fp16,0.5354,0.00283,SpaceMIT EP (no options),fp16,0.5372,0.00181,0.00852,0.02000,"A8 new (codegen, 32)",False,ep fp16
+K3,fastdepth,SpaceMIT EP (no options),fp16,1.6144,0.00022,SpaceMIT EP (no options),fp16,11.2324,0.00112,0.18037,0.36073,"A8 method codegen int8 at 224, trained, nyu_224 32 (a7_riscv/a15/fdcg)",False,ep fp16
+K3,mlp_control,ORT CPU EP (MLAS),fp32,0.1025,0.00000,ORT CPU EP (MLAS),fp32,0.1037,0.00000,,,A13a: trained mlp_control fp32 on every board; vendor fp32 variant,False,cpu fp32
+K3,mlp_control_sa,ORT CPU EP (MLAS),fp32,0.0622,0.00000,ORT CPU EP (MLAS),fp32,0.0616,0.00000,0.00698,0.02000,"A11 real-calibrated (codegen, 32)",False,cpu fp32
+K3,mlp_control_sd,SpaceMIT EP (no options),fp16,0.1027,0.00024,SpaceMIT EP (no options),fp32,0.1051,0.00000,,,A13a: trained mlp_control fp32 on every board; vendor fp32 variant,True,ep fp32
+K3,mlp_control_sf,SpaceMIT EP (no options),fp16,0.1068,0.00091,SpaceMIT EP (no options),fp16,0.1064,0.00063,0.01927,0.03855,"A11 real-calibrated (codegen, 32)",False,ep fp16
+K3,yolov8_nano,SpaceMIT EP (no options),fp16,2.4741,0.00074,SpaceMIT EP (no options),fp16,2.4442,0.00072,0.04795,0.09590,A15 F1 fix (codegen),False,ep fp16
+K3,yolov8_nano_sc,SpaceMIT EP (no options),fp16,2.0557,0.00076,SpaceMIT EP (no options),fp16,2.0258,0.00074,0.05225,0.10450,A15 F1 fix (codegen),False,ep fp16
+K3,yolov8_nano_se,SpaceMIT EP (no options),qdq_s8,2.6501,0.03816,SpaceMIT EP (no options),qdq_s8,2.6561,0.04289,0.05327,0.10654,A15 F1 fix (codegen),False,ep fp16
+K3,yolov8_nano_sf,SpaceMIT EP (no options),qdq_s8,2.9753,0.04499,SpaceMIT EP (no options),qdq_s8,2.9116,0.04253,0.05124,0.10248,A15 F1 fix (codegen),False,ep fp16
+K3,yolov8_nano_sh,SpaceMIT EP (no options),qdq_s8,4.0315,0.03368,SpaceMIT EP (no options),qdq_s8,3.9845,0.03962,0.04805,0.09610,A15 F1 fix (codegen),False,ep fp16

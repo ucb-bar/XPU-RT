@@ -1,0 +1,59 @@
+{
+ "model": "fastdepth",
+ "mode": "new",
+ "bank": "/scratch2/dima/vsros_sweep/a14_fd224/inputs/nyu_224.npz",
+ "calibration": "/scratch2/dima/vsros_sweep/a14_fd224/inputs/nyu_224.npz calib[0:32] (--num-calibration 32)",
+ "checks": {
+  "capture_hook_noop": true
+ },
+ "out_scale": [
+  0.18252748204028513
+ ],
+ "n_act_ranges": 133,
+ "ref_output_std_mean": 1.7640739925383921,
+ "err": [
+  {
+   "rel_l2": 0.21376294596087178,
+   "max_abs": 2.281584514407662,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.0764666560230652,
+   "max_abs": 2.150030316330316,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.17366120010043212,
+   "max_abs": 3.7182578777703714,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.2978311401114491,
+   "max_abs": 5.643226758701594,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.16787522603059155,
+   "max_abs": 6.26218435332531,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.16254751763593955,
+   "max_abs": 7.7771333709476504,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.14266484595101933,
+   "max_abs": 6.714184648408665,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.20812485689556764,
+   "max_abs": 7.0647263113907925,
+   "nan": false
+  }
+ ],
+ "rel_l2_mean": 0.18036679858861704,
+ "rel_l2_max": 0.2978311401114491,
+ "max_abs_max": 7.7771333709476504
+}

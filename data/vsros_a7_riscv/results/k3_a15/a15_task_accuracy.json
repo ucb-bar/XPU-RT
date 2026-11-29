@@ -1,0 +1,219 @@
+{
+ "coco_val2017_500_host_ort_cpu": {
+  "yolov8_nano": {
+   "qdq_s8": {
+    "mAP50_95": 16.43,
+    "mAP50": 24.62
+   },
+   "qdq_u8": {
+    "mAP50_95": 15.23,
+    "mAP50": 23.24
+   },
+   "fp16": {
+    "mAP50_95": 17.01,
+    "mAP50": 25.48
+   },
+   "fp32": {
+    "mAP50_95": 16.98,
+    "mAP50": 25.42
+   }
+  },
+  "yolov8_nano_sc": {
+   "qdq_s8": {
+    "mAP50_95": 11.83,
+    "mAP50": 18.38
+   },
+   "qdq_u8": {
+    "mAP50_95": 11.08,
+    "mAP50": 17.54
+   },
+   "fp16": {
+    "mAP50_95": 12.55,
+    "mAP50": 19.53
+   },
+   "fp32": {
+    "mAP50_95": 12.52,
+    "mAP50": 19.55
+   }
+  },
+  "yolov8_nano_se": {
+   "qdq_s8": {
+    "mAP50_95": 19.73,
+    "mAP50": 29.71
+   },
+   "qdq_u8": {
+    "mAP50_95": 18.46,
+    "mAP50": 27.81
+   },
+   "fp16": {
+    "mAP50_95": 20.92,
+    "mAP50": 31.08
+   },
+   "fp32": {
+    "mAP50_95": 20.92,
+    "mAP50": 31.08
+   }
+  },
+  "yolov8_nano_sf": {
+   "qdq_s8": {
+    "mAP50_95": 22.98,
+    "mAP50": 33.77
+   },
+   "qdq_u8": {
+    "mAP50_95": 21.78,
+    "mAP50": 32.23
+   },
+   "fp16": {
+    "mAP50_95": 24.38,
+    "mAP50": 35.52
+   },
+   "fp32": {
+    "mAP50_95": 24.37,
+    "mAP50": 35.52
+   }
+  },
+  "yolov8_nano_sh": {
+   "qdq_s8": {
+    "mAP50_95": 30.38,
+    "mAP50": 43.75
+   },
+   "qdq_u8": {
+    "mAP50_95": 28.75,
+    "mAP50": 42.14
+   },
+   "fp16": {
+    "mAP50_95": 31.61,
+    "mAP50": 45.2
+   },
+   "fp32": {
+    "mAP50_95": 31.63,
+    "mAP50": 45.23
+   }
+  }
+ },
+ "nyu_val654_224_host_ort_cpu": {
+  "fp32": {
+   "d1": 0.7836,
+   "rel": 0.1953
+  },
+  "fp16": {
+   "d1": 0.7836,
+   "rel": 0.1952
+  },
+  "qdq_s8": {
+   "d1": 0.729,
+   "rel": 0.2105
+  },
+  "qdq_u8": {
+   "d1": 0.7255,
+   "rel": 0.2096
+  }
+ },
+ "fastdepth_codegen_int8_224_rel_l2_heldout8": 0.18036679858861704,
+ "yolov8_F1_codegen_rel_l2": {
+  "dronet": {
+   "bank": "idsia_112",
+   "mb_rel_l2": 0.04887777939926885,
+   "mb_src": "A8 new (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.026236201525539418
+  },
+  "dronet_se": {
+   "bank": "idsia_112",
+   "mb_rel_l2": 0.04887777939926885,
+   "mb_src": "A8 new (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.026236201525539418
+  },
+  "dronet_sb": {
+   "bank": "idsia_48",
+   "mb_rel_l2": 0.006749019318012566,
+   "mb_src": "A8 new (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.003621249413766856
+  },
+  "dronet_sc": {
+   "bank": "idsia_64",
+   "mb_rel_l2": 0.008199346279927125,
+   "mb_src": "A8 new (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.005902492135955634
+  },
+  "dronet_sd": {
+   "bank": "idsia_80",
+   "mb_rel_l2": 0.01117399434436468,
+   "mb_src": "A8 new (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.007517451667223183
+  },
+  "dronet_sf": {
+   "bank": "idsia_128",
+   "mb_rel_l2": 0.01475932854878929,
+   "mb_src": "A8 new (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.006277399968182795
+  },
+  "dronet_sg": {
+   "bank": "idsia_144",
+   "mb_rel_l2": 0.008524655585539612,
+   "mb_src": "A8 new (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.0054727065993352315
+  },
+  "yolov8_nano": {
+   "bank": "coco_160",
+   "mb_rel_l2": 0.047951500903515534,
+   "mb_src": "A15 F1 fix (codegen)",
+   "a9_k3ir_int8_nhwc": 0.013252771722446575
+  },
+  "yolov8_nano_sc": {
+   "bank": "coco_128",
+   "mb_rel_l2": 0.0522498823456635,
+   "mb_src": "A15 F1 fix (codegen)",
+   "a9_k3ir_int8_nhwc": 0.015910863868862826
+  },
+  "yolov8_nano_se": {
+   "bank": "coco_192",
+   "mb_rel_l2": 0.0532716325340612,
+   "mb_src": "A15 F1 fix (codegen)",
+   "a9_k3ir_int8_nhwc": 0.012684924870432145
+  },
+  "yolov8_nano_sf": {
+   "bank": "coco_224",
+   "mb_rel_l2": 0.051239414736256705,
+   "mb_src": "A15 F1 fix (codegen)",
+   "a9_k3ir_int8_nhwc": 0.012665955985061744
+  },
+  "yolov8_nano_sh": {
+   "bank": "coco_320",
+   "mb_rel_l2": 0.04804999944795148,
+   "mb_src": "A15 F1 fix (codegen)",
+   "a9_k3ir_int8_nhwc": 0.012302541805603561
+  },
+  "mlp_control": {
+   "bank": "a11 real_obs16",
+   "mb_rel_l2": null,
+   "mb_src": "A13a: trained mlp_control fp32 on every board; vendor fp32 variant",
+   "a9_k3ir_int8_nhwc": 0.035737793707388554,
+   "fp32_only": true
+  },
+  "mlp_control_sa": {
+   "bank": "a11 real_obs16",
+   "mb_rel_l2": 0.006984813996845541,
+   "mb_src": "A11 real-calibrated (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.004324877005581301
+  },
+  "mlp_control_sd": {
+   "bank": "a11 real_obs16",
+   "mb_rel_l2": null,
+   "mb_src": "A13a: trained mlp_control fp32 on every board; vendor fp32 variant",
+   "a9_k3ir_int8_nhwc": 0.035737793707388554,
+   "fp32_only": true
+  },
+  "mlp_control_sf": {
+   "bank": "a11 real_obs16",
+   "mb_rel_l2": 0.019273187007622372,
+   "mb_src": "A11 real-calibrated (codegen, 32)",
+   "a9_k3ir_int8_nhwc": 0.012427332209442091
+  },
+  "fastdepth": {
+   "bank": "a14 nyu_224",
+   "mb_rel_l2": 0.18036679858861704,
+   "mb_src": "A8 method codegen int8 at 224, trained, nyu_224 32 (a7_riscv/a15/fdcg)",
+   "a9_k3ir_int8_nhwc": null
+  }
+ }
+}
