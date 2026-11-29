@@ -843,7 +843,17 @@ def schedule_iree_networks(
                         return cands[0][1] if cands else None
 
                     def _greedy_fn(_w, _cp=_cp):
-                        return _cp(_w, warm_start=_best(_w))
+                        _h = _best(_w)
+                        try:
+                            return _cp(_w, warm_start=_h)
+                        except RuntimeError as _e:
+                            # PREDECLARE A4 (vsros_sweep): with XPURT_CPSAT_FALLBACK=hint, a solve
+                            # that returns no schedule within the cap returns the warm-start
+                            # hint itself (the best constructive schedule).
+                            if os.environ.get("XPURT_CPSAT_FALLBACK") != "hint" or _h is None:
+                                raise
+                            print(f"  cpsat warm-best FALLBACK to the hint: {_e}", flush=True)
+                            return _h
                 elif _ws in ("heft", "heft_edf"):
                     _seed = heft_schedule if _ws == "heft" else heft_edf_schedule
                     def _greedy_fn(_w, _cp=_cp, _seed=_seed):
