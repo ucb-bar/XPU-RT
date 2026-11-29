@@ -18,8 +18,8 @@
    "width": 2,
    "how": "preferred",
    "preferred": "Bx2",
-   "preferred_ms": 0.0084,
-   "placed_ms": 0.0084
+   "preferred_ms": 0.1359,
+   "placed_ms": 0.1359
   }
  }
 }

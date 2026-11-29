@@ -26,6 +26,8 @@ import mm_tools as mt  # noqa: E402
 import vq_tools as vt  # noqa: E402
 
 BOARD = "/home/arduino/vq/vsros/a9"
+PROFILE = os.environ.get("A9_PROFILE", "profile_a12.json")   # A12: periodic-form profiles (profile.json = A9 back-to-back)
+GEN = os.environ.get("A9_GEN", "gen_a12")      # A12: periodic-form profiles (gen = the A9 back-to-back tree)
 STAGE = "nhwc"
 PROXY_CPU = 7
 
@@ -37,10 +39,17 @@ def selection():
     return sel
 
 
+def stage_of(net, sel):
+    """the plan stage of a network's build (A13a: fp32 for the trained mlp_control / _sd; nhwc otherwise)"""
+    for r in sel.get(net, {}).values():
+        return r.get("stage") or STAGE
+    return STAGE
+
+
 def selected(net, sel):
     if net not in sel:      # legged networks (K3 plans, accuracy in REPORT 13 / 16): fastest kind of the walker profile
-        P = json.load(open(f"{A}/profile/profile.json")).get(net, {})
-        best = min(((sum(v), k, w) for k, d in P.items() for w, v in d.items()), default=None)
+        P = json.load(open(f"{A}/profile/{PROFILE}")).get(net, {})
+        best = min(((sum(v), k, w) for k, d in P.items() if k in ("B", "L", "H", "G") for w, v in d.items()), default=None)
         return None if best is None else ("htp" if best[1] == "H" else f"{best[1].lower().replace('b', 'b')}{best[2]}")
     for c, r in sel[net].items():
         if r["selected"] == "True":
@@ -57,18 +66,19 @@ def mk_spec(fam):
     S = json.load(open(f"{OLD}/{fam}_cpu.json"))
     sel = selection()
     gpu = any(selected(n, sel) == "aocl" for n in S["networks"])
-    S["_comment"] = (f"vsros_sweep A9 (VENTUNO Q, our best stack): family '{fam}', networks / periods / instances / horizon "
-                     "verbatim from the sweep's cpu spec; machines = neon A78C x4 (cpu_p), neon A55 x3 (cpu_e; CPU 7 = "
-                     "accelerator proxy), htp v75 NPU (one lane)" + (", aocl Adreno 623" if gpu else "") +
+    S["_comment"] = (f"vsros_sweep A9/A12 (VENTUNO Q, our best stack): family '{fam}', networks / periods / instances / horizon "
+                     "verbatim from the sweep's cpu spec; machines = neon A78C x3 (cpu_p: CPUs 0, 1, 3; CPU 2 = HTP proxy "
+                     "and CPU-fallback ops), neon A55 x4 (cpu_e), htp v75 NPU (one lane)" + (", aocl Adreno 623" if gpu else "") +
                      "; one dispatch per network job (k3ir mm walker group).")
-    mach = {"cpu_p": 4, "cpu_e": 3, "htp": 1}
+    # A12: HTP proxy hart 16 on CPU 2 (fallback ops inline there): solver cores B 0,1,3 (cpu_p 3) and L 4-7 (cpu_e 4)
+    mach = {"cpu_p": 3, "cpu_e": 4, "htp": 1}
     if gpu:
         mach["gpu"] = 1
     S["hardware"]["machines"] = mach
     S["hardware"]["profile_hw"] = {k: vt.HW[c] for c, k in vt.MACH.items() if k in mach}
-    S["hardware"]["profile"] = {"target": vt.TARGET, "topo_tag_override": False, "gen_root": f"{A}/gen"}
+    S["hardware"]["profile"] = {"target": vt.TARGET, "topo_tag_override": False, "gen_root": f"{A}/{GEN}"}
     for n, v in S["networks"].items():
-        v["dispatch_deps_path"] = f"{A}/gen/vmfb/{n}/{vt.TARGET}/xrt/{n}.int8/{n}.int8_dispatch_graph.json"
+        v["dispatch_deps_path"] = f"{A}/{GEN}/vmfb/{n}/{vt.TARGET}/xrt/{n}.int8/{n}.int8_dispatch_graph.json"
     os.makedirs(f"{A}/specs", exist_ok=True)
     json.dump(S, open(f"{A}/specs/{fam}.json", "w"), indent=1)
     return S
@@ -79,8 +89,9 @@ def mk_models(fam, nets=None):
     sel = selection()
     lines, groups = [], {}
     for n in S["networks"]:
-        pf, inp = f"{BOARD}/models/{n}/{STAGE}", f"{BOARD}/models/{n}/held.bin"
-        nops = len(json.load(open(f"{A}/builds/{n}/{STAGE}.names.json"))["ops"])
+        st = stage_of(n, sel)
+        pf, inp = f"{BOARD}/models/{n}/{st}", f"{BOARD}/models/{n}/held.bin"
+        nops = len(json.load(open(f"{A}/builds/{n}/{st}.names.json"))["ops"])
         lines.append(f"model {n} run 0 0 {pf} {inp}")
         groups[n] = {"groups": [[0, nops + 1]]}
         if correct(n, "htp", sel):
@@ -94,7 +105,7 @@ def mk_models(fam, nets=None):
     json.dump(groups, open(f"{A}/walker/{fam}.groups.json", "w"), indent=1)
 
 
-def mk_table(fam, sched, out=None, epochs=2, warm=1):
+def mk_table(fam, sched, out=None, epochs=1, warm=0):
     S = json.load(open(f"{A}/specs/{fam}.json"))
     groups = json.load(open(f"{A}/walker/{fam}.groups.json"))
     nodes = {n: n for n in S["networks"]}
@@ -113,11 +124,23 @@ def mk_table(fam, sched, out=None, epochs=2, warm=1):
                S["networks"][n].get("window_duration") or S["networks"][n].get("period") or S["hyperperiod_ms"]) for n in S["networks"]]
         mt.write_table(out, S["hyperperiod_ms"], epochs, warm, 0.0, nl, len({e.job for e in ents}), ents,
                        comment=f"A9 XPU-RT schedule {os.path.basename(sched)} + edges {edges}")
+    # A12: warm-up table run first in the same walker process (one job per network on its scheduled first harts,
+    # back to back, no gates), as the A10 arm and the ROS 2 harnesses (one warm-up inference before t0)
+    first = {}
+    for e in ents:
+        if e.inst == 0 and e.group == 0:
+            first[e.node] = e.cpus
+    wents = []
+    for j, n in enumerate(S["networks"]):
+        gr = groups[vt.resolve(groups, n, vt.hart_kind(first[n][0]))]["groups"]
+        wents += mt.chain_entries(n, gr, first[n], job_base=j, eid_base=len(wents), root_gate=False)
+    nl = [(n, n, S["networks"][n].get("period") or 0.0, S["networks"][n].get("window_duration") or S["networks"][n].get("period") or S["hyperperiod_ms"]) for n in S["networks"]]
+    mt.write_table(out.replace(".table", ".warm"), 0.0, 1, 0, 0.0, nl, len(S["networks"]), wents, comment=f"A12 warm-up {fam}")
     return out
 
 
 def prof(net, kind, w):
-    P = json.load(open(f"{A}/profile/profile.json"))
+    P = json.load(open(f"{A}/profile/{PROFILE}"))
     v = P.get(net, {}).get(kind, {}).get(str(w))
     return sum(v) if v else None
 
@@ -133,7 +156,7 @@ def mk_tuned(fam):
     for n in nets:
         c = selected(n, sel)
         if c in ("htp", "aocl"):
-            be = "qnn" if (c == "htp" and n == "viplanner") else c    # Q277: ViPlanner QAIRT W8A8 vendor-kernel unit
+            be = "qnn" if (c == "htp" and n == "viplanner" and os.environ.get("A9_VIPL_QNN")) else c   # A20: our q8 htp ViPlanner (Q277 QAIRT unit superseded)
             place[n] = dict(backend=be, cores=[], width=1, how="shared device", preferred=be)
         else:
             cpu_nets.append(n)

@@ -1,0 +1,174 @@
+{
+  "dot_file": "combined_schedule_periodic.json",
+  "dispatches": {
+    "dronet_sb_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#0",
+      "start_time": 0.0,
+      "duration": 0.4268,
+      "job_name": "dronet_sb",
+      "module_name": "dronet_sb$dispatch_0_qnn_htp_v75_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sc_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#2",
+      "start_time": 0.0,
+      "duration": 0.457,
+      "job_name": "dronet_sc",
+      "module_name": "dronet_sc$dispatch_0_qnn_htp_v75_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sd_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#1",
+      "start_time": 0.0,
+      "duration": 0.4543,
+      "job_name": "dronet_sd",
+      "module_name": "dronet_sd$dispatch_0_qnn_htp_v75_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_se_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#3",
+      "start_time": 0.0,
+      "duration": 0.5699,
+      "job_name": "dronet_se",
+      "module_name": "dronet_se$dispatch_0_qnn_htp_v75_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sf_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#4",
+      "start_time": 0.0,
+      "duration": 0.5931,
+      "job_name": "dronet_sf",
+      "module_name": "dronet_sf$dispatch_0_qnn_htp_v75_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    },
+    "dronet_sg_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#5",
+      "start_time": 0.0,
+      "duration": 0.7008,
+      "job_name": "dronet_sg",
+      "module_name": "dronet_sg$dispatch_0_qnn_htp_v75_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard"
+    }
+  },
+  "metadata": {
+    "makespan": 0.7008,
+    "num_operations": 6,
+    "machines": [
+      "CPU_E#0",
+      "CPU_E#1",
+      "HTP#0",
+      "HTP#1",
+      "HTP#2",
+      "HTP#3",
+      "HTP#4",
+      "HTP#5"
+    ],
+    "machine_combinations": [
+      [
+        "CPU_E#0"
+      ],
+      [
+        "CPU_E#1"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1"
+      ],
+      [
+        "HTP#0"
+      ],
+      [
+        "HTP#1"
+      ],
+      [
+        "HTP#2"
+      ],
+      [
+        "HTP#3"
+      ],
+      [
+        "HTP#4"
+      ],
+      [
+        "HTP#5"
+      ],
+      [
+        "HTP#0",
+        "HTP#1"
+      ],
+      [
+        "HTP#2",
+        "HTP#3"
+      ],
+      [
+        "HTP#4",
+        "HTP#5"
+      ],
+      [
+        "HTP#0",
+        "HTP#1",
+        "HTP#2",
+        "HTP#3"
+      ],
+      [
+        "HTP#4",
+        "HTP#5"
+      ]
+    ],
+    "profile_hw": {
+      "CPU_E": "ref_a55",
+      "HTP": "qnn_htp_v75",
+      "CPU_P": "RVV"
+    },
+    "core_time_price": {
+      "policy": "auto",
+      "solver": "cpsat",
+      "implemented_by_solver": false,
+      "level": "1",
+      "misses": 0,
+      "price": 1.0,
+      "lowered_price": null,
+      "lowered_networks": [],
+      "tried": [
+        {
+          "level": "1",
+          "misses": 0
+        }
+      ]
+    },
+    "codegen_contract": {
+      "path": "/scratch2/dima/vsros_sweep/a9_ventuno/xpurt/data/k3_mmkopt/contract_k3ir_mm.json",
+      "violations": []
+    }
+  }
+}

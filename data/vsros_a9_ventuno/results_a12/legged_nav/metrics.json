@@ -1,0 +1,340 @@
+{
+ "x9": {
+  "1": {
+   "A_ms": 1046.391501,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 965.684548,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 1044.729309,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 1041.955412,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 991.518299,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 0
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0
+    }
+   }
+  }
+ },
+ "x10": {},
+ "rd": {
+  "1": {
+   "A_ms": 982.34327,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 49
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  },
+  "2": {
+   "A_ms": 1024.053119,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 49
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  },
+  "3": {
+   "A_ms": 1021.774197,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 49
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  },
+  "4": {
+   "A_ms": 976.654433,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 49
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  },
+  "5": {
+   "A_ms": 982.084821,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 49,
+     "misses_timer_grid": 49
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 5,
+     "misses_timer_grid": 5
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 2,
+     "misses_timer_grid": 2
+    }
+   }
+  }
+ },
+ "rt": {
+  "1": {
+   "A_ms": 289.142766,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 50,
+     "misses_timer_grid": 50
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "misses_timer_grid": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 136.084758,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 50,
+     "misses_timer_grid": 50
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "misses_timer_grid": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 290.971626,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 50,
+     "misses_timer_grid": 50
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "misses_timer_grid": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 290.725369,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 50,
+     "misses_timer_grid": 50
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "misses_timer_grid": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 136.16285,
+   "periodic": {
+    "loco": {
+     "declared": 50,
+     "delivered": 50,
+     "misses": 50,
+     "misses_timer_grid": 50
+    },
+    "viplanner": {
+     "declared": 5,
+     "delivered": 5,
+     "misses": 0,
+     "misses_timer_grid": 0
+    },
+    "da2_depth": {
+     "declared": 2,
+     "delivered": 2,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  }
+ },
+ "r7": {}
+}

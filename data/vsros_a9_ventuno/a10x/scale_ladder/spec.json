@@ -1,0 +1,67 @@
+{
+ "_comment": "vsros A12b A10 arm on the VENTUNO: family scale_ladder; networks / periods / horizon as the A9 spec; 6 HTP lanes (proxies on CPUs [3, 2, 1, 0, 7, 6]), cpu_p [], cpu_e [4, 5]; A15 vendor selections.",
+ "horizon_ms": 138.969,
+ "hyperperiod_ms": 138.969,
+ "hardware": {
+  "machines": {
+   "cpu_e": 2,
+   "htp": 6
+  },
+  "profile_hw": {
+   "cpu_e": "ref_a55",
+   "htp": "qnn_htp_v75"
+  },
+  "profile": {
+   "target": "qcs8275",
+   "topo_tag_override": false,
+   "gen_root": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L6"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "cpsat_workers": 4,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": true,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "dronet_sb": {
+   "id": 0,
+   "identifier": "dronet_sb",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L6/vmfb/dronet_sb/qcs8275/xrt/dronet_sb.int8/dronet_sb.int8_dispatch_graph.json"
+  },
+  "dronet_sc": {
+   "id": 1,
+   "identifier": "dronet_sc",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L6/vmfb/dronet_sc/qcs8275/xrt/dronet_sc.int8/dronet_sc.int8_dispatch_graph.json"
+  },
+  "dronet_sd": {
+   "id": 2,
+   "identifier": "dronet_sd",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L6/vmfb/dronet_sd/qcs8275/xrt/dronet_sd.int8/dronet_sd.int8_dispatch_graph.json"
+  },
+  "dronet_se": {
+   "id": 3,
+   "identifier": "dronet_se",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L6/vmfb/dronet_se/qcs8275/xrt/dronet_se.int8/dronet_se.int8_dispatch_graph.json"
+  },
+  "dronet_sf": {
+   "id": 4,
+   "identifier": "dronet_sf",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L6/vmfb/dronet_sf/qcs8275/xrt/dronet_sf.int8/dronet_sf.int8_dispatch_graph.json"
+  },
+  "dronet_sg": {
+   "id": 5,
+   "identifier": "dronet_sg",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L6/vmfb/dronet_sg/qcs8275/xrt/dronet_sg.int8/dronet_sg.int8_dispatch_graph.json"
+  }
+ },
+ "edges": []
+}

@@ -1,0 +1,6 @@
+model dronet_sb@H qrun htp 100 /home/arduino/vq/vsros/a9/a15/dronet_sb/ctx/dronet_sb_w8a8.bin /home/arduino/vq/vsros/a10/run/in_dronet_sb.txt
+model dronet_sc@H qrun htp 100 /home/arduino/vq/vsros/a7/m/dronet_sc/ctx/dronet_sc_fp16.bin /home/arduino/vq/vsros/a10/run/in_dronet_sc.txt
+model dronet_sd@H qrun htp 100 /home/arduino/vq/vsros/a9/a15/dronet_sd/ctx/dronet_sd_w8a8.bin /home/arduino/vq/vsros/a10/run/in_dronet_sd.txt
+model dronet_se@H qrun htp 100 /home/arduino/vq/vsros/a7/m/dronet_se/ctx/dronet_se_fp16.bin /home/arduino/vq/vsros/a10/run/in_dronet_se.txt
+model dronet_sf@H qrun htp 100 /home/arduino/vq/vsros/a9/a15/dronet_sf/ctx/dronet_sf_w8a8.bin /home/arduino/vq/vsros/a10/run/in_dronet_sf.txt
+model dronet_sg@H qrun htp 100 /home/arduino/vq/vsros/a9/a15/dronet_sg/ctx/dronet_sg_w8a8.bin /home/arduino/vq/vsros/a10/run/in_dronet_sg.txt

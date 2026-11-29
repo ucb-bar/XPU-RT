@@ -1,5 +1,5 @@
 {
- "nets": "dronet_sb:neon:0:0:1:4,dronet_sc:neon:0:0:1:4,dronet_sd:neon:0:0:1:4,dronet_se:neon:0:0:1:4,dronet_sf:neon:4:0:1:4,dronet_sg:neon:0:0:1:4",
+ "nets": "dronet_sb:neon:2:0:1:2,dronet_sc:neon:2:0:1:2,dronet_sd:neon:0:0:1:2,dronet_se:neon:0:0:1:4,dronet_sf:neon:4:0:1:4,dronet_sg:neon:0:0:1:4",
  "place": {
   "dronet_sg": {
    "backend": "neon",
@@ -13,8 +13,8 @@
    "width": 4,
    "how": "preferred",
    "preferred": "Bx4",
-   "preferred_ms": 0.9323,
-   "placed_ms": 0.9323
+   "preferred_ms": 1.313,
+   "placed_ms": 1.313
   },
   "dronet_sf": {
    "backend": "neon",
@@ -28,8 +28,8 @@
    "width": 4,
    "how": "other kind",
    "preferred": "Bx4",
-   "preferred_ms": 0.7066,
-   "placed_ms": 3.5708
+   "preferred_ms": 0.9587,
+   "placed_ms": 4.5103
   },
   "dronet_se": {
    "backend": "neon",
@@ -43,53 +43,47 @@
    "width": 4,
    "how": "shared (no free core)",
    "preferred": "Bx4",
-   "preferred_ms": 0.6552,
-   "placed_ms": 0.6552
+   "preferred_ms": 0.8277,
+   "placed_ms": 0.8277
   },
   "dronet_sd": {
    "backend": "neon",
    "kind": "B",
    "cores": [
     0,
-    1,
-    2,
-    3
+    1
    ],
-   "width": 4,
+   "width": 2,
    "how": "shared (no free core)",
-   "preferred": "Bx4",
-   "preferred_ms": 0.4428,
-   "placed_ms": 0.4428
+   "preferred": "Bx2",
+   "preferred_ms": 0.6681,
+   "placed_ms": 0.6681
   },
   "dronet_sc": {
    "backend": "neon",
    "kind": "B",
    "cores": [
-    0,
-    1,
     2,
     3
    ],
-   "width": 4,
+   "width": 2,
    "how": "shared (no free core)",
-   "preferred": "Bx4",
-   "preferred_ms": 0.2795,
-   "placed_ms": 0.2795
+   "preferred": "Bx2",
+   "preferred_ms": 0.4464,
+   "placed_ms": 0.4464
   },
   "dronet_sb": {
    "backend": "neon",
    "kind": "B",
    "cores": [
-    0,
-    1,
     2,
     3
    ],
-   "width": 4,
+   "width": 2,
    "how": "shared (no free core)",
-   "preferred": "Bx4",
-   "preferred_ms": 0.1835,
-   "placed_ms": 0.1835
+   "preferred": "Bx2",
+   "preferred_ms": 0.3141,
+   "placed_ms": 0.3141
   }
  }
 }

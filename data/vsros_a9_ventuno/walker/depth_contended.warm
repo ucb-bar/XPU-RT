@@ -1,0 +1,15 @@
+MMTABLE 1
+# A12 warm-up depth_contended
+hyper_ms 0.000000 epochs 1 warm 0 dur_s 0.000
+nodes 3
+node fastdepth fastdepth 359.972000 359.972000
+node dronet_sf dronet_sf 359.972000 359.972000
+node yolov8_nano_sc yolov8_nano_sc 0.000000 427.909000
+jobs 3 entries 3
+e 0 0 0 0 0 0 248 0.000000 1.000000 1.000000 0.000000 0.000000 0 2 0 1 0 
+e 1 1 0 0 1 0 62 0.000000 1.000000 1.000000 0.000000 0.000000 0 2 0 1 0 
+e 2 2 0 0 2 0 375 0.000000 1.000000 1.000000 0.000000 0.000000 0 1 16 0 
+lists 3
+l 0 2 0 1
+l 1 2 0 1
+l 16 1 2

@@ -1,0 +1,277 @@
+{
+ "x9": {
+  "1": {
+   "A_ms": 14.434793,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 14.492625,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 16.684434,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 14.397034,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 13.957314,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  }
+ },
+ "x10": {
+  "1": {
+   "A_ms": 1.117075,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 0.829706,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 1.130744,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 0.83029,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 0.831024,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0
+    }
+   }
+  }
+ },
+ "rd": {
+  "1": {
+   "A_ms": 42.240099,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 35.087127,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 35.13309,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 40.040605,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 40.084521,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  }
+ },
+ "rt": {
+  "1": {
+   "A_ms": 13.368846,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 12.63947,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 16.147595,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 13.054911,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 17.100772,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  }
+ },
+ "r7": {
+  "1": {
+   "A_ms": 1.060927,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "2": {
+   "A_ms": 0.62367,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "3": {
+   "A_ms": 0.62925,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "4": {
+   "A_ms": 0.652326,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  },
+  "5": {
+   "A_ms": 0.621291,
+   "periodic": {
+    "mlp_control_sd": {
+     "declared": 276,
+     "delivered": 276,
+     "misses": 0,
+     "misses_timer_grid": 0
+    }
+   }
+  }
+ }
+}

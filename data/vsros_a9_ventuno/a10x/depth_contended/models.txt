@@ -1,0 +1,3 @@
+model dronet_sf@H qrun htp 100 /home/arduino/vq/vsros/a9/a15/dronet_sf/ctx/dronet_sf_w8a8.bin /home/arduino/vq/vsros/a10/run/in_dronet_sf.txt
+model yolov8_nano_sc@H qrun htp 100 /home/arduino/vq/vsros/a9/a15/yolov8_nano_sc/ctx/yolov8_nano_sc_w8a8.bin /home/arduino/vq/vsros/a10/run/in_yolov8_nano_sc.txt
+model fastdepth@H qrun htp 100 /home/arduino/vq/vsros/a9/fd/ctx/fastdepth_fp16.bin /home/arduino/vq/vsros/a9/a10x/in_fastdepth.txt

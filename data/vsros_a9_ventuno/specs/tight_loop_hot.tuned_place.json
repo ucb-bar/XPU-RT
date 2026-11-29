@@ -1,5 +1,5 @@
 {
- "nets": "mlp_control_sd:neon:0:598:29:2,mlp_control_sf:neon:0:1862:9:4,dronet_sc:neon:0:8379:2:4,dronet_se:neon:0:16757:1:4,dronet_sd:neon:4:0:1:4",
+ "nets": "mlp_control_sd:neon:2:598:29:2,mlp_control_sf:neon:2:1862:9:2,dronet_sc:neon:0:8379:2:2,dronet_se:neon:0:16757:1:4,dronet_sd:neon:4:0:1:4",
  "place": {
   "dronet_se": {
    "backend": "neon",
@@ -13,8 +13,8 @@
    "width": 4,
    "how": "preferred",
    "preferred": "Bx4",
-   "preferred_ms": 0.6552,
-   "placed_ms": 0.6552
+   "preferred_ms": 0.8277,
+   "placed_ms": 0.8277
   },
   "dronet_sd": {
    "backend": "neon",
@@ -27,41 +27,11 @@
    ],
    "width": 4,
    "how": "other kind",
-   "preferred": "Bx4",
-   "preferred_ms": 0.4428,
-   "placed_ms": 1.9705
+   "preferred": "Bx2",
+   "preferred_ms": 0.6681,
+   "placed_ms": 2.1926
   },
   "dronet_sc": {
-   "backend": "neon",
-   "kind": "B",
-   "cores": [
-    0,
-    1,
-    2,
-    3
-   ],
-   "width": 4,
-   "how": "shared (no free core)",
-   "preferred": "Bx4",
-   "preferred_ms": 0.2795,
-   "placed_ms": 0.2795
-  },
-  "mlp_control_sf": {
-   "backend": "neon",
-   "kind": "B",
-   "cores": [
-    0,
-    1,
-    2,
-    3
-   ],
-   "width": 4,
-   "how": "shared (no free core)",
-   "preferred": "Bx4",
-   "preferred_ms": 0.0152,
-   "placed_ms": 0.0152
-  },
-  "mlp_control_sd": {
    "backend": "neon",
    "kind": "B",
    "cores": [
@@ -71,8 +41,34 @@
    "width": 2,
    "how": "shared (no free core)",
    "preferred": "Bx2",
-   "preferred_ms": 0.0084,
-   "placed_ms": 0.0084
+   "preferred_ms": 0.4464,
+   "placed_ms": 0.4464
+  },
+  "mlp_control_sd": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    2,
+    3
+   ],
+   "width": 2,
+   "how": "shared (no free core)",
+   "preferred": "Bx2",
+   "preferred_ms": 0.1359,
+   "placed_ms": 0.1359
+  },
+  "mlp_control_sf": {
+   "backend": "neon",
+   "kind": "B",
+   "cores": [
+    2,
+    3
+   ],
+   "width": 2,
+   "how": "shared (no free core)",
+   "preferred": "Bx2",
+   "preferred_ms": 0.0676,
+   "placed_ms": 0.0676
   }
  }
 }

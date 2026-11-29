@@ -6,24 +6,23 @@
       "ordinal": 1,
       "total": 1,
       "dependencies": [],
-      "hardware_target": "CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3",
-      "start_time": 4.903,
-      "duration": 19.0581,
+      "hardware_target": "CPU_P#0+CPU_P#1",
+      "start_time": 0.0,
+      "duration": 345.2958,
       "job_name": "fastdepth0",
       "module_name": "fastdepth$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "phase_locked",
       "release_us": 0.0,
-      "time_dep_mode": "soft",
-      "time_dependency": "yolov8_nano_sc_dispatch_0"
+      "time_dep_mode": "soft"
     },
     "fastdepth1_dispatch_0": {
       "id": 0,
       "ordinal": 1,
       "total": 1,
       "dependencies": [],
-      "hardware_target": "CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3",
+      "hardware_target": "CPU_P#0+CPU_P#1",
       "start_time": 359.972,
-      "duration": 19.0581,
+      "duration": 345.2958,
       "job_name": "fastdepth1",
       "module_name": "fastdepth$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "phase_locked",
@@ -38,9 +37,9 @@
       "dependencies": [
         "fastdepth0_dispatch_0"
       ],
-      "hardware_target": "CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3",
-      "start_time": 23.962,
-      "duration": 0.7066,
+      "hardware_target": "CPU_P#0+CPU_P#1",
+      "start_time": 345.296,
+      "duration": 1.144,
       "job_name": "dronet_sf0",
       "module_name": "dronet_sf$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
@@ -54,9 +53,9 @@
       "dependencies": [
         "fastdepth1_dispatch_0"
       ],
-      "hardware_target": "CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3",
-      "start_time": 379.031,
-      "duration": 0.7066,
+      "hardware_target": "CPU_P#0+CPU_P#1",
+      "start_time": 705.268,
+      "duration": 1.144,
       "job_name": "dronet_sf1",
       "module_name": "dronet_sf$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
@@ -68,9 +67,9 @@
       "ordinal": 1,
       "total": 1,
       "dependencies": [],
-      "hardware_target": "CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3",
+      "hardware_target": "HTP#0",
       "start_time": 0.0,
-      "duration": 4.9028,
+      "duration": 5.9135,
       "job_name": "yolov8_nano_sc",
       "module_name": "yolov8_nano_sc$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
@@ -78,16 +77,16 @@
     }
   },
   "metadata": {
-    "makespan": 379.7376,
+    "makespan": 706.412,
     "num_operations": 5,
     "machines": [
       "CPU_P#0",
       "CPU_P#1",
       "CPU_P#2",
-      "CPU_P#3",
       "CPU_E#0",
       "CPU_E#1",
       "CPU_E#2",
+      "CPU_E#3",
       "HTP#0"
     ],
     "machine_combinations": [
@@ -101,21 +100,8 @@
         "CPU_P#2"
       ],
       [
-        "CPU_P#3"
-      ],
-      [
         "CPU_P#0",
         "CPU_P#1"
-      ],
-      [
-        "CPU_P#2",
-        "CPU_P#3"
-      ],
-      [
-        "CPU_P#0",
-        "CPU_P#1",
-        "CPU_P#2",
-        "CPU_P#3"
       ],
       [
         "CPU_E#0"
@@ -127,8 +113,21 @@
         "CPU_E#2"
       ],
       [
+        "CPU_E#3"
+      ],
+      [
         "CPU_E#0",
         "CPU_E#1"
+      ],
+      [
+        "CPU_E#2",
+        "CPU_E#3"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1",
+        "CPU_E#2",
+        "CPU_E#3"
       ],
       [
         "HTP#0"
@@ -146,26 +145,53 @@
     "granularity_advice": [
       {
         "subject": "yolov8_nano_sc",
-        "recommended": "coarser",
-        "reason": "yolov8_nano_sc's largest dispatch (4.90 ms) is well under 10% of fastdepth's free slot (340.91 ms) (period 359.97 ms, free slot 340.91 ms after fastdepth's own utilization) -- fewer, bigger dispatches would cut scheduling overhead without risking fastdepth's deadline",
+        "recommended": "unchanged",
+        "reason": "yolov8_nano_sc's largest dispatch (5.91 ms) fits comfortably within fastdepth's free slot (14.68 ms) (period 359.97 ms, free slot 14.68 ms after fastdepth's own utilization)",
         "conflicting_periodic_job": "fastdepth",
         "period_ms": 359.972,
-        "free_slot_ms": 340.91389999999996,
-        "max_dispatch_duration_ms": 4.9028
+        "free_slot_ms": 14.676199999999985,
+        "max_dispatch_duration_ms": 5.9135
       }
     ],
     "core_time_price": {
       "policy": "auto",
       "solver": "cpsat",
       "implemented_by_solver": false,
-      "level": "1",
+      "level": "staged 0",
       "misses": 0,
       "price": 1.0,
-      "lowered_price": null,
-      "lowered_networks": [],
+      "lowered_price": 0.0,
+      "lowered_networks": [
+        "dronet_sf",
+        "fastdepth"
+      ],
       "tried": [
         {
           "level": "1",
+          "misses": 4
+        },
+        {
+          "level": "staged 0.5",
+          "misses": 4
+        },
+        {
+          "level": "staged 0.25",
+          "misses": 4
+        },
+        {
+          "level": "staged 0",
+          "misses": 0
+        },
+        {
+          "level": "0.5",
+          "misses": 4
+        },
+        {
+          "level": "0.25",
+          "misses": 4
+        },
+        {
+          "level": "0",
           "misses": 0
         }
       ]

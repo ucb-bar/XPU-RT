@@ -1,0 +1,15 @@
+MMTABLE 1
+# A12 warm-up 3net
+hyper_ms 0.000000 epochs 1 warm 0 dur_s 0.000
+nodes 3
+node mlp_control mlp_control 10.000000 10.000000
+node dronet dronet 20.000000 20.000000
+node yolov8_nano yolov8_nano 0.000000 666.137000
+jobs 3 entries 3
+e 0 0 0 0 0 0 8 0.000000 1.000000 1.000000 0.000000 0.000000 0 2 0 1 0 
+e 1 1 0 0 1 0 62 0.000000 1.000000 1.000000 0.000000 0.000000 0 2 0 1 0 
+e 2 2 0 0 2 0 375 0.000000 1.000000 1.000000 0.000000 0.000000 0 1 16 0 
+lists 3
+l 0 2 0 1
+l 1 2 0 1
+l 16 1 2

@@ -1,0 +1,17 @@
+network,a7_selected,a15_selected,a17_selected
+dronet,htp_w8a8,htp_w8a8,vendor QNN HTP fp16
+dronet_sb,htp_fp16,htp_w8a8,vendor QNN HTP w8a8
+dronet_sc,htp_fp16,htp_fp16,vendor QNN HTP fp16
+dronet_sd,htp_w8a8,htp_w8a8,vendor QNN HTP w8a8
+dronet_se,htp_w8a8,htp_w8a8,vendor QNN HTP fp16
+dronet_sf,htp_w8a8,htp_w8a8,vendor QNN HTP w8a8
+dronet_sg,htp_fp16,htp_w8a8,vendor QNN HTP w8a8
+fastdepth,htp_w8a8,,vendor QNN HTP fp16
+mlp_control,ort_cpu_fp32,,vendor ORT CPU fp32
+mlp_control_sa,,,vendor ORT CPU fp32
+mlp_control_sd,ort_cpu_fp32,,vendor ORT CPU fp32
+mlp_control_sf,ort_cpu_fp32,,vendor ORT CPU fp32
+yolov8_nano,htp_w8a8,htp_fp16,vendor QNN HTP w8a8 (A15 32-sample calib)
+yolov8_nano_sc,htp_w8a8,htp_w8a8,vendor QNN HTP w8a8 (A15 32-sample calib)
+yolov8_nano_se,htp_w8a8,htp_fp16,vendor QNN HTP w8a8 (A15 32-sample calib)
+yolov8_nano_sf,htp_w8a8,htp_fp16,vendor QNN HTP w8a8 (A15 32-sample calib)

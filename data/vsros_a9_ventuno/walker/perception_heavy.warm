@@ -1,0 +1,13 @@
+MMTABLE 1
+# A12 warm-up perception_heavy
+hyper_ms 0.000000 epochs 1 warm 0 dur_s 0.000
+nodes 2
+node mlp_control_sd mlp_control_sd 4.768000 4.768000
+node yolov8_nano_sf yolov8_nano_sf 0.000000 1313.079000
+jobs 2 entries 2
+e 0 0 0 0 0 0 8 0.000000 1.000000 1.000000 0.000000 0.000000 0 2 0 1 0 
+e 1 1 0 0 1 0 375 0.000000 1.000000 1.000000 0.000000 0.000000 0 1 16 0 
+lists 3
+l 0 1 0
+l 1 1 0
+l 16 1 1

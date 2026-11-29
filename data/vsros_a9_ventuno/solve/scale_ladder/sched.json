@@ -6,22 +6,23 @@
       "ordinal": 1,
       "total": 1,
       "dependencies": [],
-      "hardware_target": "HTP#0",
-      "start_time": 0.0,
-      "duration": 1.6919,
+      "hardware_target": "CPU_P#2",
+      "start_time": 1.801,
+      "duration": 0.6426,
       "job_name": "dronet_sb",
       "module_name": "dronet_sb$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
-      "time_dep_mode": "hard"
+      "time_dep_mode": "hard",
+      "time_dependency": "dronet_se_dispatch_0"
     },
     "dronet_sc_dispatch_0": {
       "id": 0,
       "ordinal": 1,
       "total": 1,
       "dependencies": [],
-      "hardware_target": "CPU_E#0+CPU_E#1",
+      "hardware_target": "HTP#0",
       "start_time": 0.0,
-      "duration": 1.6076,
+      "duration": 1.7923,
       "job_name": "dronet_sc",
       "module_name": "dronet_sc$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
@@ -32,9 +33,9 @@
       "ordinal": 1,
       "total": 1,
       "dependencies": [],
-      "hardware_target": "CPU_P#0+CPU_P#1",
+      "hardware_target": "CPU_E#0+CPU_E#1+CPU_E#2+CPU_E#3",
       "start_time": 0.0,
-      "duration": 0.5167,
+      "duration": 2.1926,
       "job_name": "dronet_sd",
       "module_name": "dronet_sd$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
@@ -47,7 +48,7 @@
       "dependencies": [],
       "hardware_target": "CPU_P#2",
       "start_time": 0.001,
-      "duration": 1.4091,
+      "duration": 1.7992,
       "job_name": "dronet_se",
       "module_name": "dronet_se$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
@@ -58,9 +59,9 @@
       "ordinal": 1,
       "total": 1,
       "dependencies": [],
-      "hardware_target": "CPU_P#3",
-      "start_time": 0.001,
-      "duration": 1.8121,
+      "hardware_target": "CPU_P#0+CPU_P#1",
+      "start_time": 0.0,
+      "duration": 1.144,
       "job_name": "dronet_sf",
       "module_name": "dronet_sf$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
@@ -72,26 +73,25 @@
       "total": 1,
       "dependencies": [],
       "hardware_target": "CPU_P#0+CPU_P#1",
-      "start_time": 0.517,
-      "duration": 1.3125,
+      "start_time": 1.144,
+      "duration": 1.4205,
       "job_name": "dronet_sg",
       "module_name": "dronet_sg$dispatch_0_neon_a78_k3ir_group",
       "release_policy": "immediate",
-      "time_dep_mode": "hard",
-      "time_dependency": "dronet_sd_dispatch_0"
+      "time_dep_mode": "hard"
     }
   },
   "metadata": {
-    "makespan": 1.8295,
+    "makespan": 2.5645,
     "num_operations": 6,
     "machines": [
       "CPU_P#0",
       "CPU_P#1",
       "CPU_P#2",
-      "CPU_P#3",
       "CPU_E#0",
       "CPU_E#1",
       "CPU_E#2",
+      "CPU_E#3",
       "HTP#0"
     ],
     "machine_combinations": [
@@ -105,21 +105,8 @@
         "CPU_P#2"
       ],
       [
-        "CPU_P#3"
-      ],
-      [
         "CPU_P#0",
         "CPU_P#1"
-      ],
-      [
-        "CPU_P#2",
-        "CPU_P#3"
-      ],
-      [
-        "CPU_P#0",
-        "CPU_P#1",
-        "CPU_P#2",
-        "CPU_P#3"
       ],
       [
         "CPU_E#0"
@@ -131,8 +118,21 @@
         "CPU_E#2"
       ],
       [
+        "CPU_E#3"
+      ],
+      [
         "CPU_E#0",
         "CPU_E#1"
+      ],
+      [
+        "CPU_E#2",
+        "CPU_E#3"
+      ],
+      [
+        "CPU_E#0",
+        "CPU_E#1",
+        "CPU_E#2",
+        "CPU_E#3"
       ],
       [
         "HTP#0"

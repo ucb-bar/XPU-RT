@@ -1,0 +1,1 @@
+mlp_control_sd:neon:0:4768:276:2,yolov8_nano_sf:htp:-1:0:1:1

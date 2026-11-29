@@ -1,5 +1,5 @@
 {
- "nets": "mlp_control:neon:4:10000:67:4,dronet:neon:0:20000:34:4,yolov8_nano:htp:-1:0:1:1",
+ "nets": "mlp_control:neon:2:10000:67:2,dronet:neon:0:20000:34:2,yolov8_nano:htp:-1:0:1:1",
  "place": {
   "yolov8_nano": {
    "backend": "htp",
@@ -13,30 +13,26 @@
    "kind": "B",
    "cores": [
     0,
-    1,
-    2,
-    3
+    1
    ],
-   "width": 4,
+   "width": 2,
    "how": "preferred",
-   "preferred": "Bx4",
-   "preferred_ms": 0.6503,
-   "placed_ms": 0.6503
+   "preferred": "Bx2",
+   "preferred_ms": 1.001,
+   "placed_ms": 1.001
   },
   "mlp_control": {
    "backend": "neon",
-   "kind": "L",
+   "kind": "B",
    "cores": [
-    4,
-    5,
-    6,
-    7
+    2,
+    3
    ],
-   "width": 4,
-   "how": "other kind",
-   "preferred": "Bx4",
-   "preferred_ms": 0.0079,
-   "placed_ms": 0.0245
+   "width": 2,
+   "how": "preferred",
+   "preferred": "Bx2",
+   "preferred_ms": 0.09,
+   "placed_ms": 0.09
   }
  }
 }

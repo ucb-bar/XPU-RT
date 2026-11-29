@@ -1,0 +1,7 @@
+model mlp_control_sd@B ort /home/arduino/vq/vsros/a7/m/mlp_control_sd/mlp_control_sd.onnx /home/arduino/vq/vsros/a7/m/mlp_control_sd/held/h0/in.raw
+model mlp_control_sd@L ort /home/arduino/vq/vsros/a7/m/mlp_control_sd/mlp_control_sd.onnx /home/arduino/vq/vsros/a7/m/mlp_control_sd/held/h0/in.raw
+model mlp_control_sf@B ort /home/arduino/vq/vsros/a7/m/mlp_control_sf/mlp_control_sf.onnx /home/arduino/vq/vsros/a7/m/mlp_control_sf/held/h0/in.raw
+model mlp_control_sf@L ort /home/arduino/vq/vsros/a7/m/mlp_control_sf/mlp_control_sf.onnx /home/arduino/vq/vsros/a7/m/mlp_control_sf/held/h0/in.raw
+model dronet_sc@H qrun htp 100 /home/arduino/vq/vsros/a7/m/dronet_sc/ctx/dronet_sc_fp16.bin /home/arduino/vq/vsros/a10/run/in_dronet_sc.txt
+model dronet_sd@H qrun htp 100 /home/arduino/vq/vsros/a9/a15/dronet_sd/ctx/dronet_sd_w8a8.bin /home/arduino/vq/vsros/a10/run/in_dronet_sd.txt
+model dronet_se@H qrun htp 100 /home/arduino/vq/vsros/a7/m/dronet_se/ctx/dronet_se_fp16.bin /home/arduino/vq/vsros/a10/run/in_dronet_se.txt

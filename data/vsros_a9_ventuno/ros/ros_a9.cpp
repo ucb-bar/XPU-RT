@@ -66,7 +66,8 @@ struct Team {
     int cpus[8];
     std::atomic<uint32_t> gen{0};
     std::atomic<int64_t> next{0};
-    std::atomic<int> ndone{0};
+    std::atomic<uint32_t> ndone{0};
+    std::atomic<int> msleep{0};
     std::atomic<bool> stop{false};
     int64_t n = 0, grain = 1;
     k3_range_fn fn = nullptr;
@@ -117,7 +118,7 @@ static void helper(Team *T, int wid)
         seen = g;
         if (T->stop.load()) return;
         team_run(T, wid);
-        T->ndone.fetch_add(1, std::memory_order_acq_rel);
+        if ((int)T->ndone.fetch_add(1, std::memory_order_acq_rel) + 1 == T->nw - 1 && T->msleep.load()) fx_wake(&T->ndone);
     }
 }
 extern "C" int k3mm_team_size(void *t) { return ((Team *)t)->nw; }
@@ -133,7 +134,16 @@ extern "C" void k3mm_team_parallel(void *t_, int64_t n, int64_t grain, k3_range_
     T->gen.fetch_add(1, std::memory_order_acq_rel);
     fx_wake(&T->gen);
     team_run(T, 0);
-    while (T->ndone.load(std::memory_order_acquire) != T->nw - 1) {}
+    // A19 check: the master's wait for the helpers is bounded too (spin 200 us, then futex), as the walker's teams
+    const uint64_t t0 = now_ns();
+    for (;;) {
+        const uint32_t d = T->ndone.load(std::memory_order_acquire);
+        if ((int)d == T->nw - 1) break;
+        if (now_ns() - t0 < 200000) continue;
+        T->msleep.store(1);
+        if ((int)T->ndone.load() != T->nw - 1) fx_wait(&T->ndone, d);
+        T->msleep.store(0);
+    }
 }
 extern "C" int k3mm_main(int, char **) { return 2; }
 
@@ -368,7 +378,9 @@ int main(int argc, char **argv)
     std::vector<NetSpec *> nets;
     bool htp_on = false, aocl_on = false;
     // our htp PD (unsigned, own skel) must be set up before a QNN context opens its cDSP session in this process
-    if (std::strstr(spec, ":htp:")) { htp_init(1 | (std::strstr(spec, ":qnn:") ? 0x100 : 0)); htp_on = true; }
+    // share mode (VTCM + HMX acquired per range) also when ROS_HTP_SHARE=1: the S2 one-process-per-node layout runs
+    // several htp sessions (one per process) on the one NPU
+    if (std::strstr(spec, ":htp:")) { htp_init(1 | ((std::strstr(spec, ":qnn:") || std::getenv("ROS_HTP_SHARE")) ? 0x100 : 0)); htp_on = true; }
     std::string s(spec);
     for (size_t pos = 0; pos <= s.size();) {
         size_t c = s.find(',', pos);
@@ -468,7 +480,13 @@ int main(int argc, char **argv)
     std::vector<std::thread> ths;
     for (auto *n : nets) ths.emplace_back(net_thread, n);
     while (g_ready.load() < (int)nets.size()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    g_t0_ns = now_ns();
+    if (const char *t0s = std::getenv("ROS_T0_NS")) {   // S2 one process per node: a common t0 (CLOCK_MONOTONIC) for all processes
+        const uint64_t t0 = std::strtoull(t0s, nullptr, 10);
+        if (now_ns() > t0) std::fprintf(stderr, "WARNING: ready %.1f ms after the common t0\n", (now_ns() - t0) / 1e6);
+        while (now_ns() < t0) std::this_thread::sleep_for(std::chrono::microseconds(200));
+        g_t0_ns = t0;
+    } else
+        g_t0_ns = now_ns();
     g_go.store(true, std::memory_order_release);
     std::string threads_at_go = proc_field("/proc/self/status", "Threads:");
     for (auto &t : ths) t.join();

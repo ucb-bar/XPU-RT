@@ -5,13 +5,13 @@
 set -e
 source /opt/ros/jazzy/setup.bash
 R=/home/arduino/vq/vsros/a9; OUT=${OUT:-ros_a9}; cd $R/ros; OD=o_$OUT; mkdir -p $OD
-K=$R/k3ir/src; HX=$R/htp; RT=$R/runtime
+K=$R/k3ir/src; HX=$R/${HXDIR:-htp}; RT=$R/runtime
 CF="-O2 -ffp-contract=off -fno-strict-aliasing -w -I$K -I$RT -march=armv8.2-a+dotprod+fp16 -DMODELBLASTER_PLATFORM_LINUX"
 gcc $CF -mcpu=cortex-a78 -c $K/kern_neon.c -o $OD/kern_neon.o
 gcc $CF -Dmain=k3ir_cli_main -c $K/k3ir.c -o $OD/k3ir.o
 for f in kern_ref rowinv neon_stub; do gcc $CF -c $K/$f.c -o $OD/$f.o; done
 gcc $CF -c $RT/mb_placement.c -o $OD/mb_placement.o
-for f in htp_rt htp_kern mbhtp_stub; do gcc $CF -Dk3_kind_names=htp_k3_kind_names -I$HX/sdkinc -I$HX -c $HX/$f.c -o $OD/$f.o; done
+for f in htp_rt htp_kern mbhtp_stub $(test -f $HX/htp_q8.c && echo htp_q8); do gcc $CF -Dk3_kind_names=htp_k3_kind_names -I$HX/sdkinc -I$HX -c $HX/$f.c -o $OD/$f.o; done
 gcc $CF -I/home/arduino/vq/qairt-2.45/include/QNN -c $K/xk_qnn.c -o $OD/xk_qnn.o    # QAIRT dlopen'ed (Q277 vendor-kernel unit)
 H=/opt/ros/jazzy; INC=""; for d in $H/include/*/; do INC="$INC -I$d"; done
 g++ -O2 -ffp-contract=off -std=c++17 -DNO_AOCL -I$K -I$HX -I$HX/sdkinc $INC -c ros_a9.cpp -o $OD/ros_a9.o

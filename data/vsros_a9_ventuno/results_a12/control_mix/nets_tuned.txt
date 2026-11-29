@@ -1,0 +1,1 @@
+mlp_control_sd:neon:0:2384:180:2,dronet_se:neon:4:39560:11:4,yolov8_nano_sc:neon:0:0:1:4

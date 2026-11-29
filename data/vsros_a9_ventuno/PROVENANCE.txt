@@ -266,3 +266,75 @@ e20be8a07d2ae00e13c854b14b64bdc2  /home/arduino/vq/vsros/a9/models/da2_depth/pk.
 108d87522069a9828eeb93b1362ab45f  ros_a9.cpp
 e1dd098d917aec84cf04549f218f5727  ros_a9
 == A8 calibration / held-out sets: /scratch2/dima/vsros_sweep/a8_recal/inputs (md5sum -c MD5SUMS: all OK at build time; files dated 11:16, builds 11:2x)
+
+==================== A12 paired session and follow-ups, written 2026-11-29T15:56:09-08:00
+== ModelBlaster vsros-a9-ventuno
+aa13adb8 k3mm / vq_tools (vsros A12/A12b/A20): optional htp CPU-fallback thread (--htp-fb-cpu; measured slower, kept off), solver core sets per kind (VQ_A9_CORES) for proxy cores taken from the solver, q8 htp tree (htp_q8.c) in the ventuno_a9 target
+51ed46e1 k3mm (vsros A9): htp lane shared with a QNN HTP context of the same process (init share bit when the models file has a qrun htp line); ventuno_a9 links xk_qnn.c for the Q277 vendor-kernel unit (ViPlanner QAIRT W8A8)
+e4b8a711 vq_tools / mm_tools (vsros A9): aperiodic networks in sched_to_table (job name without an instance suffix, release 0, window = hyperperiod)
+97a0cf41 k3mm (vsros A9, VENTUNO): own-kernel accelerator kinds in the walker: hrun (htp, v75 NPU, harness_hexagon) and grun (aocl, Adreno OpenCL) model forms, op units coalesced into one device range per entry; ventuno_a9 target (neon B/L + htp + aocl, no QNN); vq_tools VQ_A9 labels and no width extrapolation
+3568df40 Merge adreno-ocl 5149c82d: aocl kind for the VENTUNO A9 walker
+025176c8 Merge hexagon-v75 9a4e5c33 (read-only snapshot of the NPU agent's branch): htp kind for the VENTUNO A9 walker
+== XPU-RT vsros-a9-ventuno
+22ba18d cpsat (vsros A22, VENTUNO): XPURT_ARENA_LIMIT=PREFIX:MAX:nets -- at most MAX of the listed networks may place any operation on PREFIX# machines (our htp backend holds two legged arenas per process)
+f0e140e data/vsros_a9_ventuno: PREDECLARE A9 VENTUNO (own best stack: neon / htp / aocl selection, htp NPU lane in the k3ir mm walker, CP-SAT warm-best re-solves, default / tuned ROS 2 reruns, legged_nav with the Q277 QAIRT ViPlanner unit); PRELIMINARY
+97e6280 cpsat warm-best: XPURT_CPSAT_FALLBACK=hint returns the hint when CP-SAT finds no schedule within the cap
+b3aef34 run_xpurt_schedule: XPURT_CPSAT_WARM=best, the cpsat:warmbest hint (best of the six constructive pickers)
+== htp trees per network
+   sweep cells (A9 XPU-RT walker k3ir_a12, ROS ros_a9q): hexagon-v75 9a4e5c33 (read-only snapshot merged into vsros-a9-ventuno)
+   legged_nav (A20/A22: walker k3ir_a20, ROS ros_a9q8): htp-vipl-w8a8 375a39e4 (worktree /scratch2/dima/vsros_sweep/a9_ventuno/mb_q8, detached, read only): q8 ViPlanner CAL-W S1 + DA-V2 / CLIPSeg exact default kernels of that tree (hexagon-v75 f2b291bd line)
+71073566e3507c9e618c7de5c7fb3eb3  /scratch/dima/ventuno/vipl_w8a8/plans/vipl_q8_calw_S1.plan
+5416f57bda15d511f3741ac698bc6b65  /scratch/dima/ventuno/vipl_w8a8/plans/vipl_q8_calw_S1.wblob
+3b5d3c7d207e37dceeedd301e35e2e58  /scratch/dima/ventuno/vipl_w8a8/plans/vipl_q8_calw_S1.cblob
+749039aee7e99720a012658831c5b809  /scratch2/dima/vsros_sweep/a9_ventuno/mb_q8/harness_hexagon/build/libmbhtp_skel.so
+f00e44c8c0b88d15c652a6b2c16f7bfa  /scratch2/dima/vsros_sweep/a9_ventuno/modelblaster/harness_hexagon/build/libmbhtp_skel.so
+== board binaries
+3afe5d27cf51ad484bc361b53b6231b7  k3ir_a12/build/k3ir_vqa9
+3d65217cf2732f7e309fea08e1e94b4d  k3ir_a20/build/k3ir_vqa9
+4cb67701b3291ecfc475c6296dcb83a7  ros/ros_a9q
+f5ef3f4603140c4d06044df95f1389ee  ros/ros_a9q8
+749039aee7e99720a012658831c5b809  htp_q8/libmbhtp_skel.so
+f00e44c8c0b88d15c652a6b2c16f7bfa  htp/libmbhtp_skel.so
+b8c553e845aad07cd3bc09eeaa87c426  /home/arduino/vq/vsros/a10/mb/harness_k3ir/build/k3ir_vq
+94aaec6b125455344efbfdd8173f5bc8  /home/arduino/vq/vsros/a7/rt/ros_rt_bin
+== A9 walker config: HTP proxy hart 16 on CPU 2, CPU-fallback ops inline on it (measured best, profile/proxy); htp completion poll: unbounded spin on that dedicated core; solver cores B 0,1,3 (widths 1-3) / L 4-7 (1/2/4); one HTP lane (our htp: no concurrent sessions); SCHED_FIFO 20; warm-up table + measured table (1 epoch)
+== A10 walker config (handed-over binary vsros-a10 91d4a832): HTP lanes per cell = max(2, A7 HTP nodes): 3net/control_mix/perception_heavy/saturation 2, depth_contended/tight_loop_hot 3, scale_ladder 6; proxies on CPUs 3,2,1,0,7,6; --qnn-poll-us 9999; concurrent periodic lane profiles a10x/prof/L*
+== profiles: periodic form, profile/profile_a12.json (+ B4 on CPUs 0-3 for the A6 rule), solver tree gen_a12; A10 a10x/gen_L{2,3,6}
+== builds: trained FastDepth 224 (ckpt_epoch12, SKIPS=1, A14 bank nyu_224.npz md5 9ef8899c...); mlp_control/_sd fp32 (A13a; byte-identical to a11_mlp/a13a/fp32/ventuno); mlp rungs on the A11 real-rollout bank
+75554100145e34da43b6ea690795b13e  /scratch2/dima/vsros_sweep/a9_ventuno/builds/fastdepth/nhwc.plan
+b8d979b593bbd3423e1905e79c77984a  /scratch2/dima/vsros_sweep/a9_ventuno/builds/fastdepth/nhwc.wblob
+16506cf364bc847700c611db8bd4f044  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control/fp32.plan
+05158273c0fd09caddbd6b9856824699  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control/fp32.wblob
+16506cf364bc847700c611db8bd4f044  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control_sd/fp32.plan
+05158273c0fd09caddbd6b9856824699  /scratch2/dima/vsros_sweep/a9_ventuno/builds/mlp_control_sd/fp32.wblob
+== vendor builds: A15 recalibrated w8a8 contexts a15/<net>/ctx (32-sample A8 banks); trained FastDepth fp16 context a7fd/ctx/fastdepth_fp16.bin; selections results/a17_vendor_selection.csv (A17 bars)
+fe0f179482bba9529e6ff2ef65d6145f  /scratch2/dima/vsros_sweep/a9_ventuno/a15/dronet/ctx/dronet_w8a8.bin
+8ffa5e8462236c0a747d2b55e08b0738  /scratch2/dima/vsros_sweep/a9_ventuno/a15/dronet_sb/ctx/dronet_sb_w8a8.bin
+acfe6b90969b3ee2b8c92ec528b45bda  /scratch2/dima/vsros_sweep/a9_ventuno/a15/dronet_sc/ctx/dronet_sc_w8a8.bin
+ab46765446f6818406e0e01ba84ce601  /scratch2/dima/vsros_sweep/a9_ventuno/a15/dronet_sd/ctx/dronet_sd_w8a8.bin
+d1050509eeddf34939cf640ca65180ed  /scratch2/dima/vsros_sweep/a9_ventuno/a15/dronet_se/ctx/dronet_se_w8a8.bin
+b9effbe788f031ab00f31b1f809eb763  /scratch2/dima/vsros_sweep/a9_ventuno/a15/dronet_sf/ctx/dronet_sf_w8a8.bin
+fbb0e9aa3289b32daf9479cfae19a0be  /scratch2/dima/vsros_sweep/a9_ventuno/a15/dronet_sg/ctx/dronet_sg_w8a8.bin
+90ace2aa15bc98be2ce319823234baca  /scratch2/dima/vsros_sweep/a9_ventuno/a15/yolov8_nano/ctx/yolov8_nano_w8a8.bin
+789ef9981da53f438c9b5efb7398139e  /scratch2/dima/vsros_sweep/a9_ventuno/a15/yolov8_nano_sc/ctx/yolov8_nano_sc_w8a8.bin
+bf0eaa1aeb35ab8c3b024f85a7db5a40  /scratch2/dima/vsros_sweep/a9_ventuno/a15/yolov8_nano_se/ctx/yolov8_nano_se_w8a8.bin
+6914493a548b994bb65067319602aab2  /scratch2/dima/vsros_sweep/a9_ventuno/a15/yolov8_nano_sf/ctx/yolov8_nano_sf_w8a8.bin
+7c063c4b1e044e62695dac14fbc506fe  /scratch2/dima/vsros_sweep/a9_ventuno/a7fd/ctx/fastdepth_fp16.bin
+== solves (A9 cells: solve/<cell>/solve.log; A10: a10x/cells/<cell>/solve.log)
+/scratch2/dima/vsros_sweep/a9_ventuno/solve/3net/ cpsat status=OPTIMAL wall=2.4s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/solve/control_mix/ cpsat status=OPTIMAL wall=6.2s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/solve/depth_contended/ cpsat status=OPTIMAL wall=0.0s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/solve/legged_nav/ cpsat status=OPTIMAL wall=0.0s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/solve/perception_heavy/ cpsat status=OPTIMAL wall=10.9s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/solve/saturation/ cpsat status=OPTIMAL wall=18.7s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/solve/scale_ladder/ cpsat status=OPTIMAL wall=0.1s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/solve/tight_loop_hot/ cpsat status=OPTIMAL wall=0.2s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/a10x/cells/3net/ cpsat status=OPTIMAL wall=0.1s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/a10x/cells/control_mix/ cpsat status=OPTIMAL wall=0.6s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/a10x/cells/depth_contended/ cpsat status=OPTIMAL wall=0.0s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/a10x/cells/perception_heavy/ cpsat status=OPTIMAL wall=1.1s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/a10x/cells/saturation/ cpsat status=OPTIMAL wall=1.8s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/a10x/cells/scale_ladder/ cpsat status=OPTIMAL wall=0.0s misses=0
+/scratch2/dima/vsros_sweep/a9_ventuno/a10x/cells/tight_loop_hot/ cpsat status=OPTIMAL wall=0.0s misses=0
+== A22: legged_nav solved with XPURT_ARENA_LIMIT=HTP:2:viplanner,da2_depth,clipseg; CLIPSeg H and L profiles removed (A78C kinds only)
+== superseded: results_a12_superseded_qairt_vipl/ (A12 legged_nav with the Q277 QAIRT ViPlanner unit: off-trail calibration failure, A20); results/cells_cpsat_{default,tuned}_ros.csv (A9 unpaired, one HTP lane, proxy on CPU 7: sensitivity)

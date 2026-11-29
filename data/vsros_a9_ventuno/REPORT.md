@@ -1,5 +1,7 @@
 # vsros sweep, VENTUNO Q, PREDECLARE A9: our arms on our best stack (PRELIMINARY, not reviewed)
 
+**The unpaired A9 ratios in the first part are superseded by the A12 paired session at the end of this file (they stay as the "one HTP lane, proxy on CPU 7" sensitivity).**
+
 Written 2026-11-29 (A9 agent). Work dir /scratch2/dima/vsros_sweep/a9_ventuno. Results are preliminary until Dima
 reviews them; nothing here is in the thesis. The A7 vendor arm is not rerun (as run, old pairing).
 
@@ -138,3 +140,103 @@ ratios); per-run metrics results/<cell>/metrics_{default,tuned}.json; traces res
 models / tables walker/; solves solve/<cell>/; profiles profile/; builds builds/; scripts scripts/, board/, ros/;
 PROVENANCE.txt. Code: ModelBlaster vsros-a9-ventuno (/scratch2/dima/vsros_sweep/a9_ventuno/modelblaster), XPU-RT
 vsros-a9-ventuno (/scratch2/dima/vsros_sweep/a9_ventuno/xpurt); local, not pushed.
+
+## A12 paired session and follow-ups (A12, A12b, A13a, A14, A15, A16, A17, A19, A20, A22) — PRELIMINARY
+
+Supersedes the unpaired A9 ratios above (kept as "one HTP lane, proxy on CPU 7" sensitivity). Every ratio below comes
+from one paired session per cell: 5 rounds, each round runs the five arms (A9 XPU-RT, default ROS 2, tuned ROS 2, A7
+vendor ROS 2, A10 XPU-RT + QNN kernels) in an order rotated per round, one vq_lock hold per arm run; legged_nav has
+only our three arms (no vendor builds of its networks).
+
+What changed before the session:
+- **FastDepth (A12/A14)**: trained ckpt_epoch12, SKIPS=1, 224x224, A14 nyu_224 bank. NYU val (654) d1 / rel: fp32
+  0.7836 / 0.1953, our int8 0.7826 / 0.1956 (neon and htp byte-identical to kern_ref), QNN w8a8 0.7608 / 0.2027,
+  QNN fp16 0.7836 / 0.1953. Ours: 297 ms on A78C x4 (conv2d_grouped on the reference kernel is 77 % of it), QNN w8a8
+  0.63 ms / fp16 2.27 ms. depth_contended keeps its periods (0 planned misses, A14 rule).
+- **mlp_control / _sd fp32 (A13a)**: our fp32 plans (byte-identical to the mlp agent's), rel-L2 3.4e-6; rungs _sa/_sf
+  int8 on the A11 real-rollout bank.
+- **HTP proxy (A12/A12b)**: A9 proxy hart 16 on CPU 2 with the CPU-fallback ops inline there (measured best;
+  a separate fallback thread costs one futex hand-over per op); yolov8_nano H 9.08 -> 6.92 ms (standalone 7.26),
+  dronet 6.43 -> 2.03, fastdepth 1916 -> 287 ms. Solver cores B 0,1,3 / L 4-7. Our htp has no concurrent sessions:
+  one HTP lane. A10: proxies on CPUs 3,2,1,0,7,6 (A78C 3 / 2 equal: yolov8_nano_sc 0.51 / 0.50 ms; A55 7: 0.80),
+  lanes = max(2, A7 HTP nodes), --qnn-poll-us 9999, concurrent periodic lane profiles.
+- **Periodic-form profiles (A12)** for every kind (no kind needed the cold-delta fallback); every cell re-solved with
+  CP-SAT warm-best (all OPTIMAL, 0 planned misses).
+- **Vendor selection (A15 + A17)**: w8a8 recalibrated on the 32-sample banks; A17 absolute bars select w8a8 for the
+  yolov8 rungs and dronet_sb/sd/sf/sg, fp16 for dronet/dronet_se (w8a8 pooled rel-L2 0.073) and fastdepth
+  (w8a8 d1 0.7608 < 0.7636); ORT fp32 for the MLPs. Every one of our builds passes its A17 bar.
+- **ROS 2 pools (A19)**: the tuned arm's team master now blocks after a bounded spin (helpers already did).
+- **legged_nav (A20/A22)**: our static W8A8 ViPlanner (htp-vipl-w8a8 375a39e4, CAL-W S1) replaces the QAIRT unit;
+  our htp holds at most two of the three legged arenas per process, so (A22) q8 ViPlanner + DA-V2 on H, CLIPSeg on
+  the A78C kinds only, with the limit in CP-SAT (XPURT_ARENA_LIMIT); ROS 2 arms one process per node (S2), htp share
+  mode. The A12 legged runs with the QAIRT ViPlanner are kept as superseded (off-trail calibration failure).
+
+### A12 paired session: ratios median A(numerator) / median A(denominator), 5 runs per arm, arm order rotated per round
+
+| cell | default ROS 2 / A9 XPU-RT | tuned ROS 2 / A9 XPU-RT | A7 vendor ROS 2 / A10 XPU-RT+QNN (scheduling only) | A7 / A9 (whole stacks) | A10 / A9 | A9 unpaired (superseded): default / tuned |
+|---|---|---|---|---|---|---|
+| 3net | 2.184 [1.908, 2.377] | 0.934 [0.806, 1.355] | 1.102 [0.570, 1.371] | 0.077 [0.055, 0.096] | 0.070 [0.061, 0.136] | 2.250 / 0.859 |
+| control_mix | 1.789 [1.294, 2.335] | 0.994 [0.719, 1.147] | 0.641 [0.401, 1.676] | 0.075 [0.054, 0.133] | 0.117 [0.067, 0.177] | 1.669 / 1.035 |
+| depth_contended | 1.439 [1.174, 1.653] | 3.157 [2.576, 3.608] | 1.306 [0.935, 5.544] | 0.087 [0.062, 0.368] | 0.066 [0.054, 0.077] | 1.893 / 4.037 |
+| perception_heavy | 2.774 [2.400, 2.926] | 0.926 [0.801, 1.185] | 0.757 [0.556, 1.277] | 0.044 [0.038, 0.073] | 0.058 [0.050, 0.079] | 2.078 / 0.897 |
+| saturation | 2.611 [2.144, 2.873] | 1.005 [0.876, 1.291] | 0.659 [0.547, 2.016] | 0.057 [0.048, 0.175] | 0.087 [0.075, 0.095] | 2.094 / 0.873 |
+| scale_ladder | 2.225 [0.863, 3.300] | 1.016 [0.811, 1.369] | 0.578 [0.432, 0.718] | 0.204 [0.171, 0.266] | 0.352 [0.277, 0.498] | 2.651 / 1.655 |
+| tight_loop_hot | 5.695 [1.122, 6.635] | 3.410 [2.598, 6.200] | 0.403 [0.324, 2.072] | 0.593 [0.436, 3.044] | 1.469 [1.111, 1.629] | 1.464 / 2.524 |
+| legged_nav | 0.943 [0.937, 1.033] | 0.278 [0.130, 0.299] | - | - | - | 7.037 / 2.062 |
+
+geomean default/A9 over 7 cells: 2.441
+geomean tuned/A9 over 7 cells: 1.378
+geomean A7/A10 over 7 cells: 0.727
+geomean A7/A9 over 7 cells: 0.106
+geomean A10/A9 over 7 cells: 0.146
+
+### Median A (ms) and periodic misses (5-run totals; periodic instances in brackets)
+
+| cell | A9 XPU-RT | A10 XPU-RT+QNN | default ROS 2 | tuned ROS 2 | A7 vendor ROS 2 |
+|---|---|---|---|---|---|
+| 3net | 9.21 ms, 0 (505) | 0.65 ms, 0 (505) | 20.12 ms, 27 (505) | 8.60 ms, 0 (505) | 0.71 ms, 0 (505) |
+| control_mix | 6.95 ms, 0 (955) | 0.81 ms, 0 (955) | 12.43 ms, 2 (955) | 6.90 ms, 362 (955) | 0.52 ms, 0 (955) |
+| depth_contended | 8.00 ms, 0 (20) | 0.53 ms, 0 (20) | 11.51 ms, 9 (20) | 25.25 ms, 5 (20) | 0.69 ms, 0 (20) |
+| perception_heavy | 14.44 ms, 0 (1380) | 0.83 ms, 0 (1380) | 40.04 ms, 0 (1380) | 13.37 ms, 0 (1380) | 0.63 ms, 0 (1380) |
+| saturation | 11.85 ms, 0 (1675) | 1.03 ms, 0 (1675) | 30.93 ms, 0 (1675) | 11.90 ms, 0 (1675) | 0.68 ms, 0 (1675) |
+| scale_ladder | 4.68 ms, 0 (0) | 1.65 ms, 0 (0) | 10.41 ms, 0 (0) | 4.75 ms, 0 (0) | 0.95 ms, 0 (0) |
+| tight_loop_hot | 0.64 ms, 4 (205) | 0.94 ms, 0 (205) | 3.66 ms, 60 (205) | 2.19 ms, 146 (205) | 0.38 ms, 85 (205) |
+| legged_nav | 1041.95 ms, 0 (285) | - | 982.34 ms, 280 (285) | 289.14 ms, 250 (285) | - |
+
+### int8 / build accuracy per arm (A17 bars), next to the ratios
+
+| network | our build (A9 XPU-RT, default / tuned ROS 2) | vendor build (A7, A10) |
+|---|---|---|
+| dronet | ours int8 (k3ir dynamic per-row): 0.0322 (pass, bar <= 0.05) | vendor QNN HTP fp16: 0.0023 (pass) |
+| dronet_sb | ours int8 (k3ir dynamic per-row): 0.0051 (pass, bar <= 0.05) | vendor QNN HTP w8a8: 0.0169 (pass) |
+| dronet_sc | ours int8 (k3ir dynamic per-row): 0.0067 (pass, bar <= 0.05) | vendor QNN HTP fp16: 0.0012 (pass) |
+| dronet_sd | ours int8 (k3ir dynamic per-row): 0.0059 (pass, bar <= 0.05) | vendor QNN HTP w8a8: 0.0127 (pass) |
+| dronet_se | ours int8 (k3ir dynamic per-row): 0.0322 (pass, bar <= 0.05) | vendor QNN HTP fp16: 0.0023 (pass) |
+| dronet_sf | ours int8 (k3ir dynamic per-row): 0.0079 (pass, bar <= 0.05) | vendor QNN HTP w8a8: 0.0147 (pass) |
+| dronet_sg | ours int8 (k3ir dynamic per-row): 0.01 (pass, bar <= 0.05) | vendor QNN HTP w8a8: 0.0146 (pass) |
+| fastdepth | ours int8 (k3ir; depthwise fp16): 0.7826 (pass, bar >= 0.7636) | vendor QNN HTP fp16: 0.7836 (pass) |
+| mlp_control | ours fp32 (A13a): 3.4e-06 / 1e-06 (pass, bar <= 0.05 / <= 0.05) | vendor ORT CPU fp32 |
+| mlp_control_sa | ours int8 (k3ir, A11 bank): 0.0027 / 0.0035 (pass, bar <= 0.05 / <= 0.05) | vendor ORT CPU fp32 |
+| mlp_control_sd | ours fp32 (A13a): 3.4e-06 / 1e-06 (pass, bar <= 0.05 / <= 0.05) | vendor ORT CPU fp32 |
+| mlp_control_sf | ours int8 (k3ir, A11 bank): 0.012 / 0.01 (pass, bar <= 0.05 / <= 0.05) | vendor ORT CPU fp32 |
+| yolov8_nano | ours int8 (k3ir dynamic per-row): 17.23 (pass, bar >= 15.98) | vendor QNN HTP w8a8 (A15 32-sample calib): 16.83 (pass) |
+| yolov8_nano_sc | ours int8 (k3ir dynamic per-row): 12.82 (pass, bar >= 11.52) | vendor QNN HTP w8a8 (A15 32-sample calib): 12.08 (pass) |
+| yolov8_nano_se | ours int8 (k3ir dynamic per-row): 20.93 (pass, bar >= 19.92) | vendor QNN HTP w8a8 (A15 32-sample calib): 20.33 (pass) |
+| yolov8_nano_sf | ours int8 (k3ir dynamic per-row): 24.3 (pass, bar >= 23.37) | vendor QNN HTP w8a8 (A15 32-sample calib): 23.87 (pass) |
+
+### Reading (A12 paired)
+- Our stack vs ROS 2 on the same kernels: default ROS 2 / A9 XPU-RT geomean 2.44 over the 7 cells (every cell > 1);
+  tuned ROS 2 / A9 geomean 1.38 (parity in 3net, control_mix, perception_heavy, saturation, scale_ladder; 3.2 / 3.4
+  in depth_contended / tight_loop_hot). XPU-RT misses 4 of 205 periodic instances in tight_loop_hot and none
+  elsewhere; tuned ROS 2 misses 362 / 955 (control_mix) and 146 / 205 (tight_loop_hot).
+- Scheduling only (same vendor kernels): A7 ROS 2 / A10 XPU-RT+QNN geomean 0.73 — the A10 walker is slower than the
+  ROS 2 vendor arm in 5 of 7 cells (QNN lanes with dedicated proxies, still serialized per lane; ROS 2 overlaps the
+  host-side cost of each call). tight_loop_hot: A7 misses 85 / 205, A10 0.
+- Whole stacks: A7 vendor / A9 geomean 0.106 — the vendor kernels (QNN HTP) remain ~9x faster than our own stack on
+  these cells (A10 / A9 0.146), except tight_loop_hot (A10 / A9 1.47).
+- legged_nav (A22): XPU-RT 0 misses vs 280 / 250 of 285 for default / tuned ROS 2, but its makespan is 1042 ms
+  (CLIPSeg confined to one A78C core by the arena limit) against 289 ms for tuned ROS 2 (CLIPSeg on the htp in its
+  own process): ratio 0.94 / 0.28. The arena fix (shared arena pool) is queued as a best-stack row.
+- A16 audit: both walkers are static programs (per-hart ordered lists, predecessor waits on table entries, roots
+  time-gated), static-cyclic over the hyperperiod (one warm-up table, then one measured hyperperiod), gangs per CPU
+  set (widths 1-3 on B in A9), HTP lanes as proxy harts (A9 one lane, A10 2/3/6).

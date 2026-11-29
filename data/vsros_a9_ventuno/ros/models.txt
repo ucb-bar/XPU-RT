@@ -6,9 +6,9 @@ dronet_se /home/arduino/vq/vsros/a9/models/dronet_se/nhwc /home/arduino/vq/vsros
 dronet_sf /home/arduino/vq/vsros/a9/models/dronet_sf/nhwc /home/arduino/vq/vsros/a9/models/dronet_sf/held.bin
 dronet_sg /home/arduino/vq/vsros/a9/models/dronet_sg/nhwc /home/arduino/vq/vsros/a9/models/dronet_sg/held.bin
 fastdepth /home/arduino/vq/vsros/a9/models/fastdepth/nhwc /home/arduino/vq/vsros/a9/models/fastdepth/held.bin
-mlp_control /home/arduino/vq/vsros/a9/models/mlp_control/nhwc /home/arduino/vq/vsros/a9/models/mlp_control/held.bin
+mlp_control /home/arduino/vq/vsros/a9/models/mlp_control/fp32 /home/arduino/vq/vsros/a9/models/mlp_control/held.bin
 mlp_control_sa /home/arduino/vq/vsros/a9/models/mlp_control_sa/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sa/held.bin
-mlp_control_sd /home/arduino/vq/vsros/a9/models/mlp_control_sd/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sd/held.bin
+mlp_control_sd /home/arduino/vq/vsros/a9/models/mlp_control_sd/fp32 /home/arduino/vq/vsros/a9/models/mlp_control_sd/held.bin
 mlp_control_sf /home/arduino/vq/vsros/a9/models/mlp_control_sf/nhwc /home/arduino/vq/vsros/a9/models/mlp_control_sf/held.bin
 yolov8_nano /home/arduino/vq/vsros/a9/models/yolov8_nano/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano/held.bin
 yolov8_nano_sc /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/nhwc /home/arduino/vq/vsros/a9/models/yolov8_nano_sc/held.bin

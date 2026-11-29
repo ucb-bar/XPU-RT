@@ -1,0 +1,44 @@
+network,build,metric,value,bar,passes,latency_ms,note
+yolov8_nano,ours int8 (k3ir dynamic per-row),"COCO mAP@0.5:0.95 (500, A11)",17.23,>= 15.98,True,7.256,mAP50 26.08; backend htp
+yolov8_nano,vendor QNN HTP w8a8 (A15 32-sample calib),"COCO mAP@0.5:0.95 (500, A11)",16.83,>= 15.98,True,0.373,mAP50 25.23
+yolov8_nano,vendor QNN HTP fp16,"COCO mAP@0.5:0.95 (500, A11)",17.0,>= 15.98,True,0.581,mAP50 25.42
+yolov8_nano_sc,ours int8 (k3ir dynamic per-row),"COCO mAP@0.5:0.95 (500, A11)",12.82,>= 11.52,True,5.027,mAP50 19.71; backend b4
+yolov8_nano_sc,vendor QNN HTP w8a8 (A15 32-sample calib),"COCO mAP@0.5:0.95 (500, A11)",12.08,>= 11.52,True,0.302,mAP50 18.90
+yolov8_nano_sc,vendor QNN HTP fp16,"COCO mAP@0.5:0.95 (500, A11)",12.46,>= 11.52,True,0.383,mAP50 19.45
+yolov8_nano_se,ours int8 (k3ir dynamic per-row),"COCO mAP@0.5:0.95 (500, A11)",20.93,>= 19.92,True,9.257,mAP50 31.18; backend htp
+yolov8_nano_se,vendor QNN HTP w8a8 (A15 32-sample calib),"COCO mAP@0.5:0.95 (500, A11)",20.33,>= 19.92,True,0.455,mAP50 30.13
+yolov8_nano_se,vendor QNN HTP fp16,"COCO mAP@0.5:0.95 (500, A11)",20.85,>= 19.92,True,0.642,mAP50 30.97
+yolov8_nano_sf,ours int8 (k3ir dynamic per-row),"COCO mAP@0.5:0.95 (500, A11)",24.3,>= 23.37,True,11.455,mAP50 35.41; backend htp
+yolov8_nano_sf,vendor QNN HTP w8a8 (A15 32-sample calib),"COCO mAP@0.5:0.95 (500, A11)",23.87,>= 23.37,True,0.523,mAP50 34.81
+yolov8_nano_sf,vendor QNN HTP fp16,"COCO mAP@0.5:0.95 (500, A11)",24.3,>= 23.37,True,0.798,mAP50 35.49
+dronet,ours int8 (k3ir dynamic per-row),"pooled rel-L2, 200 IDSIA val",0.0322,<= 0.05,True,0.729,backend b4
+dronet,vendor QNN HTP w8a8,"pooled rel-L2, 200 IDSIA val",0.0728,<= 0.05,False,0.198,
+dronet,vendor QNN HTP fp16,"pooled rel-L2, 200 IDSIA val",0.0023,<= 0.05,True,0.199,
+dronet_sb,ours int8 (k3ir dynamic per-row),"pooled rel-L2, 200 IDSIA val",0.0051,<= 0.05,True,0.183,backend b4
+dronet_sb,vendor QNN HTP w8a8,"pooled rel-L2, 200 IDSIA val",0.0169,<= 0.05,True,0.197,
+dronet_sb,vendor QNN HTP fp16,"pooled rel-L2, 200 IDSIA val",0.0009,<= 0.05,True,0.214,
+dronet_sc,ours int8 (k3ir dynamic per-row),"pooled rel-L2, 200 IDSIA val",0.0067,<= 0.05,True,0.275,backend b4
+dronet_sc,vendor QNN HTP w8a8,"pooled rel-L2, 200 IDSIA val",0.0095,<= 0.05,True,0.155,
+dronet_sc,vendor QNN HTP fp16,"pooled rel-L2, 200 IDSIA val",0.0012,<= 0.05,True,0.148,
+dronet_sd,ours int8 (k3ir dynamic per-row),"pooled rel-L2, 200 IDSIA val",0.0059,<= 0.05,True,0.397,backend b4
+dronet_sd,vendor QNN HTP w8a8,"pooled rel-L2, 200 IDSIA val",0.0127,<= 0.05,True,0.142,
+dronet_sd,vendor QNN HTP fp16,"pooled rel-L2, 200 IDSIA val",0.0058,<= 0.05,True,0.185,
+dronet_se,ours int8 (k3ir dynamic per-row),"pooled rel-L2, 200 IDSIA val",0.0322,<= 0.05,True,0.593,backend b4
+dronet_se,vendor QNN HTP w8a8,"pooled rel-L2, 200 IDSIA val",0.0728,<= 0.05,False,0.166,
+dronet_se,vendor QNN HTP fp16,"pooled rel-L2, 200 IDSIA val",0.0023,<= 0.05,True,0.266,
+dronet_sf,ours int8 (k3ir dynamic per-row),"pooled rel-L2, 200 IDSIA val",0.0079,<= 0.05,True,0.744,backend b4
+dronet_sf,vendor QNN HTP w8a8,"pooled rel-L2, 200 IDSIA val",0.0147,<= 0.05,True,0.211,
+dronet_sf,vendor QNN HTP fp16,"pooled rel-L2, 200 IDSIA val",0.0027,<= 0.05,True,0.24,
+dronet_sg,ours int8 (k3ir dynamic per-row),"pooled rel-L2, 200 IDSIA val",0.01,<= 0.05,True,0.858,backend b4
+dronet_sg,vendor QNN HTP w8a8,"pooled rel-L2, 200 IDSIA val",0.0146,<= 0.05,True,0.218,
+dronet_sg,vendor QNN HTP fp16,"pooled rel-L2, 200 IDSIA val",0.001,<= 0.05,True,0.278,
+fastdepth,ours int8 (k3ir; depthwise fp16),"NYU val d1 (654, RoSE protocol)",0.7826,>= 0.7636,True,297.063,rel 0.1956
+fastdepth,vendor QNN HTP w8a8 (A14 calib),"NYU val d1 (654, RoSE protocol)",0.7608,>= 0.7636,False,0.631,rel 0.2027
+fastdepth,vendor QNN HTP fp16,"NYU val d1 (654, RoSE protocol)",0.7836,>= 0.7636,True,2.272,rel 0.1953
+mlp_control,ours fp32 (A13a),held-8 mean rel-L2 / pooled-1600 rel-L2,3.4e-06 / 1e-06,<= 0.05 / <= 0.05,True,0.04,backend b4
+mlp_control,vendor ORT CPU fp32 (A7 selection),(fp32 build),fp32,<= 0.05 / <= 0.05,True,,A7 build is fp32: passes by construction
+mlp_control_sd,ours fp32 (A13a),held-8 mean rel-L2 / pooled-1600 rel-L2,3.4e-06 / 1e-06,<= 0.05 / <= 0.05,True,0.043,backend b2
+mlp_control_sd,vendor ORT CPU fp32 (A7 selection),(fp32 build),fp32,<= 0.05 / <= 0.05,True,,A7 build is fp32: passes by construction
+mlp_control_sa,"ours int8 (k3ir, A11 bank)",held-8 mean rel-L2 / pooled-1600 rel-L2,0.0027 / 0.0035,<= 0.05 / <= 0.05,True,0.001,backend b1
+mlp_control_sf,"ours int8 (k3ir, A11 bank)",held-8 mean rel-L2 / pooled-1600 rel-L2,0.012 / 0.01,<= 0.05 / <= 0.05,True,0.014,backend b4
+mlp_control_sf,vendor ORT CPU fp32 (A7 selection),(fp32 build),fp32,<= 0.05 / <= 0.05,True,,A7 build is fp32: passes by construction

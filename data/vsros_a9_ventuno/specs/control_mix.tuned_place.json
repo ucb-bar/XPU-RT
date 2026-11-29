@@ -13,8 +13,8 @@
    "width": 4,
    "how": "preferred",
    "preferred": "Bx4",
-   "preferred_ms": 4.9028,
-   "placed_ms": 4.9028
+   "preferred_ms": 5.7801,
+   "placed_ms": 5.7801
   },
   "dronet_se": {
    "backend": "neon",
@@ -28,8 +28,8 @@
    "width": 4,
    "how": "other kind",
    "preferred": "Bx4",
-   "preferred_ms": 0.6552,
-   "placed_ms": 2.8002
+   "preferred_ms": 0.8277,
+   "placed_ms": 4.263
   },
   "mlp_control_sd": {
    "backend": "neon",
@@ -41,8 +41,8 @@
    "width": 2,
    "how": "shared (no free core)",
    "preferred": "Bx2",
-   "preferred_ms": 0.0084,
-   "placed_ms": 0.0084
+   "preferred_ms": 0.1359,
+   "placed_ms": 0.1359
   }
  }
 }

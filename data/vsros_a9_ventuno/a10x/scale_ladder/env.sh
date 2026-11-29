@@ -1,0 +1,3 @@
+export VQ_A9_CORES="B=;L=4,5"
+LANES=6
+PROXYFLAGS="--proxy-cpu 16:3,17:2,19:1,20:0,21:7,22:6"

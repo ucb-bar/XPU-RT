@@ -1,0 +1,8 @@
+build,kind,eval_x3_mean_cm,eval_x3_p95_cm,eval_x3_max_cm,frames_over_5cm,frames_over_10cm,a17_path_rel_l2_pooled,a17_bar,a17_pass,latency_ms_isolated,note,a17_vendor_selection
+ours static W8A8 CAL-W S1 (htp q8; A20 unit),ours,1.36,2.64,5.04,1,0,0.0046,<=0.05,True,5.77 (REPORT 16f.2; in-walker periodic: see profile_a12.json),htp-vipl-w8a8 375a39e4 plan vipl_q8_calw_S1 (md5 71073566 / 5416f57b / 3b5d3c7d),
+ours exact htp (K3 mixed int8),ours,2.00,3.66,7.85,4,0,0.0067,<=0.05,True,46.5,hexagon-v75 default path,
+ours aocl fp16 (K3 fp16 plan),ours,0.08,0.13,0.41,0,0,0.0003,<=0.05,True,555 (REPORT 15),Adreno OpenCL,
+QAIRT W8A8 + 16-bit decoder (vipl_mul w8a8h1.25mix; Q277 unit; superseded by A20),vendor,33.20,161.82,292.71,21,18,0.2092,<=0.05,False,3.57,8 on-trail calibration frames (K3 forest 0-7) ranges x1.25,
+QAIRT W8A16 (vipl_mul w8a16),vendor,42.96,190.08,386.96,36,32,0.2555,<=0.05,False,,same calibration,
+QAIRT W16A16 (vipl_mul w16a16),vendor,42.34,191.05,388.36,36,32,0.2559,<=0.05,False,,same calibration,
+QNN GPU fp16 (vipl_mul gpufp16),vendor,0.71,1.34,2.64,0,0,0.0024,<=0.05,True,199 (REPORT 14.3),no calibration,SELECTED (fastest vendor build passing A17; every QAIRT build fails)

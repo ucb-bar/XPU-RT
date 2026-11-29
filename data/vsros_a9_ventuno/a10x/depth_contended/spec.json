@@ -1,0 +1,65 @@
+{
+ "_comment": "vsros A12b A10 arm on the VENTUNO: family depth_contended; networks / periods / horizon as the A9 spec; 3 HTP lanes (proxies on CPUs [3, 2, 1]), cpu_p [0], cpu_e [4, 5, 6, 7]; A15 vendor selections.",
+ "horizon_ms": 427.909,
+ "hyperperiod_ms": 427.909,
+ "hardware": {
+  "machines": {
+   "cpu_p": 1,
+   "cpu_e": 4,
+   "htp": 3
+  },
+  "profile_hw": {
+   "cpu_p": "ref_a78",
+   "cpu_e": "ref_a55",
+   "htp": "qnn_htp_v75"
+  },
+  "profile": {
+   "target": "qcs8275",
+   "topo_tag_override": false,
+   "gen_root": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L3"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "cpsat_workers": 4,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": true,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "fastdepth": {
+   "id": 0,
+   "identifier": "fastdepth",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L3/vmfb/fastdepth/qcs8275/xrt/fastdepth.int8/fastdepth.int8_dispatch_graph.json",
+   "period": 359.972,
+   "window_duration": 359.972,
+   "num_instances": 2
+  },
+  "dronet_sf": {
+   "id": 1,
+   "identifier": "dronet_sf",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L3/vmfb/dronet_sf/qcs8275/xrt/dronet_sf.int8/dronet_sf.int8_dispatch_graph.json",
+   "period": 359.972,
+   "window_duration": 359.972,
+   "num_instances": 2
+  },
+  "yolov8_nano_sc": {
+   "id": 2,
+   "identifier": "yolov8_nano_sc",
+   "dispatch_deps_path": "/scratch2/dima/vsros_sweep/a9_ventuno/a10x/gen_L3/vmfb/yolov8_nano_sc/qcs8275/xrt/yolov8_nano_sc.int8/yolov8_nano_sc.int8_dispatch_graph.json"
+  }
+ },
+ "edges": [
+  {
+   "from": "fastdepth",
+   "to": "dronet_sf"
+  }
+ ]
+}

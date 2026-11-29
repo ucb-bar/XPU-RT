@@ -1,0 +1,4 @@
+model mlp_control_sd@B ort /home/arduino/vq/vsros/a7/m/mlp_control_sd/mlp_control_sd.onnx /home/arduino/vq/vsros/a7/m/mlp_control_sd/held/h0/in.raw
+model mlp_control_sd@L ort /home/arduino/vq/vsros/a7/m/mlp_control_sd/mlp_control_sd.onnx /home/arduino/vq/vsros/a7/m/mlp_control_sd/held/h0/in.raw
+model dronet_se@H qrun htp 100 /home/arduino/vq/vsros/a7/m/dronet_se/ctx/dronet_se_fp16.bin /home/arduino/vq/vsros/a10/run/in_dronet_se.txt
+model yolov8_nano_sc@H qrun htp 100 /home/arduino/vq/vsros/a9/a15/yolov8_nano_sc/ctx/yolov8_nano_sc_w8a8.bin /home/arduino/vq/vsros/a10/run/in_yolov8_nano_sc.txt

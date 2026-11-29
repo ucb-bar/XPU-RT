@@ -3,5 +3,4 @@ model viplanner run 0 1 /home/arduino/vq/vsros/a9/models/viplanner/pk /home/ardu
 model da2_depth run 1 1 /home/arduino/vq/vsros/a9/models/da2_depth/pk /home/arduino/vq/vsros/a9/models/da2_depth/in1.bin
 model da2_depth@H hrun /home/arduino/vq/vsros/a9/models/da2_depth/pk /home/arduino/vq/vsros/a9/models/da2_depth/in1.bin
 model clipseg run 1 1 /home/arduino/vq/vsros/a9/models/clipseg/pk /home/arduino/vq/vsros/a9/models/clipseg/in1.bin
-model clipseg@H hrun /home/arduino/vq/vsros/a9/models/clipseg/pk /home/arduino/vq/vsros/a9/models/clipseg/in1.bin
-model viplanner@H qrun htp 100 /home/arduino/vq/vsros/a9/models/viplanner/vipl_mul_w8a8h1.25mix.bin /home/arduino/vq/vsros/a9/models/viplanner/qnn_inputs.txt
+model viplanner@H hrun /home/arduino/vq/vsros/a9/models/viplanner_q8/vipl_q8_calw_S1 /home/arduino/vq/vsros/a9/models/viplanner/in1.bin
