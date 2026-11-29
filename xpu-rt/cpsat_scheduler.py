@@ -170,6 +170,26 @@ def build_payload(ctx, time_limit: float = 60.0,
         # on its machines (overrun guard band); 1 = off.
         "guard": float(os.environ.get("XPURT_CPSAT_GUARD", "1.0")),
     }
+    # A22 (vsros VENTUNO): XPURT_ARENA_LIMIT="PREFIX:MAX:net1,net2,..." -- at most MAX of the listed networks may put
+    # any operation on a combination of machines named PREFIX# (e.g. HTP:2:viplanner,da2_depth,clipseg: our htp
+    # backend holds at most two of these arenas in one process). Networks are matched by job-name prefix.
+    _al = os.environ.get("XPURT_ARENA_LIMIT")
+    if _al:
+        pref, mx, nets = _al.split(":", 2)
+        nets = sorted([x for x in nets.split(",") if x], key=len, reverse=True)
+        names = list(getattr(ctx, "job_names", None) or getattr(getattr(ctx, "workload", None), "job_names", None) or [])
+        groups = {n_: [] for n_ in nets}
+        for i, op in enumerate(ctx.ops):
+            jid = getattr(op, "job_id", None)
+            job = names[jid] if (jid is not None and 0 <= jid < len(names)) else ""
+            for n_ in nets:
+                if job.startswith(n_):
+                    groups[n_].append(i)
+                    break
+        hcombos = [c for c, combo in enumerate(ctx.combos) if any(str(mm).startswith(pref + "#") for mm in combo)]
+        model["arena_limit"] = {"max": int(mx), "combos": hcombos, "groups": [g for g in groups.values() if g]}
+        if verbose:
+            print(f"  cpsat: arena limit {pref} <= {mx} of {[n_ for n_ in nets if groups[n_]]} ({len(hcombos)} combos)")
     if warm_start is not None:
         ws_t, ws_alpha = warm_start
         # A hint has to be *complete and self-consistent* to be usable: CP-SAT
