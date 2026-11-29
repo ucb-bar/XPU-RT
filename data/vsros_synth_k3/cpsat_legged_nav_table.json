@@ -1,0 +1,96 @@
+{
+ "_comment": "vsros_sweep synthetic family 'legged_nav' (PREDECLARE S2) on the K3 'full' config (8 X100 + 8 A100), op-group dispatches of the k3ir multi-model walker (k3_mmkopt group profiles). No edges: the networks are independent tasks for this comparison. Aperiodic member without period. cpu_p = X100 (CPUs 0-7), cpu_e = A100 (CPUs 8-15).",
+ "horizon_ms": 1057.005,
+ "horizon_note": "H = max(1000, 1.3 x 813.080 ms) (single-core serial time of clipseg on its fastest kind, k3_mmkopt width-1 group profile sum); num_instances = ceil(H / period)",
+ "hyperperiod_ms": 1400.0,
+ "hardware": {
+  "machines": {
+   "cpu_p": 8,
+   "cpu_e": 8
+  },
+  "profile_hw": {
+   "cpu_p": "ime_k3_x100",
+   "cpu_e": "ime_k3_a100"
+  },
+  "profile": {
+   "target": "spacemit_k3",
+   "topo_tag_override": false,
+   "gen_root": "gen"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "cpsat_workers": 4,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": true,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "loco": {
+   "id": 0,
+   "identifier": "loco",
+   "dispatch_deps_path": "gen/vmfb/loco/spacemit_k3/rvv_k3/loco.int8/loco.int8_dispatch_graph.json",
+   "period": 20.0,
+   "window_duration": 20.0,
+   "num_instances": 53
+  },
+  "viplanner": {
+   "id": 1,
+   "identifier": "viplanner",
+   "dispatch_deps_path": "gen/vmfb/viplanner/spacemit_k3/rvv_k3/viplanner.int8/viplanner.int8_dispatch_graph.json",
+   "period": 200.0,
+   "window_duration": 200.0,
+   "num_instances": 6
+  },
+  "da2_depth_2hz": {
+   "id": 2,
+   "identifier": "da2_depth_2hz",
+   "dispatch_deps_path": "gen/vmfb/da2_depth_2hz/spacemit_k3/rvv_k3/da2_depth_2hz.int8/da2_depth_2hz.int8_dispatch_graph.json",
+   "period": 500.0,
+   "window_duration": 500.0,
+   "num_instances": 3
+  },
+  "clipseg": {
+   "id": 3,
+   "identifier": "clipseg",
+   "dispatch_deps_path": "gen/vmfb/clipseg/spacemit_k3/rvv_k3/clipseg.int8/clipseg.int8_dispatch_graph.json",
+   "period": 1057.005,
+   "window_duration": 1057.005,
+   "num_instances": 1
+  }
+ },
+ "edges": [],
+ "_rates": {
+  "loco": {
+   "model": "DiffuseLoco locomotion student (dlm, 5-step DDPM chunk)",
+   "rate_hz": 50,
+   "deadline_ms": 20,
+   "src": "k3_stacks stack specs (loco 50 Hz, D 20 ms, /scratch2/dima/k3_stacks/results/specs); DiffuseLoco deploys its policy at 50 Hz-class control rates; Dima's guideline 50 Hz"
+  },
+  "viplanner": {
+   "model": "ViPlanner (vipl)",
+   "rate_hz": 5,
+   "deadline_ms": 200,
+   "src": "k3_stacks stacks A/B/C2 (5 Hz, D 200 ms); Dima's guideline planner 5-10 Hz"
+  },
+  "da2_depth": {
+   "model": "Depth-Anything-V2-Metric-Small 280x378 (da2)",
+   "rate_hz": 2,
+   "deadline_ms": 500,
+   "src": "k3_stacks stack C2 (da2_depth_2hz, D 500 ms)"
+  },
+  "clipseg": {
+   "model": "CLIPSeg 352x352 (clip)",
+   "aperiodic": true,
+   "src": "one-shot language-goal segmentation query (event-driven); stack A runs it at 2 Hz"
+  }
+ },
+ "_table_note": "table epoch 1400.0 ms (latest scheduled end 1264.42 ms + margin); aperiodic period=window=H=1057.005"
+}

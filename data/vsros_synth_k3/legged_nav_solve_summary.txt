@@ -1,0 +1,3 @@
+  restrict_makespan_to_nonperiodic: True
+  -> heft_edf         misses=0    converged makespan=381.36 ms  all-ops=1264.41 ms  core-ms=11819.024  hand-offs=34
+auto: selected 'heft_edf'

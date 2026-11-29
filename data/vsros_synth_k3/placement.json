@@ -1,0 +1,105 @@
+{
+ "legged_nav": {
+  "H_ms": 1057.005,
+  "aperiodic": "clipseg",
+  "serial_ms": 813.08,
+  "instances": {
+   "loco": 53,
+   "viplanner": 6,
+   "da2_depth_2hz": 3,
+   "clipseg": 1
+  },
+  "blocks": {
+   "loco": {
+    "kind": "X",
+    "cpus": [
+     0,
+     1
+    ],
+    "profiled_ms": 12.47
+   },
+   "viplanner": {
+    "kind": "A",
+    "cpus": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15
+    ],
+    "profiled_ms": 113.73
+   },
+   "da2_depth_2hz": {
+    "kind": "X",
+    "cpus": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "profiled_ms": 388.8
+   },
+   "clipseg": {
+    "kind": "X",
+    "cpus": [
+     2,
+     3
+    ],
+    "profiled_ms": 497.29
+   }
+  },
+  "notes": [
+   "clipseg (aperiodic, no deadline): free aligned block with the smallest profiled time"
+  ]
+ },
+ "legged_vla": {
+  "H_ms": 1250.463,
+  "aperiodic": "smolvla",
+  "serial_ms": 961.894,
+  "instances": {
+   "loco": 63,
+   "viplanner": 7,
+   "smolvla": 1
+  },
+  "blocks": {
+   "loco": {
+    "kind": "X",
+    "cpus": [
+     0,
+     1
+    ],
+    "profiled_ms": 12.47
+   },
+   "viplanner": {
+    "kind": "A",
+    "cpus": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15
+    ],
+    "profiled_ms": 113.73
+   },
+   "smolvla": {
+    "kind": "X",
+    "cpus": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "profiled_ms": 367.49
+   }
+  },
+  "notes": [
+   "smolvla (aperiodic, no deadline): free aligned block with the smallest profiled time"
+  ]
+ }
+}

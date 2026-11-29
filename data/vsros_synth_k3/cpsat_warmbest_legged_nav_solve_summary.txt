@@ -1,0 +1,8 @@
+cpsat hint: 145/145 operations hinted + objective
+cpsat status=OPTIMAL wall=16.7s
+  cpsat: status=OPTIMAL objective=140.16 ms bound=140.16 ms wall=16.7s
+  Makespan: 140.15 ms (non-periodic only; all-ops max-end = 1264.42 ms)
+  cpsat: makespan=140.15 ms (all ops 1264.42 ms), periodic window misses=0, converged
+  cpsat: total core-ms=12412.448, hand-offs=32 (kind changes 25, composite dispatches 145); core_time_price level=staged 0.25 tried=[{'level': '1', 'misses': 2}, {'level': 'staged 0.5', 'misses': 1}, {'level': 'staged 0.25', 'misses': 0}, {'level': 'staged 0', 'misses': 0}, {'level': '0.5', 'misses': 1}, {'level': '0.25', 'misses': 4}, {'level': '0', 'misses': 5}]
+Makespan (non-periodic): 140.15 ms
+Makespan (all operations): 1264.42 ms

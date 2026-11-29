@@ -1,0 +1,67 @@
+# vsros_sweep K3 synthetic families legged_nav / legged_vla: provenance (2026-11-29T08:32:57Z)
+## code (clean history)
+ModelBlaster worktree /scratch2/dima/vsros_sweep/k3_synth/modelblaster branch vsros-synth HEAD 74ec0e567494586bb21ec611883bc0a5c68c8416
+  parent k3-mm-kernopt f9c6dbf0 (k3-mm-runtime 2c832aae + k3-kernopt2 811ff176), descends from the clean pin 51e4f1bc: yes
+  tracked changes vs f9c6dbf0:  3 files changed, 179 insertions(+), 3 deletions(-)
+  uncommitted: 0 files
+XPU-RT worktree /scratch2/dima/vsros_sweep/k3_synth/XPU-RT branch vsros-synth HEAD f4d9060fc17b34ce1c3f8b558859bdb197fd8768
+  parent k3-mm-kernopt dc0215a (k3-mm-runtime e1b248f + CP-SAT hint fix 1a288e0/42d7780), descends from clean 4a86c2b: yes
+  uncommitted tracked: 0 files
+Kernel pass: k3_mmkopt (/scratch2/dima/k3_mmkopt, k3-kernopt2 kernels in the multi-model walker), newer than k3_mmrt; its
+  group profiles (work/gen_iso) and op groups (work/groups.json) used unchanged; model builds = /root/dima_k3_mmkopt/{clip,da2,dlm,svla,vipl} (symlinked)
+Toolchain: SpacemiT v1.1.2 riscv64-unknown-linux-gnu (cross, k3ir objects); board g++ 15.2.0 (ROS 2 harness), ROS 2 Humble user-space prefix /root/dima_k3_ros2/ros/root, rmw_fastrtps_cpp
+Solver: scripts/solve.sh (run_xpurt_schedule.py --solver auto --time-limit 120 --profiled --core-time-price auto, contract work/contract_k3ir_mm.json = k3_mmkopt copy, CP-SAT workers 4)
+## md5
+1c261b7a7e1944e0f9d9431b3d488729  modelblaster/harness_k3ir/src/k3ir.c
+58c39e3ff731d091c9b66d5ccd5baf2c  modelblaster/harness_k3ir/build/k3ir_k3
+01e5da4b9f00f6f027106cd69d6d22f1  modelblaster/harness_k3ir/build/lib/libk3ir.a
+58c39e3ff731d091c9b66d5ccd5baf2c  board/up/k3ir_mm
+01e5da4b9f00f6f027106cd69d6d22f1  board/up/libk3ir.a
+ab6175d231d222790bf13dfb4a2f05e5  board/up/ros/ros2_synth.cpp
+3ad2370d43d51e258dd0924a0424de3f  board/up/models.txt
+2491238579da31d4760ba114a8b1f34c  board/up/cfg/legged_nav.ros
+2edf61eaaa12e8df32fd654fd939caa4  board/up/cfg/legged_vla.ros
+8abcd32e5fb465e4d8965b4f61bf1767  board/up/tabs/x_cpsat_legged_nav.txt
+e088b17d383820fd82c345de1a8bf30c  board/up/tabs/x_cpsat_legged_vla.txt
+c922159723a4a8a056e3859ec3d63ad2  board/up/tabs/x_legged_nav.txt
+c4d5a75ef88ea76ea7c57a57399dde96  board/up/tabs/x_legged_vla.txt
+03f8cee69c73db8fa657223f771d810a  specs/cpsat_legged_nav_table.json
+44194c50ebc6d049f60873952c06124b  specs/cpsat_legged_vla_table.json
+c6f7b0a96db70c448499167eeb4fcfe8  specs/legged_nav.json
+efa973ddd15330e703008802ac854a86  specs/legged_nav_table.json
+84bbcc2174c7dd6f1e0939cabece3977  specs/legged_vla.json
+0ef30d07b281102379ed8971f7e0ae57  specs/legged_vla_table.json
+a37d56375acd456918843f628e3db51e  sched/legged_nav.json
+6a96eb2699de7d22bf43ae3b87cdbe63  sched/legged_vla.json
+c6e990120121b4552c1ada3ee6a4d221  work/groups.json
+3692751561b5fc6cc2ffd208825b80c4  work/contract_k3ir_mm.json
+eca4ac8b28e5b5b985c9771282502957  /scratch2/dima/vsros_sweep/synthetic/families.json
+18d06700026a6b44a605c4ac86a002f2  /scratch2/dima/vsros_sweep/k3_synth/results/placement.json
+board:
+58c39e3ff731d091c9b66d5ccd5baf2c  k3ir_mm
+01e5da4b9f00f6f027106cd69d6d22f1  libk3ir.a
+b271f7153cd0b517d26d0373097165f1  ros/ros2_synth
+f154d9193ef22c2ffbfbf2fe80c220e3  ros/ros2_synth.o
+ab6175d231d222790bf13dfb4a2f05e5  ros/ros2_synth.cpp
+bf4f2da0884645c37aecd5be57a90706  dlm/int8/pk.plan
+4e98b496993901f2888e636f7cbecbdb  vipl/mixed_nhwc/pk.plan
+6c999271d9d839824e0ef08c3613378a  clip/mixed/pk.plan
+e20be8a07d2ae00e13c854b14b64bdc2  da2/mixed/pk.plan
+f68554851ee9611e56f220480c63a13d  svla/mixall/vision.plan
+20d54249942da425e94a534185424cf9  svla/mixall/prefix.plan
+3a1618813a1eb206ed7b025cd26dc776  svla/mixall/step.plan
+6.18.3-rt
+profiles (gen_iso results.csv, concatenated md5): e3c7e590e7d44e8f40f22af905268312
+## amendments applied
+A2 (CP-SAT heft-warm arm): XPU-RT cherry-pick 9ba95f4 (= vsros-k3 00de2e8); its schedules (sched/a2_heft_unused) were superseded by A3 and never run.
+A3 (CP-SAT warm-best = primary arm): XPU-RT cherry-pick f4d9060 (= vsros-k3 4523270); solve scripts/solve_cpsat.sh
+  (--solver cpsat --cpsat-time-limit 120 --core-time-price auto, XPURT_CPSAT_WARM=best, XPURT_CPSAT_WORKERS=4,
+  XPURT_CPSAT_PYTHON=/scratch2/dima/k3_rt/venv/bin/python, flock /scratch2/dima/vsros_sweep/.solve_lock); both OPTIMAL.
+Runs: declared auto arm r_* (sensitivity, results/cells.csv), A3 arm c_* with fresh paired ROS 2 runs (primary,
+  results/cells_cpsat.csv); 5 + 5 per cell each, interleaved blocks, arm order alternating; all 40 runs rc 0, none repeated.
+2607152826b2e0cc5d045adad11b9940  sched/cpsat_legged_nav.json
+c920330cdfb16041cc7438dadcc37d72  sched/cpsat_legged_nav_tabin.json
+854e6482f60e4d080eb8cf425e225729  sched/cpsat_legged_vla.json
+5f9e55c3b0579be3bbc7df46c6b55419  sched/cpsat_legged_vla_tabin.json
+8abcd32e5fb465e4d8965b4f61bf1767  board/up/tabs/x_cpsat_legged_nav.txt
+e088b17d383820fd82c345de1a8bf30c  board/up/tabs/x_cpsat_legged_vla.txt

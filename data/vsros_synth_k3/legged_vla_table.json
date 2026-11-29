@@ -1,0 +1,82 @@
+{
+ "_comment": "vsros_sweep synthetic family 'legged_vla' (PREDECLARE S2) on the K3 'full' config (8 X100 + 8 A100), op-group dispatches of the k3ir multi-model walker (k3_mmkopt group profiles). No edges: the networks are independent tasks for this comparison. Aperiodic member without period. cpu_p = X100 (CPUs 0-7), cpu_e = A100 (CPUs 8-15).",
+ "horizon_ms": 1250.463,
+ "horizon_note": "H = max(1000, 1.3 x 961.894 ms) (single-core serial time of smolvla on its fastest kind, k3_mmkopt width-1 group profile sum); num_instances = ceil(H / period)",
+ "hyperperiod_ms": 1500.0,
+ "hardware": {
+  "machines": {
+   "cpu_p": 8,
+   "cpu_e": 8
+  },
+  "profile_hw": {
+   "cpu_p": "ime_k3_x100",
+   "cpu_e": "ime_k3_a100"
+  },
+  "profile": {
+   "target": "spacemit_k3",
+   "topo_tag_override": false,
+   "gen_root": "gen"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "cpsat_workers": 4,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": true,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "loco": {
+   "id": 0,
+   "identifier": "loco",
+   "dispatch_deps_path": "gen/vmfb/loco/spacemit_k3/rvv_k3/loco.int8/loco.int8_dispatch_graph.json",
+   "period": 20.0,
+   "window_duration": 20.0,
+   "num_instances": 63
+  },
+  "viplanner": {
+   "id": 1,
+   "identifier": "viplanner",
+   "dispatch_deps_path": "gen/vmfb/viplanner/spacemit_k3/rvv_k3/viplanner.int8/viplanner.int8_dispatch_graph.json",
+   "period": 200.0,
+   "window_duration": 200.0,
+   "num_instances": 7
+  },
+  "smolvla": {
+   "id": 2,
+   "identifier": "smolvla",
+   "dispatch_deps_path": "gen/vmfb/smolvla/spacemit_k3/rvv_k3/smolvla.int8/smolvla.int8_dispatch_graph.json",
+   "period": 1250.463,
+   "window_duration": 1250.463,
+   "num_instances": 1
+  }
+ },
+ "edges": [],
+ "_rates": {
+  "loco": {
+   "model": "DiffuseLoco locomotion student",
+   "rate_hz": 50,
+   "deadline_ms": 20,
+   "src": "as legged_nav"
+  },
+  "viplanner": {
+   "model": "ViPlanner",
+   "rate_hz": 5,
+   "deadline_ms": 200,
+   "src": "as legged_nav"
+  },
+  "smolvla": {
+   "model": "SmolVLA chunk (vision + prefix + 5 flow steps, svla)",
+   "aperiodic": true,
+   "src": "one VLA action chunk on a new instruction; stack B runs it at 1 Hz; Dima's guideline VLA 1-5 Hz"
+  }
+ },
+ "_table_note": "table epoch 1500.0 ms (latest scheduled end 1356.63 ms + margin); aperiodic period=window=H=1250.463"
+}
