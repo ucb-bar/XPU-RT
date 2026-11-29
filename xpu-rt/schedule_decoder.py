@@ -182,6 +182,21 @@ class DecoderContext:
                 combo_cluster.append(next(iter(cl)) if len(cl) == 1 and None not in cl else None)
             self.l2 = dict(large=large, combo_cluster=combo_cluster, slope=slope, cap=1.0 + slope * (csize - 1))
 
+        # Shared-memory contention model (xpurt_memctn, 2026-11-27): with XPURT_MEMCTN (or
+        # workload.memctn_params) naming a calibrated memctn parameter file, every candidate placement is
+        # costed through a Ledger of the committed dispatches (memctn_sched): its duration is integrated
+        # through their load (time-varying effective cost) and `mem_lambda` x the extra time it would add to
+        # them is added to its score. Off (None) by default: the decode is then the earlier one exactly.
+        self.mem = None
+        if getattr(workload, "memctn_params", None) or os.environ.get("XPURT_MEMCTN"):
+            from memctn_sched import MemContext
+            self.mem = MemContext.from_decoder_context(self)
+            # walker gate: the first dispatch of a job (no predecessor inside its own job) is time-released
+            _jid = [getattr(op, "job_id", None) for op in self.ops]
+            self.mem_root = np.array([not any(_jid[p] == _jid[i] for p in self.pred[i]) for i in range(self.n)])
+        self.mem_lambda = float(getattr(workload, "memctn_lambda", None)
+                                or os.environ.get("XPURT_MEMCTN_LAMBDA") or 1.0)
+
     def _topological_order(self) -> list[int]:
         indeg = [len(p) for p in self.pred]
         stack = [i for i in range(self.n) if indeg[i] == 0]
@@ -218,12 +233,13 @@ class DecoderContext:
 def decode(ctx: DecoderContext, priority: np.ndarray,
            combo_choice: np.ndarray | None = None,
            insertion: bool = True,
-           price=None) -> tuple[np.ndarray, np.ndarray]:
+           price=None, mem_lambda=None) -> tuple[np.ndarray, np.ndarray]:
     """See `_decode_once`. With G2 on (ctx.wrap_H > 0) the decode is repeated
     with the previous pass's overflow past the hyperperiod folded to the start
     of the cycle on the same combination (at most three passes; stops when the
     overflow set does not change)."""
-    t, alpha, info = _decode_once(ctx, priority, combo_choice, insertion, price, None)
+    t, alpha, info = _decode_once(ctx, priority, combo_choice, insertion, price, None, mem_lambda)
+    ctx._last_deff = info["deff"]
     if ctx.wrap_H <= 0.0:
         return t, alpha
     H = ctx.wrap_H
@@ -243,14 +259,15 @@ def decode(ctx: DecoderContext, priority: np.ndarray,
         if key == prev:
             break
         prev = key
-        t, alpha, info = _decode_once(ctx, priority, combo_choice, insertion, price, pre)
+        t, alpha, info = _decode_once(ctx, priority, combo_choice, insertion, price, pre, mem_lambda)
+        ctx._last_deff = info["deff"]
     return t, alpha
 
 
 def _decode_once(ctx: DecoderContext, priority: np.ndarray,
                  combo_choice: np.ndarray | None,
                  insertion: bool,
-                 price, prebusy):
+                 price, prebusy, mem_lambda=None):
     """Turn (priority, combination choice) into a concrete schedule.
 
     `combo_choice[i] < 0` (or a None vector) means "pick the combination that
@@ -287,6 +304,11 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
     chain_rel: dict = {} if ctx.release_margin > 0.0 else None
     l2 = ctx.l2
     l2_busy: dict = {}                    # cluster -> [(start, end)] of large-weight ops
+    ledger = None
+    if ctx.mem is not None and os.environ.get("XPURT_MEMCTN_LEDGER", "1") != "0":
+        from memctn_sched import Ledger
+        ledger = Ledger(ctx.mem)
+        lam = ctx.mem_lambda if mem_lambda is None else float(mem_lambda)
     for (c0, a0, b0, r0) in (prebusy or []):   # G2: previous cycle's overflow
         if b0 > a0:
             _commit(ctx, busy, c0, a0, b0)
@@ -318,6 +340,9 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
                 floor = max(floor, t[p] + deff[p]
                             + ctx.transfer[ctx.first_machine[pc], ctx.first_machine[c]])
             start = _earliest_slot(ctx, busy, c, floor, d, insertion)
+            harm = 0.0
+            if ledger is not None:
+                d, start, harm = _mem_place(ctx, ledger, busy, i, c, start, d, insertion, lam)
             if l2 is not None and l2["large"][i] and l2["combo_cluster"][c] is not None:
                 k = 1 + sum(1 for (a1, b1) in l2_busy.get(l2["combo_cluster"][c], ())
                             if a1 < start + d - _EPS and b1 > start + _EPS)
@@ -326,6 +351,8 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
             # An unpriced op keeps the bare finish time, so the unpriced path
             # is the old comparison bit for bit.
             score = finish if p_i == 0.0 else finish + p_i * ctx.core_excess[i, c]
+            if harm:
+                score += lam * harm
             if chain_rel is not None and ctx.is_root[i]:
                 score += _release_block(ctx, busy, c, start, chain_rel)
             if best is None or score < best[0]:
@@ -345,12 +372,49 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
                   else min(rel[p] for p in ctx.pred[i]))
         if l2 is not None and l2["large"][i] and l2["combo_cluster"][c] is not None and np.isfinite(d):
             l2_busy.setdefault(l2["combo_cluster"][c], []).append((start, start + d))
+        if ledger is not None and np.isfinite(d) and d > 0:
+            ledger.commit(ctx.mem.dem[i][c], start, start + d)
         if np.isfinite(d) and d > 0:
             _commit(ctx, busy, c, start, start + d)
             if chain_rel is not None:
                 chain_rel[(c, start, start + d)] = rel[i]
 
     return t, alpha, dict(rel=rel, deff=deff)
+
+
+def _mem_place(ctx, ledger, busy, i, c, start, d0, insertion, lam):
+    """Contention-aware placement of op i on combination c from its earliest slot `start`: the duration is
+    integrated through the committed load (re-slotted if it no longer fits the gap, at most 3 times), and the
+    harm to the committed dispatches is returned. A time-released root (no predecessor) may also start at the
+    end of a committed dispatch it would hurt, if that is better by finish + lam * harm (phase alignment: the
+    walker gates roots at their table start, so a delayed root start is enforced at run time)."""
+    dem = ctx.mem.dem[i][c]
+    if dem is None:
+        return d0, start, 0.0
+
+    def at(s0):
+        st, d = s0, d0
+        for _ in range(3):
+            d = ledger.stretch(dem, st, d0)
+            s2 = _earliest_slot(ctx, busy, c, st, d, insertion)
+            if s2 <= st + _EPS:
+                break
+            st = s2
+        return st, d, ledger.harm(dem, st, d)
+
+    st, d, h = at(start)
+    if lam > 0.0 and h > 0.0 and ctx.mem_root[i] and np.isfinite(ctx.max_end[i]):
+        best = (st + d + lam * h, st, d, h)
+        ends = sorted({e for s_, e, dj in ledger._overlapping(st, st + d) if e > st + _EPS})[:3]
+        for e in ends:
+            s1, d1, h1 = at(e)
+            if s1 + d1 > ctx.max_end[i] + _EPS:
+                continue
+            sc = s1 + d1 + lam * h1
+            if sc < best[0] - _EPS:
+                best = (sc, s1, d1, h1)
+        _, st, d, h = best
+    return d, st, h
 
 
 def _priority_order(ctx: DecoderContext, priority: np.ndarray) -> list[int]:

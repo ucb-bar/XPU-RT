@@ -1,0 +1,36 @@
+Ad_fix: cpsat status=OPTIMAL wall=5.5s
+Ad_fix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=5.5s
+Ad_fix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+Ad_nofix: cpsat status=OPTIMAL wall=5.5s
+Ad_nofix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=5.5s
+Ad_nofix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+Ar_fix: cpsat status=OPTIMAL wall=1.9s
+Ar_fix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=1.9s
+Ar_fix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+Ar_nofix: cpsat status=OPTIMAL wall=2.0s
+Ar_nofix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=2.0s
+Ar_nofix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+Bd_fix: cpsat status=OPTIMAL wall=4.9s
+Bd_fix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=4.9s
+Bd_fix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+Bd_nofix: cpsat status=OPTIMAL wall=4.8s
+Bd_nofix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=4.8s
+Bd_nofix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+Br_fix: cpsat status=OPTIMAL wall=3.9s
+Br_fix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=3.9s
+Br_fix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+Br_nofix: cpsat status=OPTIMAL wall=4.0s
+Br_nofix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=4.0s
+Br_nofix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+C2d_fix: cpsat status=UNKNOWN wall=120.0s
+C2d_fix:     raise RuntimeError(f"cpsat returned {sol['status']} with no solution")
+C2d_fix: RuntimeError: cpsat returned UNKNOWN with no solution
+C2d_nofix: cpsat status=UNKNOWN wall=120.0s
+C2d_nofix:     raise RuntimeError(f"cpsat returned {sol['status']} with no solution")
+C2d_nofix: RuntimeError: cpsat returned UNKNOWN with no solution
+C2r_fix: cpsat status=OPTIMAL wall=4.4s
+C2r_fix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=4.4s
+C2r_fix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged
+C2r_nofix: cpsat status=OPTIMAL wall=4.3s
+C2r_nofix:   cpsat: status=OPTIMAL objective=985.43 ms bound=985.43 ms wall=4.3s
+C2r_nofix:   cpsat: makespan=985.43 ms (all ops 985.43 ms), periodic window misses=0, converged

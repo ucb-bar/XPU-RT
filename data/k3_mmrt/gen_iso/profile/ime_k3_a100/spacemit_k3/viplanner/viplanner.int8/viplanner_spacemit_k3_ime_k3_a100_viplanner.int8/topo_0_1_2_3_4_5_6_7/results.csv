@@ -1,0 +1,9 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,viplanner$dispatch_0_ime_k3_a100_k3ir_group,,,15.741200,ms,15741200.0,0,,k3,k3ir_group,node=viplanner group=0,0,3,0,harness_k3ir
+1,viplanner$dispatch_1_ime_k3_a100_k3ir_group,,,17.861500,ms,17861500.0,0,,k3,k3ir_group,node=viplanner group=1,0,3,0,harness_k3ir
+2,viplanner$dispatch_2_ime_k3_a100_k3ir_group,,,18.027300,ms,18027300.0,0,,k3,k3ir_group,node=viplanner group=2,0,3,0,harness_k3ir
+3,viplanner$dispatch_3_ime_k3_a100_k3ir_group,,,20.469700,ms,20469700.0,0,,k3,k3ir_group,node=viplanner group=3,0,3,0,harness_k3ir
+4,viplanner$dispatch_4_ime_k3_a100_k3ir_group,,,14.383700,ms,14383700.0,0,,k3,k3ir_group,node=viplanner group=4,0,3,0,harness_k3ir
+5,viplanner$dispatch_5_ime_k3_a100_k3ir_group,,,17.430800,ms,17430800.0,0,,k3,k3ir_group,node=viplanner group=5,0,3,0,harness_k3ir
+6,viplanner$dispatch_6_ime_k3_a100_k3ir_group,,,15.273000,ms,15273000.0,0,,k3,k3ir_group,node=viplanner group=6,0,3,0,harness_k3ir
+7,viplanner$dispatch_7_ime_k3_a100_k3ir_group,,,18.082500,ms,18082500.0,0,,k3,k3ir_group,node=viplanner group=7,0,3,0,harness_k3ir

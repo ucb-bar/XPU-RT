@@ -1,0 +1,119 @@
+{
+ "_comment": "VENTUNO Q memctn parameters (2026-11-28). Kinds B (A78), L (A55), H (HTP lane), G (GPU). bytes = the group's periodic isolated duration (ms), so pressure p = pi on the kind it was measured; phi linear (kappa huge). Fitted from the walker co-run probes (co1: GPU ViPlanner beside back-to-back HTP clip/loco/da2/svla): GPU victim s-1 = 0.11 / 0.30 / 0.095 / 0.14 -> pi[*][H]; HTP victims beside the GPU 0.028 / 0.010 / 0.020 / 0.010 -> mu[*][H4]. vipl H mu/pi and CPU kinds not measured: assumed (vipl H like clip).",
+ "kinds": [
+  "B",
+  "L",
+  "H",
+  "G"
+ ],
+ "machines": {
+  "CPU_P": [
+   0,
+   "B"
+  ],
+  "CPU_E": [
+   4,
+   "L"
+  ],
+  "HTP": [
+   16,
+   "H"
+  ],
+  "GPU": [
+   18,
+   "G"
+  ]
+ },
+ "kappa": 1000000000.0,
+ "rho": {
+  "B": 1.0,
+  "L": 1.0,
+  "H": 1.0,
+  "G": 1.0
+ },
+ "rho_l2": {
+  "B": 1.0,
+  "L": 1.0,
+  "H": 1.0,
+  "G": 1.0
+ },
+ "cross": {
+  "B": 1.0,
+  "L": 1.0,
+  "H": 1.0,
+  "G": 1.0
+ },
+ "cluster_size": 4,
+ "smax": 3.0,
+ "nodes": {
+  "loco": "loco",
+  "viplanner": "vipl",
+  "clipseg": "clip",
+  "da2_depth_2hz": "da2",
+  "smolvla": "svla"
+ },
+ "pi": {
+  "clip": {
+   "H": 0.11
+  },
+  "loco": {
+   "H": 0.3
+  },
+  "da2": {
+   "H": 0.095
+  },
+  "svla": {
+   "H": 0.14
+  },
+  "vipl": {
+   "H": 0.11,
+   "G": 1.0
+  }
+ },
+ "mu": {
+  "clip": {
+   "H4": 0.028
+  },
+  "loco": {
+   "H4": 0.01
+  },
+  "da2": {
+   "H4": 0.02
+  },
+  "svla": {
+   "H4": 0.01
+  },
+  "vipl": {
+   "H4": 0.028,
+   "G4": 1.0
+  }
+ },
+ "bytes": {
+  "loco": [
+   3.198
+  ],
+  "vipl": [
+   199.13
+  ],
+  "clip": [
+   12.741,
+   12.492,
+   12.316,
+   5.636
+  ],
+  "da2": [
+   9.631,
+   8.9,
+   4.165
+  ],
+  "svla": [
+   18.026,
+   16.356,
+   8.943,
+   8.761,
+   8.748,
+   8.719,
+   8.746
+  ]
+ }
+}

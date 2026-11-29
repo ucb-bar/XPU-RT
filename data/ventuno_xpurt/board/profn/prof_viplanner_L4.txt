@@ -1,0 +1,12 @@
+MMTABLE 1
+# group profile viplanner (vipl@L) on L4
+hyper_ms 0.000000 epochs 6 warm 1 dur_s 0.000
+nodes 1
+node viplanner vipl 0.000000 0.000000
+jobs 1 entries 1
+e 0 0 0 0 0 0 205 0.000000 1.000000 1.000000 0.000000 0.000000 0 4 4 5 6 7 1 0 1
+lists 4
+l 4 1 0
+l 5 1 0
+l 6 1 0
+l 7 1 0

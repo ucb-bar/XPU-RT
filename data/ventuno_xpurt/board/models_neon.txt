@@ -1,0 +1,14 @@
+# VENTUNO Q models for k3ir mm --platform vq (paths relative to /home/arduino/vq/xpurt/run)
+model loco@H qddpm htp 200 ../../models/dlm/ctx/dlm_fp16.bin ../k3ir/dlm/win_5.bin ../k3ir/dlm/sched_5.bin ../k3ir/dlm/temb.bin
+model loco@B ddpm 1 0 ../../neon/dlm/int8/pk ../../neon/dlm/win_5.bin ../../neon/dlm/sched_5.bin ../../neon/dlm/temb.bin
+model loco@L ddpm 1 0 ../../neon/dlm/int8/pk ../../neon/dlm/win_5.bin ../../neon/dlm/sched_5.bin ../../neon/dlm/temb.bin
+model vipl@B run 1 0 ../../neon/vipl/mixed_nhwc/pk ../../neon/vipl/in1.bin
+model vipl@L run 1 0 ../../neon/vipl/mixed_nhwc/pk ../../neon/vipl/in1.bin
+model vipl@H qrun htp 100 ../../models/vipl_mul/ctx/vipl_mul_w8a8h1.25mix.bin ../../models/vipl_mul/lat_list.board.txt
+model vipl@G qrun gpu -1 ../../models/vipl_mul/ctx/vipl_mul_gpufp16.bin ../../models/vipl_mul/lat_list.board.txt
+model clip@H qrun htp 100 ../../models/clip/ctx/clip_fp16.bin ../../models/clip/lat_list.board.txt
+model da2@H qrun htp 100 ../../models/da2/ctx/da2_fp16.bin ../../models/da2/lat_list.board.txt
+model svla@H qseq htp 100 ../../xboard/ctx/smolvlm_vision_int8.bin,../../xboard/ctx/smolvlm_expert_prefill_int8.bin,../../xboard/ctx/smolvlm_expert_decode_patched_int8.bin 0,1,2,2,2,2,2
+model clip4@H qrun htp 100 ../seg/clip/clip4_s0_fp16.bin,../seg/clip/clip4_s1_fp16.bin,../seg/clip/clip4_s2_fp16.bin,../seg/clip/clip4_s3_fp16.bin ../../models/clip/lat_list.board.txt
+model da2s@H qrun htp 100 ../seg/da2/da2s_s0_fp16.bin,../seg/da2/da2s_s1_fp16.bin ../../models/da2/lat_list.board.txt
+model da2t@H qrun htp 100 ../seg/da2/da2t_s0_fp16.bin,../seg/da2/da2t_s1_fp16.bin,../seg/da2/da2t_s2_fp16.bin ../../models/da2/lat_list.board.txt

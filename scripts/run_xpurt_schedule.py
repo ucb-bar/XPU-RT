@@ -815,10 +815,51 @@ def schedule_iree_networks(
                         verbose=effective_solver_verbosity > 0)
             elif candidate == "cpsat":
                 from cpsat_scheduler import cpsat_schedule
-                _greedy_fn = functools.partial(
+                _cp = functools.partial(
                     cpsat_schedule, time_limit=cfg["cpsat_time_limit"],
                     restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic,
                     verbose=True)
+                # XPURT_CPSAT_WARM=heft|heft_edf: hint CP-SAT with that list schedule
+                # (warm start). XPURT_CPSAT_WARM=best: "cpsat:warmbest" of the QRB5165
+                # solver sweep (qnn_models/flow_c/sweeps/qrb5165_sched_algo_sweep10_*/
+                # scripts/sweep10_runner.py): hint from the best of the six constructive
+                # pickers, ranked feasible first, then makespan, then objective.
+                # Unset = the cold solve, unchanged.
+                _ws = os.environ.get("XPURT_CPSAT_WARM", "")
+                if _ws == "best":
+                    from schedule_decoder import DecoderContext as _DC, evaluate as _ev
+
+                    def _best(w):
+                        c = _DC(w); cands = []
+                        for f in (greedy_schedule, greedy_periodic_schedule, greedy_reserved_schedule,
+                                  decomposed_schedule, heft_schedule, heft_edf_schedule):
+                            try:
+                                t_, al_ = f(w)
+                                o, ms, _ = _ev(c, t_, al_, True)
+                                cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_)))
+                            except Exception:
+                                continue
+                        cands.sort(key=lambda x: x[0])
+                        return cands[0][1] if cands else None
+
+                    def _greedy_fn(_w, _cp=_cp):
+                        _h = _best(_w)
+                        try:
+                            return _cp(_w, warm_start=_h)
+                        except RuntimeError as _e:
+                            # PREDECLARE A4 (vsros_sweep): with XPURT_CPSAT_FALLBACK=hint, a solve
+                            # that returns no schedule within the cap returns the warm-start
+                            # hint itself (the best constructive schedule).
+                            if os.environ.get("XPURT_CPSAT_FALLBACK") != "hint" or _h is None:
+                                raise
+                            print(f"  cpsat warm-best FALLBACK to the hint: {_e}", flush=True)
+                            return _h
+                elif _ws in ("heft", "heft_edf"):
+                    _seed = heft_schedule if _ws == "heft" else heft_edf_schedule
+                    def _greedy_fn(_w, _cp=_cp, _seed=_seed):
+                        return _cp(_w, warm_start=_seed(_w))
+                else:
+                    _greedy_fn = _cp
             else:
                 _greedy_fn = greedy_schedule
 

@@ -256,6 +256,51 @@ def _penalty_scale(ctx: DecoderContext) -> float:
 #: Price levels the "auto" core-time-price policy tries, highest first.
 PRICE_LEVELS = (1.0, 0.5, 0.25, 0.0)
 
+# Harm weights the contention-aware decode is tried with (memctn on): 0 = each dispatch only sees the load
+# already placed (one-sided), > 0 also charges it for slowing the dispatches it overlaps.
+MEM_LAMBDAS = (0.0, 0.5, 1.0, 2.0)
+
+
+def mem_key(ctx: DecoderContext, t, alpha):
+    """(missed-or-dropped periodic instances, worst lateness as a fraction of the window) of (t, alpha) re-timed under the contention
+    model with the walker's semantics (two hyperperiods, drop-doomed shedding with the decode's own
+    contention-aware durations as the planned ones). Cached per (t, alpha)."""
+    from memctn_sched import retime_decoded
+    cache = ctx.__dict__.setdefault("_mem_cache", {})
+    combo = np.argmax(alpha, axis=1)
+    k = (np.asarray(t, dtype=float).round(6).tobytes(), combo.tobytes())
+    if k in cache:
+        return cache[k]
+    fin = ctx.max_end[np.isfinite(ctx.max_end)]
+    H = ctx.wrap_H or (float(fin.max()) if fin.size else 0.0)
+    deff = getattr(ctx, "_last_deff", None)
+    # every dispatch at its tail allowance (memctn tail: p95 of measured / predicted on the board), so that a
+    # schedule whose deadline-critical dispatches sit just under their deadlines on the mean ranks behind one
+    # with room for run-to-run variation
+    res, nets, insts = retime_decoded(ctx, ctx.mem, t, alpha, H=H, epochs=2, shed=True, planned=deff, tail=True)
+    bad = set()
+    worst = -np.inf
+    wins = ctx.__dict__.get("_mem_wins")
+    if wins is None:                       # window of each op's job: its deadline minus its job's release
+        jid = [getattr(op, "job_id", None) for op in ctx.ops]
+        rel = {}
+        for i in range(ctx.n):
+            if ctx.mem_root[i]:
+                rel[jid[i]] = min(rel.get(jid[i], np.inf), float(ctx.min_start[i]))
+        wins = np.array([max(float(ctx.max_end[i]) - rel.get(jid[i], 0.0), 1e-6) for i in range(ctx.n)])
+        ctx._mem_wins = wins
+    for e in range(res["end"].shape[0]):
+        for i in range(ctx.n):
+            if not ctx.periodic[i]:
+                continue
+            if res["dropped"][e, i] or res["late"][e, i]:
+                bad.add((e, nets[i], insts[i]))
+            if not res["dropped"][e, i]:
+                win = max(float(ctx.max_end[i] - ctx.min_start[i]), 1e-6) if ctx.mem_root[i] else None
+                worst = max(worst, float(res["end"][e, i] - (ctx.max_end[i] + e * H)) / (win or wins[i]))
+    cache[k] = (len(bad), worst if np.isfinite(worst) else 0.0)
+    return cache[k]
+
 _INHERIT = object()
 
 
@@ -352,6 +397,8 @@ def solve_with_core_time_price(ctx: DecoderContext, policy, solve,
     info: dict = {"policy": policy}
 
     def misses_of(t, alpha):
+        if ctx.mem is not None:
+            return mem_key(ctx, t, alpha)[0]
         return evaluate(ctx, t, alpha, restrict_to_nonperiodic)[1]
 
     if policy != "auto":
@@ -640,10 +687,14 @@ def heft_edf_schedule(workload, gate=None,
         if gates is None:                  # nothing to band: this is HEFT
             return decode(ctx, np.array(np_band, dtype=float), None, price=price)
         best = None                        # (misses, objective, -lifted, t, alpha)
-        for lift in gates:
+        lams = MEM_LAMBDAS if ctx.mem is not None else (None,)
+        for lift, lam in ((g, l) for g in gates for l in lams):
             t, alpha = decode(ctx, _band_priority(ctx, np_band, lift), None,
-                              price=price)
-            obj, misses, _ = evaluate(ctx, t, alpha, restrict_to_nonperiodic)
+                              price=price, mem_lambda=lam)
+            if ctx.mem is not None:     # ranked by the contention re-timing: misses, then worst lateness
+                misses, obj = mem_key(ctx, t, alpha)
+            else:
+                obj, misses, _ = evaluate(ctx, t, alpha, restrict_to_nonperiodic)
             # Ties go to the wider gate: when the objective cannot tell two
             # schedules apart, the one protecting more deadlines is the safer bet.
             cand = (misses, obj, -int(lift.sum()), t, alpha)

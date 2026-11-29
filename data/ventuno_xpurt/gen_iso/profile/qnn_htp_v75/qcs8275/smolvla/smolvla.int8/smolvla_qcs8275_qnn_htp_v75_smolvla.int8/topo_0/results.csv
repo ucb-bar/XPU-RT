@@ -1,0 +1,8 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,smolvla$dispatch_0_qnn_htp_v75_k3ir_group,,,17.758900,ms,17758900.0,0,,vq,k3ir_group,node=smolvla group=0,0,3,0,harness_k3ir
+1,smolvla$dispatch_1_qnn_htp_v75_k3ir_group,,,16.261000,ms,16261000.0,0,,vq,k3ir_group,node=smolvla group=1,0,3,0,harness_k3ir
+2,smolvla$dispatch_2_qnn_htp_v75_k3ir_group,,,8.909800,ms,8909800.0,0,,vq,k3ir_group,node=smolvla group=2,0,3,0,harness_k3ir
+3,smolvla$dispatch_3_qnn_htp_v75_k3ir_group,,,8.733900,ms,8733900.0,0,,vq,k3ir_group,node=smolvla group=3,0,3,0,harness_k3ir
+4,smolvla$dispatch_4_qnn_htp_v75_k3ir_group,,,8.707400,ms,8707400.0,0,,vq,k3ir_group,node=smolvla group=4,0,3,0,harness_k3ir
+5,smolvla$dispatch_5_qnn_htp_v75_k3ir_group,,,8.682700,ms,8682700.0,0,,vq,k3ir_group,node=smolvla group=5,0,3,0,harness_k3ir
+6,smolvla$dispatch_6_qnn_htp_v75_k3ir_group,,,8.687100,ms,8687100.0,0,,vq,k3ir_group,node=smolvla group=6,0,3,0,harness_k3ir
