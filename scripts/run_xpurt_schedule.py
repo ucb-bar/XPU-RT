@@ -815,10 +815,19 @@ def schedule_iree_networks(
                         verbose=effective_solver_verbosity > 0)
             elif candidate == "cpsat":
                 from cpsat_scheduler import cpsat_schedule
-                _greedy_fn = functools.partial(
+                _cp = functools.partial(
                     cpsat_schedule, time_limit=cfg["cpsat_time_limit"],
                     restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic,
                     verbose=True)
+                # XPURT_CPSAT_WARM=heft|heft_edf: hint CP-SAT with that list schedule
+                # (warm start). Unset = the cold solve, unchanged.
+                _ws = os.environ.get("XPURT_CPSAT_WARM", "")
+                if _ws in ("heft", "heft_edf"):
+                    _seed = heft_schedule if _ws == "heft" else heft_edf_schedule
+                    def _greedy_fn(_w, _cp=_cp, _seed=_seed):
+                        return _cp(_w, warm_start=_seed(_w))
+                else:
+                    _greedy_fn = _cp
             else:
                 _greedy_fn = greedy_schedule
 
