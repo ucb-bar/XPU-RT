@@ -1,0 +1,17 @@
+e9950c500c3edd598164f66d9d57246c  onnx/dronet.fp16.onnx
+2abaab18b5f0a68e950ba8d7ad270364  onnx/dronet_sb.fp16.onnx
+b0187d5c25c65d15ec1d054c19893831  onnx/dronet_sc.fp16.onnx
+7210bac9504ebe7022373d708304eb3b  onnx/dronet_sd.fp16.onnx
+e9950c500c3edd598164f66d9d57246c  onnx/dronet_se.fp16.onnx
+164293b434f5d6a4e62e35844c8c828f  onnx/dronet_sf.fp16.onnx
+5f41c7a8ec9391bd11b81c3549c8e944  onnx/dronet_sg.fp16.onnx
+5203bfcbfc814e5b085c4bb2a04b3b3e  onnx/fastdepth.fp16.onnx
+4947afcecbba3ba489d5b7d5d422c13d  onnx/mlp_control_sd.fp16.onnx
+d38ce5dddd1f5c705f2be7db26b406c4  onnx/mlp_control_sf.fp16.onnx
+074b6262b1b76728aaf643a5faded5dd  onnx/yolov8_nano.fp16.onnx
+7d7fe8829fdcd19b21544ae4e168b2a7  onnx/yolov8_nano_sc.fp16.onnx
+6d2cae74b6ac490b0f6aa85311f69041  onnx/mlp_control.fp32.onnx
+6b43a7f2235dd19a332c075e084e9447  onnx/mlp_control_sa.fp32.onnx
+3e030c8a5607c0563252b1299ea37263  onnx/yolov8_nano_se.qdq_s8.onnx
+0b296eab134791a804ab3fd405784f0f  onnx/yolov8_nano_sf.qdq_s8.onnx
+a44255bc45a55db1b7a930a88e92dc2e  onnx/yolov8_nano_sh.qdq_s8.onnx

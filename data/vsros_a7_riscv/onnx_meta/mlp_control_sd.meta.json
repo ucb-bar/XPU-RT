@@ -1,0 +1,73 @@
+{
+ "model": "mlp_control_sd",
+ "opset": 17,
+ "exporter": "torch.onnx.export(dynamo=False) torch 2.10.0+cpu",
+ "input_shape": [
+  1,
+  16
+ ],
+ "n_outputs": 1,
+ "output_numel": 4,
+ "heldout_distinct": true,
+ "heldout": "get_sample_input(seed=101..108)",
+ "calibration": "get_sample_input() (seed 1), 1 sample",
+ "mb_int8_repro_vs_staged": {
+  "input": true,
+  "output": true,
+  "input0": true,
+  "graph_ops_equal": true
+ },
+ "mb_int8_out_scale": [
+  0.1147797501931979
+ ],
+ "mb_int8_calib_err": {
+  "rel_l2": 0.0163027491498364,
+  "max_abs": 0.2295595003863955,
+  "nan": false
+ },
+ "mb_int8_err": [
+  {
+   "rel_l2": 0.04070784404502335,
+   "max_abs": 0.5550463969313242,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.015512311802102913,
+   "max_abs": 0.03619007989177536,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.03637121200027056,
+   "max_abs": 0.0716904228127847,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.5530415572908479,
+   "max_abs": 18.103559494018555,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.06628568118738588,
+   "max_abs": 0.14849039325563917,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.23836122788016403,
+   "max_abs": 0.6470346112889565,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.03373817167022385,
+   "max_abs": 0.2224691496120661,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.059562325794109756,
+   "max_abs": 0.24850880067179526,
+   "nan": false
+  }
+ ],
+ "mb_int8_rel_l2_mean": 0.13044754145876603,
+ "mb_int8_rel_l2_max": 0.5530415572908479,
+ "onnx_fp32_host_err_max": 5.315723554140491e-07
+}

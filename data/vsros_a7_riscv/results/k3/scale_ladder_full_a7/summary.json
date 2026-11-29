@@ -1,0 +1,167 @@
+{
+ "xpurt": [],
+ "xpcp": [
+  {
+   "run": "r1",
+   "A": 1.6032916666666668,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 1.6626666666666667,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 1.64,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 1.5666666666666667,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 1.7207916666666667,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.0,
+    "dronet_sc": 0.0,
+    "dronet_sd": 0.0,
+    "dronet_se": 0.0,
+    "dronet_sf": 0.0,
+    "dronet_sg": 0.0
+   }
+  }
+ ],
+ "ros": [
+  {
+   "run": "r1",
+   "A": 2.871375,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.000534504652,
+    "dronet_sc": 0.000214874744,
+    "dronet_sd": 0.000970363617,
+    "dronet_se": 0.00186356902,
+    "dronet_sf": 0.00128948689,
+    "dronet_sg": 0.000919610262
+   }
+  },
+  {
+   "run": "r2",
+   "A": 2.806958333333333,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.000534504652,
+    "dronet_sc": 0.000214874744,
+    "dronet_sd": 0.000970363617,
+    "dronet_se": 0.00186356902,
+    "dronet_sf": 0.00128948689,
+    "dronet_sg": 0.000919610262
+   }
+  },
+  {
+   "run": "r3",
+   "A": 3.0279583333333333,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.000534504652,
+    "dronet_sc": 0.000214874744,
+    "dronet_sd": 0.000970363617,
+    "dronet_se": 0.00186356902,
+    "dronet_sf": 0.00128948689,
+    "dronet_sg": 0.000919610262
+   }
+  },
+  {
+   "run": "r4",
+   "A": 2.8023333333333333,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.000534504652,
+    "dronet_sc": 0.000214874744,
+    "dronet_sd": 0.000970363617,
+    "dronet_se": 0.00186356902,
+    "dronet_sf": 0.00128948689,
+    "dronet_sg": 0.000919610262
+   }
+  },
+  {
+   "run": "r5",
+   "A": 3.2122083333333333,
+   "miss": 0,
+   "delivered": 0,
+   "declared": 0,
+   "verify": {
+    "dronet_sb": 0.000534504652,
+    "dronet_sc": 0.000214874744,
+    "dronet_sd": 0.000970363617,
+    "dronet_se": 0.00186356902,
+    "dronet_sf": 0.00128948689,
+    "dronet_sg": 0.000919610262
+   }
+  }
+ ],
+ "n_xpurt": 0,
+ "n_ros": 5,
+ "a_ros_med": 2.871375,
+ "ratio_cpsat": 1.7508384146341465,
+ "ci_cpsat": [
+  1.6686360444562822,
+  1.958663617886179
+ ],
+ "a_xpcp_med": 1.64,
+ "n_xpcp": 5
+}

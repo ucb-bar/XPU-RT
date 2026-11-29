@@ -1,0 +1,11 @@
+bab5d97adc0e2d124c6c1eed97fd8740  /usr/lib/libonnxruntime.so.1.24.2+spacemit.a1
+9f7d1dde2941e2a4b584b163a50189e0  /usr/lib/libspacemit_ep.so.2.0.7
+f8a7e79e6056d2995d305a8f5175fdfd  /usr/lib/libspert.so.0.6.2
+3605e266009497753c2c1dcda25b5ea6  /root/dima_vsros_a7/board/ros2_ort
+8011a8a110e60d61f0a78a366c157f29  /root/dima_vsros_a7/board/ros2_ort_k3.cpp
+39982882c796df5b9b61a05b78fabee1  /root/dima_vsros_a7/board/run_ros_a7.sh
+7c830828fbff21ed2443100ffeb419f1  /root/dima_vsros_a7/board/a7bench.py
+ii  python3-spacemit-ort 2.0.7+2      riscv64      Python3 package for AI engine
+ii  spacemit-onnxruntime 2.0.7+2      riscv64      An AI runtime engine based on
+ii  spacemit-runtime     0.6.2        riscv64      SpacemiT spine runtime
+6.18.3-rt

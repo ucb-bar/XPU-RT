@@ -1,0 +1,65 @@
+# vsros_sweep PREDECLARE A7 ("ROS 2 + best existing runtime"), SpacemiT K3, config full -- written 2026-11-29T10:59:26-08:00
+Study dir /scratch2/dima/vsros_sweep/a7_riscv (scripts/, board/, onnx/, results/k3/). Board dir /root/dima_vsros_a7 (K3).
+
+== Model source and reference (step 1)
+ModelBlaster /scratch2/dima/vsros_sweep/k3/modelblaster (branch vsros-k3, cbe55fdf on 51e4f1bc, 0 tracked changes): each
+network's PyTorch module from modelblaster.models.<name>.get_model() (same weights as the deployed int8 builds; scaled
+rungs = seeded random init, the trained checkpoint only for dronet / mlp_control / yolov8_nano default geometry).
+ONNX: torch.onnx.export(dynamo=False), opset 17, torch 2.10.0+cpu, onnx 1.23.2 (scripts/export_model.py); fp32 ONNX vs
+PyTorch on host ORT 1.32.0: rel-L2 <= 1.9e-6 for every network.
+Calibration input = get_sample_input() (seed 1), the single sample the deployed ModelBlaster builds were calibrated on
+(run_model_k1.sh NUM_CALIBRATION default 1). Held-out inputs = get_sample_input(seed=101..108) (8, all distinct).
+yolov8_nano*: the IDSIA calibration frame is absent on garden, so get_sample_input falls back to torch.randn (as in the
+deployed builds; their extraction logs show the same warning).
+ModelBlaster int8 accuracy: its own bit-exact numpy golden simulator (extract_graph.extract_int8), re-run per held-out
+input with the activation ranges frozen to the calibrated ones (range_overrides = the captured max_abs); reproduction
+check: the re-extracted calibration-sample io.npz and graph ops are identical to build/k3_stage/<m>/int8 for all 17
+networks (meta.json mb_int8_repro_vs_staged). The K1 builds' io.npz are identical to the K3 ones (same int8 IR).
+Metric: relative L2 of the concatenated output tensor(s) and max abs error vs fp32 PyTorch, mean over the 8 inputs.
+
+== Candidate runtimes (step 2), no system install, no apt
+Present on the board as vendor packages (used as-is, nothing installed): spacemit-onnxruntime 2.0.7+2 =
+ONNX Runtime 1.24.2+spacemit.a1 (/usr/lib/libonnxruntime.so.1.24.2+spacemit.a1 md5 bab5d97adc0e2d124c6c1eed97fd8740),
+SpaceMIT EP 2.0.7 (/usr/lib/libspacemit_ep.so.2.0.7 md5 9f7d1dde2941e2a4b584b163a50189e0, C API
+OrtSessionOptionsSpaceMITEnvInit), spacemit-runtime 0.6.2 (libspert md5 f8a7e79e6056d2995d305a8f5175fdfd),
+python3-spacemit-ort 2.0.7+2 (python bench). Kernel 6.18.3-rt.
+Candidates measured: SpaceMIT EP (no provider options = runtime default), SpaceMIT EP with SpacemiT's published K3 config
+(INTRA 8, INTER 1, AFFINITY 8..15; SpacemiT Qwen3-ASR-0.6B model card configs/K3), ONNX Runtime CPU EP (MLAS, the
+same vendor ORT build; intra_op_num_threads unset). Upstream ORT / TFLite / LiteRT / XNNPACK: no riscv64 wheel on PyPI
+(pip download --platform linux_riscv64 for ai-edge-litert, tflite-runtime, onnxruntime: none) and no build on the
+board; the vendor ORT has no XNNPACK EP compiled in. Not measured (logged as a tradeoff).
+Precisions: fp32, fp16 (onnxruntime.transformers.float16, fp32 I/O kept), qdq_s8 (quantize_static QDQ, int8
+activations symmetric per-tensor MinMax, int8 per-channel weights), qdq_u8 (ORT default uint8 asym activations, int8
+per-channel weights); calibration = the ModelBlaster calibration input (1 sample).
+Runtime default observed (a7bench thread census + harness census): the SpaceMIT EP with no options registers its own
+8 workers as AI threads pinned one per A100 core 8..15 (identical to the vendor config; latencies equal within noise),
+and in the ROS 2 process ONE such pool serves all EP sessions (census: 8 threads on 8..15 whatever the session count);
+the ORT CPU EP intra-op pool = 8 threads on X100 0-7 per session. Selection therefore uses the no-option EP (default);
+the vendor-config rows are reported in candidates_existing_rt.csv only.
+
+== Accuracy and selection (steps 3-4)
+correct: status ok, no NaN/Inf, no failing op, rel_l2_mean <= max(2 x ModelBlaster int8 rel_l2_mean, 0.02).
+Isolated latency: python session.run wall, median of 20 after 5 warm-ups, calibration input, board idle-gated, both locks.
+Failures: qdq_u8 on the SpaceMIT EP aborts the process (std::invalid_argument "output_type not implemented for clip
+minmax") for every network; qdq_s8 on the EP fails for dronet_sb/sc/sd/sf/sg ("operator compile failed at node
+BatchNormalization" - the unfolded BN of the scaled rungs). Every network has at least one correct build: none dropped.
+Selection: selection_existing_rt.csv (all candidates: candidates_existing_rt.csv; selected ONNX md5: selected_onnx.md5).
+
+== Runs (step 5)
+Harness board/ros2_ort_k3.cpp (md5 8011a8a110e60d61f0a78a366c157f29), built on the board with native g++ 15.2 against
+the ROS 2 Humble user-space unpack /root/dima_k3_ros2/ros/root (read only) and the vendor ORT: ros2_ort md5
+3605e266009497753c2c1dcda25b5ea6; launcher board/run_ros_a7.sh (md5 39982882c796df5b9b61a05b78fabee1, rmw_fastrtps_cpp,
+SCHED_OTHER, no affinity). Semantics of k3/board/ros2_fam_k3.cpp (one process, node + SingleThreadedExecutor per network,
+start barrier, instance 0 inline, wall timer, every instance delivered, aperiodic one-shot); callbacks call
+Ort::Session::Run on the selected build; one Ort::Env per process, one session per node; node + session construction and
+the warm-up run serialised in config order (first harness version built them concurrently and the SpaceMIT EP
+segfaulted with 5-6 EP sessions: scale_ladder, tight_loop_hot; those runs and every cell run with it are kept in
+results/k3_superseded_h1 and not used; all 8 cells were re-run with the serialised harness).
+XPU-RT arm: unchanged primary arm (CP-SAT warm-best) bin_xpcp per cell (md5s identical to k3/PROVENANCE.txt:
+3net 489d2156, bimodal cb11ce6c, control_mix d2e12c6c, depth_contended af1a6194, perception_heavy 082542b5, saturation
+9dfff929, scale_ladder 4396b45b, tight_loop_hot cdd9e361), run through /root/dima_k3_watch/k3_rt_run.sh as in plan_a5.
+Runner: k3/scripts/runblock.py (both locks, guard.sh idle gate, < 280 s holds, overlap repeat) with
+XF_RESULTS=a7_riscv/results/k3, XF_RRUN=run_a7; 5 + 5 interleaved runs per cell, alternating arm order.
+Analysis: k3/scripts/analyze.py unchanged (ratio_cpsat = median A(ROS 2 + existing runtime) / median A(XPU-RT CP-SAT));
+cells_cpsat_existing_rt.csv by scripts/mkcsv.py (misses summed over the 5 runs).
+Plans and configs: k3/<cell>/plan_a7.json, ros_cfg_a7.txt.

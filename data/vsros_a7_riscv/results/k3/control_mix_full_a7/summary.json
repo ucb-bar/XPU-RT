@@ -1,0 +1,137 @@
+{
+ "xpurt": [],
+ "xpcp": [
+  {
+   "run": "r1",
+   "A": 3.797791666666667,
+   "miss": 1,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "dronet_se": 0.0,
+    "yolov8_nano_sc": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 3.8256666666666663,
+   "miss": 1,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "dronet_se": 0.0,
+    "yolov8_nano_sc": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 3.7471666666666668,
+   "miss": 1,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "dronet_se": 0.0,
+    "yolov8_nano_sc": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 3.8744583333333336,
+   "miss": 1,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "dronet_se": 0.0,
+    "yolov8_nano_sc": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 3.8372916666666668,
+   "miss": 1,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0,
+    "dronet_se": 0.0,
+    "yolov8_nano_sc": 0.0
+   }
+  }
+ ],
+ "ros": [
+  {
+   "run": "r1",
+   "A": 2.8673333333333333,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0011677742,
+    "dronet_se": 0.00186356902,
+    "yolov8_nano_sc": 0.0882282257
+   }
+  },
+  {
+   "run": "r3",
+   "A": 2.9415,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0011677742,
+    "dronet_se": 0.00186356902,
+    "yolov8_nano_sc": 0.0882282257
+   }
+  },
+  {
+   "run": "r4",
+   "A": 3.473,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0011677742,
+    "dronet_se": 0.00186356902,
+    "yolov8_nano_sc": 0.0882282257
+   }
+  },
+  {
+   "run": "r5",
+   "A": 2.8402499999999997,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0011677742,
+    "dronet_se": 0.00186356902,
+    "yolov8_nano_sc": 0.0882282257
+   }
+  },
+  {
+   "run": "r6",
+   "A": 3.2514583333333333,
+   "miss": 0,
+   "delivered": 5,
+   "declared": 5,
+   "verify": {
+    "mlp_control_sd": 0.0011677742,
+    "dronet_se": 0.00186356902,
+    "yolov8_nano_sc": 0.0882282257
+   }
+  }
+ ],
+ "n_xpurt": 0,
+ "n_ros": 5,
+ "a_ros_med": 2.9415,
+ "ratio_cpsat": 0.7688855972815196,
+ "ci_cpsat": [
+  0.7401704761387696,
+  0.9078156312625251
+ ],
+ "a_xpcp_med": 3.8256666666666663,
+ "n_xpcp": 5
+}

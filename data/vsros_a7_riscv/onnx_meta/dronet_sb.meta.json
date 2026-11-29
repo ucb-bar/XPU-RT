@@ -1,0 +1,76 @@
+{
+ "model": "dronet_sb",
+ "opset": 17,
+ "exporter": "torch.onnx.export(dynamo=False) torch 2.10.0+cpu",
+ "input_shape": [
+  1,
+  3,
+  48,
+  48
+ ],
+ "n_outputs": 2,
+ "output_numel": 2,
+ "heldout_distinct": true,
+ "heldout": "get_sample_input(seed=101..108)",
+ "calibration": "get_sample_input() (seed 1), 1 sample",
+ "mb_int8_repro_vs_staged": {
+  "input": true,
+  "output": true,
+  "input0": true,
+  "graph_ops_equal": true
+ },
+ "mb_int8_out_scale": [
+  0.0019592503159064946,
+  0.0038808947942388337
+ ],
+ "mb_int8_calib_err": {
+  "rel_l2": 0.02483993355542228,
+  "max_abs": 0.013714662804378303,
+  "nan": false
+ },
+ "mb_int8_err": [
+  {
+   "rel_l2": 0.019044426348800186,
+   "max_abs": 0.008943378925323486,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.22877874666511122,
+   "max_abs": 0.09499987959861755,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.06634988353813921,
+   "max_abs": 0.03457722067832947,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.07484363033171969,
+   "max_abs": 0.03419673442840576,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.07607406826328962,
+   "max_abs": 0.03611510992050171,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.03650157988142485,
+   "max_abs": 0.016525864601135254,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.17048431601845923,
+   "max_abs": 0.06712183262419513,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.11665936645996579,
+   "max_abs": 0.05746304988861084,
+   "nan": false
+  }
+ ],
+ "mb_int8_rel_l2_mean": 0.09859200218836373,
+ "mb_int8_rel_l2_max": 0.22877874666511122,
+ "onnx_fp32_host_err_max": 9.170789072018732e-07
+}

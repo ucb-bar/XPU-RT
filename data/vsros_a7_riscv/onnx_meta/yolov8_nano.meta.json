@@ -1,0 +1,77 @@
+{
+ "model": "yolov8_nano",
+ "opset": 17,
+ "exporter": "torch.onnx.export(dynamo=False) torch 2.10.0+cpu",
+ "input_shape": [
+  1,
+  3,
+  160,
+  160
+ ],
+ "n_outputs": 3,
+ "output_numel": 75600,
+ "heldout_distinct": true,
+ "heldout": "get_sample_input(seed=101..108)",
+ "calibration": "get_sample_input() (seed 1), 1 sample",
+ "mb_int8_repro_vs_staged": {
+  "input": true,
+  "output": true,
+  "input0": true,
+  "graph_ops_equal": true
+ },
+ "mb_int8_out_scale": [
+  0.15180706414650744,
+  0.1883678886834092,
+  0.24662023829662894
+ ],
+ "mb_int8_calib_err": {
+  "rel_l2": 0.12096399771289891,
+  "max_abs": 10.346807179488534,
+  "nan": false
+ },
+ "mb_int8_err": [
+  {
+   "rel_l2": 0.12248147054906709,
+   "max_abs": 12.798578878087321,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.11689895632154355,
+   "max_abs": 11.990876896174875,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.12259259755937643,
+   "max_abs": 10.545662617120218,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.1309603023892678,
+   "max_abs": 10.401853538873628,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.12642861674941427,
+   "max_abs": 12.610931223771704,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.11266789423096299,
+   "max_abs": 17.26912593090628,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.1296171853652637,
+   "max_abs": 16.956574237252784,
+   "nan": false
+  },
+  {
+   "rel_l2": 0.13119477123855458,
+   "max_abs": 17.670215126097673,
+   "nan": false
+  }
+ ],
+ "mb_int8_rel_l2_mean": 0.1241052243004313,
+ "mb_int8_rel_l2_max": 0.13119477123855458,
+ "onnx_fp32_host_err_max": 3.6850809078568745e-07
+}

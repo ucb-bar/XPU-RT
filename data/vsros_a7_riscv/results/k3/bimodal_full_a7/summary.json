@@ -1,0 +1,127 @@
+{
+ "xpurt": [],
+ "xpcp": [
+  {
+   "run": "r1",
+   "A": 10.756291666666668,
+   "miss": 22,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r2",
+   "A": 10.896666666666667,
+   "miss": 32,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r3",
+   "A": 11.280750000000001,
+   "miss": 37,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r4",
+   "A": 11.100083333333334,
+   "miss": 37,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  },
+  {
+   "run": "r5",
+   "A": 11.567375,
+   "miss": 41,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 0.0,
+    "yolov8_nano_sh": 0.0
+   }
+  }
+ ],
+ "ros": [
+  {
+   "run": "r1",
+   "A": 6.757625,
+   "miss": 421,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 2.98023224e-08,
+    "yolov8_nano_sh": 4.73517108
+   }
+  },
+  {
+   "run": "r2",
+   "A": 6.7999583333333335,
+   "miss": 421,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 2.98023224e-08,
+    "yolov8_nano_sh": 4.73517108
+   }
+  },
+  {
+   "run": "r3",
+   "A": 6.822666666666667,
+   "miss": 421,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 2.98023224e-08,
+    "yolov8_nano_sh": 4.73517108
+   }
+  },
+  {
+   "run": "r4",
+   "A": 6.844833333333333,
+   "miss": 421,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 2.98023224e-08,
+    "yolov8_nano_sh": 4.73517108
+   }
+  },
+  {
+   "run": "r5",
+   "A": 7.045166666666667,
+   "miss": 421,
+   "delivered": 421,
+   "declared": 421,
+   "verify": {
+    "mlp_control_sa": 2.98023224e-08,
+    "yolov8_nano_sh": 4.73517108
+   }
+  }
+ ],
+ "n_xpurt": 0,
+ "n_ros": 5,
+ "a_ros_med": 6.822666666666667,
+ "ratio_cpsat": 0.6146500401648636,
+ "ci_cpsat": [
+  0.5898197876931167,
+  0.6363562411146964
+ ],
+ "a_xpcp_med": 11.100083333333334,
+ "n_xpcp": 5
+}

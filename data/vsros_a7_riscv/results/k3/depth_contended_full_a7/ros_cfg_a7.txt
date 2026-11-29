@@ -1,0 +1,3 @@
+net fastdepth ep 359972.000 1 359972.000 /root/dima_vsros_a7/onnx/fastdepth.fp16.onnx /root/dima_vsros_a7/onnx/fastdepth.calib.bin /root/dima_vsros_a7/onnx/fastdepth.ref_calib.bin
+net dronet_sf ep 359972.000 1 359972.000 /root/dima_vsros_a7/onnx/dronet_sf.fp16.onnx /root/dima_vsros_a7/onnx/dronet_sf.calib.bin /root/dima_vsros_a7/onnx/dronet_sf.ref_calib.bin
+net yolov8_nano_sc ep 0.000 1 0.000 /root/dima_vsros_a7/onnx/yolov8_nano_sc.fp16.onnx /root/dima_vsros_a7/onnx/yolov8_nano_sc.calib.bin /root/dima_vsros_a7/onnx/yolov8_nano_sc.ref_calib.bin
