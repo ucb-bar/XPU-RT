@@ -111,10 +111,12 @@ def _downstream(tasks):
 
 
 def simulate(tasks: list[FidelityTask], mode_tables: dict, mode_of_time, values, platform: Platform, policy: str,
-             n_hyper: int = 200, overload: Overload | None = None, seed: int = 0, wcet_margin: float = 1.0):
+             n_hyper: int = 200, overload: Overload | None = None, seed: int = 0, wcet_margin: float = 1.0,
+             bursts: list | None = None, burst_ms: float | None = None):
     """mode_tables: mode -> (levels dict, table list[Dispatch], hyperperiod); every mode has the same hyperperiod.
     The mode is sampled at each hyperperiod start and that mode's table and levels are walked.
-    mode_of_time(t_ms) -> mode name. values: fidelity.ValueTable. Returns SimStats.
+    mode_of_time(t_ms) -> mode name. values: fidelity.ValueTable. Returns SimStats. `bursts` (absolute ms) and
+    `burst_ms` replace the Poisson co-runner of `overload` with an explicit trace (for replaying a FireSim run).
 
     Decisions use an effective deadline = job deadline - mandatory WCET of its same-instance successors (so degrading
     the detector leaves room for its post-processing). A job whose predecessor job was shed is shed too. Value is
@@ -129,8 +131,11 @@ def simulate(tasks: list[FidelityTask], mode_tables: dict, mode_of_time, values,
     for t in tasks:
         st.jobs[t.name] = dict(n=0, miss=0, shed=0, degraded=0, lvl_sum=0)
     T_end = n_hyper * hp
-    bursts = []
-    if ov.burst_rate_hz > 0:
+    if bursts is not None:
+        bursts = list(bursts); ov.burst_ms = burst_ms if burst_ms is not None else ov.burst_ms
+    else:
+        bursts = []
+    if bursts == [] and ov.burst_rate_hz > 0:
         t = rng.exponential(1000.0 / ov.burst_rate_hz)
         while t < T_end:
             bursts.append(t); t += rng.exponential(1000.0 / ov.burst_rate_hz)
@@ -197,6 +202,18 @@ def simulate(tasks: list[FidelityTask], mode_tables: dict, mode_of_time, values,
                         js["level"] = js["plan"] if T_.kind != "anytime" else 0
             if js["shed"]:
                 end[k] = ready; continue
+            if T_.kind == "anytime" and d0.nparts == 1:
+                # one contiguous dispatch: mandatory, then increments while the next one fits (in-loop check)
+                tnow = ready
+                sl = slow_at(ready)
+                for p in range(0, js["plan"] + 1):
+                    inc = T_.increment(p, u)
+                    if p > 0 and policy == "truncate" and tnow + inc * wcet_margin > js["edl"]:
+                        break
+                    tnow += inc * math.exp(rng.normal(0, ov.jitter)) * sl
+                    js["level"] = p
+                end[k] = tnow; lane_free[lane] = tnow; js["end"] = tnow
+                continue
             if T_.kind == "anytime":
                 if d0.part > js["plan"]:
                     end[k] = ready; continue

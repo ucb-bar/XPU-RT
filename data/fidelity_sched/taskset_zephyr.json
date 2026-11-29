@@ -1,0 +1,212 @@
+{
+ "_doc": "fidelity case study task set (gate racing with decoys) on the dual-tile Saturn+Gemmini SoC. Costs from /scratch/dima/fidelity_sched/costs/cost_table.json. Periods: camera/detector 25 Hz, control 50 Hz, planner 12.5 Hz. Zephyr variant: one implementation pinned per task (det/planner gemmini_rvv, mpc Saturn, decode + est Rocket).",
+ "tasks": [
+  {
+   "name": "det",
+   "period_ms": 40,
+   "deadline_ms": 40,
+   "kind": "restart",
+   "levels": [
+    {
+     "name": "w0.25",
+     "variants": {
+      "gemmini": "det|w0.25_r160x128_b8|gemmini",
+      "saturn": "det|w0.25_r160x128_b8|saturn"
+     }
+    },
+    {
+     "name": "w0.50",
+     "variants": {
+      "gemmini": "det|w0.50_r160x128_b8|gemmini",
+      "saturn": "det|w0.50_r160x128_b8|saturn"
+     }
+    },
+    {
+     "name": "w0.75",
+     "variants": {
+      "gemmini": "det|w0.75_r160x128_b8|gemmini",
+      "saturn": "det|w0.75_r160x128_b8|saturn"
+     }
+    },
+    {
+     "name": "w1.00",
+     "variants": {
+      "gemmini": "det|w1.00_r160x128_b8|gemmini",
+      "saturn": "det|w1.00_r160x128_b8|saturn"
+     }
+    }
+   ],
+   "unit": "gemmini"
+  },
+  {
+   "name": "det_post",
+   "period_ms": 40,
+   "deadline_ms": 40,
+   "kind": "restart",
+   "deps": [
+    "det"
+   ],
+   "fixed_level": 0,
+   "levels": [
+    {
+     "name": "decode+undist+frame",
+     "variants": {
+      "rocket": "det_post_decode|default|rocket",
+      "saturn": "det_post_decode|default|saturn"
+     }
+    }
+   ],
+   "unit": "rocket"
+  },
+  {
+   "name": "est",
+   "period_ms": 20,
+   "deadline_ms": 20,
+   "kind": "restart",
+   "fixed_level": 0,
+   "levels": [
+    {
+     "name": "ekf4pred+upd",
+     "variants": {
+      "rocket": "ekf_predict|15state|rocket"
+     }
+    }
+   ],
+   "unit": "rocket"
+  },
+  {
+   "name": "mpc",
+   "period_ms": 20,
+   "deadline_ms": 20,
+   "kind": "anytime",
+   "deps": [
+    "est"
+   ],
+   "levels": [
+    {
+     "name": "it2",
+     "variants": {
+      "saturn": "mpc|admm_it2|saturn",
+      "rocket": "mpc|admm_it2|rocket"
+     }
+    },
+    {
+     "name": "it4",
+     "variants": {
+      "saturn": "mpc|admm_it4|saturn",
+      "rocket": "mpc|admm_it4|rocket"
+     }
+    },
+    {
+     "name": "it6",
+     "variants": {
+      "saturn": "mpc|admm_it6|saturn",
+      "rocket": "mpc|admm_it6|rocket"
+     }
+    },
+    {
+     "name": "it8",
+     "variants": {
+      "saturn": "mpc|admm_it8|saturn",
+      "rocket": "mpc|admm_it8|rocket"
+     }
+    },
+    {
+     "name": "it10",
+     "variants": {
+      "saturn": "mpc|admm_it10|saturn",
+      "rocket": "mpc|admm_it10|rocket"
+     }
+    },
+    {
+     "name": "it12",
+     "variants": {
+      "saturn": "mpc|admm_it12|saturn",
+      "rocket": "mpc|admm_it12|rocket"
+     }
+    },
+    {
+     "name": "it14",
+     "variants": {
+      "saturn": "mpc|admm_it14|saturn",
+      "rocket": "mpc|admm_it14|rocket"
+     }
+    },
+    {
+     "name": "it16",
+     "variants": {
+      "saturn": "mpc|admm_it16|saturn",
+      "rocket": "mpc|admm_it16|rocket"
+     }
+    },
+    {
+     "name": "it18",
+     "variants": {
+      "saturn": "mpc|admm_it18|saturn",
+      "rocket": "mpc|admm_it18|rocket"
+     }
+    },
+    {
+     "name": "it20",
+     "variants": {
+      "saturn": "mpc|admm_it20|saturn",
+      "rocket": "mpc|admm_it20|rocket"
+     }
+    },
+    {
+     "name": "it22",
+     "variants": {
+      "saturn": "mpc|admm_it22|saturn",
+      "rocket": "mpc|admm_it22|rocket"
+     }
+    },
+    {
+     "name": "it24",
+     "variants": {
+      "saturn": "mpc|admm_it24|saturn",
+      "rocket": "mpc|admm_it24|rocket"
+     }
+    },
+    {
+     "name": "it26",
+     "variants": {
+      "saturn": "mpc|admm_it26|saturn",
+      "rocket": "mpc|admm_it26|rocket"
+     }
+    },
+    {
+     "name": "it28",
+     "variants": {
+      "saturn": "mpc|admm_it28|saturn",
+      "rocket": "mpc|admm_it28|rocket"
+     }
+    },
+    {
+     "name": "it30",
+     "variants": {
+      "saturn": "mpc|admm_it30|saturn",
+      "rocket": "mpc|admm_it30|rocket"
+     }
+    }
+   ],
+   "unit": "saturn"
+  },
+  {
+   "name": "planner",
+   "period_ms": 80,
+   "deadline_ms": 80,
+   "kind": "restart",
+   "fixed_level": 0,
+   "levels": [
+    {
+     "name": "S_96x128",
+     "variants": {
+      "gemmini": "planner|S_r128x96_b8|gemmini",
+      "saturn": "planner|S_r128x96_b8|saturn"
+     }
+    }
+   ],
+   "unit": "gemmini"
+  }
+ ]
+}

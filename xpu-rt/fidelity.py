@@ -36,6 +36,7 @@ from workload import Operation, Workload
 
 INF = 1e9
 PLAN_MARGIN = 1.0      # offline schedules plan with WCET x this factor (headroom for runtime variability)
+SPLIT_ANYTIME = True   # False: an anytime job is one dispatch (its increments run back to back, checked in-loop)
 
 
 # ----------------------------------------------------------------------------------------------------- task model
@@ -257,7 +258,8 @@ class Schedule:
 
 def schedule(tasks, levels, platform, solver: str = "greedy_reserved", hyperperiod=None, margin=None) -> Schedule:
     import greedy_scheduler as G
-    wl, jobs, cu = build_workload(tasks, levels, platform, hyperperiod, margin=PLAN_MARGIN if margin is None else margin)
+    wl, jobs, cu = build_workload(tasks, levels, platform, hyperperiod, split_anytime=SPLIT_ANYTIME,
+                                  margin=PLAN_MARGIN if margin is None else margin)
     fn = {"greedy": G.greedy_schedule, "greedy_periodic": G.greedy_periodic_schedule,
           "greedy_reserved": G.greedy_reserved_schedule}[solver]
     t, alpha = fn(wl)
@@ -393,7 +395,9 @@ def tasks_from_cost_table(spec: dict, cost_table: dict, f_hz: float) -> list[Fid
             c, seg = {}, {}
             for unit, key in lv["variants"].items():
                 if isinstance(key, (int, float)):
-                    c[unit] = float(key)
+                    c[unit] = float(key)                            # ms
+                elif key.startswith("cycles:"):
+                    c[unit] = float(key[7:]) / f_hz * 1e3
                 else:
                     c[unit] = look[key] / f_hz * 1e3
                     lf = ent[key].get("layer_frac")
