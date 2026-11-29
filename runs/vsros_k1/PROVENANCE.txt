@@ -259,3 +259,22 @@ results/cells.csv        sensitivity: declared auto arm under A1; runs/, results
 results_preA1/cells.csv  unreported sensitivity: auto arm, pre-A1 mk_workloads periods; runs_preA1/, bins_preA1/
 results/compare_sets.csv per-cell join of the three sets + the published joint panel
 runs_failed_infra/       bimodal_hetero A1 tries lost to K1 sshd dropping large stdout streams / scp (fixed: board-side file, gzip, retried fetch)
+== A5 default ROS 2 / A6 tuned ROS 2 (2026-11-29)
+Harness sources: ros/ros2_k1_vs_A3pinned.cpp (md5 39305eac, hand-pinned A3 runs), ros/ros2_k1_vs.cpp (dbafc3f5, A5: hart -1 = no
+affinity call, /proc/self/task/*/status read-back, per-instance sched_getcpu), ros/ros2_k1_vs_next.cpp (19dced8a, A6: + -DROS_TUNED_POOL
+width field, master pinned to team's first hart, modelblaster_pool_create_on_harts over the aligned team). Board-compiled .o per source.
+Default ROS 2 threading verified from the code: ModelBlaster's default build (harness_linux POOL=0) has no pool; the ROS objects are
+the walker build's (MODELBLASTER_USE_POOL compiled in) but the harness passes pool=NULL, which takes the serial arm of every
+parallel_<op> wrapper (if (pool == NULL || T <= 1 ...) -> direct kernel call), i.e. the same kernel calls as the default build.
+Observed at run time (results/ros_thread_observations.txt): default ROS 2 executors Cpus_allowed_list 0-7 in every cell and run, threads
+= executors + 15 rclcpp/Fast DDS threads, instances spread over cluster 0 and 1; tuned ROS 2 executors pinned to their team's first hart,
+pool threads = width, DDS threads inherit the first executor's pin. rmw = rmw_fastrtps_cpp (Jazzy prebuilt).
+A6 width-2/4 profiles (solver-input, not results): tuned/profile (run_model_k1.sh MB_CORES + MB_SHARD_FACTOR, MB_IR = the staged IR,
+separate OUT_ROOT tuned/w<w>_c<c>); placement per cell bins/<cell>/tuned_placement.json, nets bins/<cell>/tuned_nets.txt; tuned binary
+md5 bins/<cell>/rost_md5.txt, objects bins/<cell>/rost_objs/objs.md5 + sources.txt.
+Infra: A5 first try ran the XPU-RT binary in the rosdef slot (run_cell bug) -> runs_failed_infra/a5_try1_rosdef_ran_xpurt_binary, all
+cells re-run. A6 paused once when another session used the K1 board; from then on every K1 board session holds
+flock /scratch2/dima/vsros_sweep/.k1_board (plus the per-block idle check). Board dir /root/dima_vsros_k1 removed at the end.
+Result files: results/cells_cpsat_default_ros.csv (A5 primary), results/cells_cpsat_tuned_ros.csv (A6), results/cells_cpsat.csv
+(hand-pinned ROS 2 width 1, arXiv-comparable rule; sensitivity), results/cells.csv (auto arm, sensitivity). Miss columns are totals
+over each arm's 5 runs.

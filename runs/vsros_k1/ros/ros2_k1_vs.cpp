@@ -13,6 +13,9 @@
 //   * the per-dispatch trace is printed (CSV between markers), times in ns from t0,
 //     CLOCK_MONOTONIC_RAW; metric A computed in-binary as well;
 //   * periodic deadline misses: end > k*period + period (window = period).
+// A5 (default ROS 2): a negative hart means NO affinity call at all (Linux places the executor
+// thread); the binary then reads back /proc/self/task/*/status (Name, Cpus_allowed_list) for every
+// thread once all nodes exist, and records the CPU (sched_getcpu) each instance started on.
 #include <atomic>
 #include <chrono>
 #include <cinttypes>
@@ -26,6 +29,11 @@
 #include <pthread.h>
 #include <sched.h>
 #include <time.h>
+#include <dirent.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+#include <map>
+#include <set>
 #include "rclcpp/rclcpp.hpp"
 
 extern "C" {
@@ -49,7 +57,8 @@ static std::atomic<size_t> g_trace_n{0};
 
 struct NetSpec { const ros_model *m; void *out; int hart; uint64_t period_ns; uint32_t instances;
                  std::atomic<uint32_t> iters{0}; uint32_t misses = 0; int64_t max_late_ns = 0;
-                 int64_t first_start = -1, last_end = 0; };
+                 int64_t first_start = -1, last_end = 0;
+                 std::atomic<long> tid{0}; std::map<int, int> cpus; };
 static std::atomic<int> g_ready{0};
 static std::atomic<bool> g_go{false};
 
@@ -58,6 +67,7 @@ static void run_graph(NetSpec *n, bool trace, int64_t release_ns) {
     uint32_t inst = n->iters.load();
     int64_t t_in = trace ? now_rel() : 0;
     if (trace && n->first_start < 0) n->first_start = t_in;
+    if (trace) n->cpus[sched_getcpu()]++;
     for (int i = 0; i < n->m->op_count; ++i) {
         int64_t s = trace ? now_rel() : 0;
         n->m->fns[i](&st);
@@ -82,7 +92,8 @@ static void pin_to(int core) {
         std::fprintf(stderr, "WARNING: failed to pin to core %d\n", core);
 }
 static void net_thread(NetSpec *n) {
-    pin_to(n->hart);
+    n->tid.store((long)syscall(SYS_gettid));
+    if (n->hart >= 0) pin_to(n->hart);
     auto node = std::make_shared<rclcpp::Node>(std::string("mb_") + n->m->name);
     rclcpp::executors::SingleThreadedExecutor exec;
     exec.add_node(node);
@@ -148,6 +159,29 @@ int main(int argc, char **argv) {
     std::vector<std::thread> ths;
     for (auto *n : nets) ths.emplace_back(net_thread, n);
     while (g_ready.load() < (int)nets.size()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    {   // read back every thread's affinity as the kernel reports it (before t0, not timed)
+        int ntask = 0;
+        if (DIR *d = opendir("/proc/self/task")) {
+            while (struct dirent *de = readdir(d)) {
+                if (de->d_name[0] == '.') continue;
+                ntask++;
+                char path[256], line[512], name[64] = "?", cpus[256] = "?";
+                std::snprintf(path, sizeof path, "/proc/self/task/%s/status", de->d_name);
+                if (FILE *f = std::fopen(path, "r")) {
+                    while (std::fgets(line, sizeof line, f)) {
+                        if (!std::strncmp(line, "Name:", 5)) std::sscanf(line + 5, "%63s", name);
+                        if (!std::strncmp(line, "Cpus_allowed_list:", 18)) std::sscanf(line + 18, "%255s", cpus);
+                    }
+                    std::fclose(f);
+                }
+                const char *role = "other";
+                for (auto *n : nets) if (n->tid.load() == std::atol(de->d_name)) role = n->m->name;
+                std::printf("=== AFFINITY tid=%s name=%s role=%s cpus_allowed=%s ===\n", de->d_name, name, role, cpus);
+            }
+            closedir(d);
+        }
+        std::printf("=== THREADS total=%d executor_threads=%zu ===\n", ntask, nets.size());
+    }
     g_t0_ns = mono_ns();
     g_go.store(true, std::memory_order_release);
     for (auto &t : ths) t.join();
@@ -167,6 +201,9 @@ int main(int argc, char **argv) {
                     n->m->name, n->instances, n->iters.load(), n->period_ns, n->misses, n->max_late_ns,
                     n->first_start, n->last_end);
         std::printf("=== MODELBLASTER_VERIFY [%s] === max_abs_err=%d n=%zu\n", n->m->name, worst, n->m->golden_len);
+        std::printf("=== CPUS [%s] hart_arg=%d", n->m->name, n->hart);
+        for (auto &kv : n->cpus) std::printf(" cpu%d:%d", kv.first, kv.second);
+        std::printf(" ===\n");
     }
     std::printf("=== METRIC_A_NS %" PRId64 " rows=%zu predicted=%zu ===\n", ape_end - t_min, rows, predicted);
     std::printf("ROS_TRACE_BEGIN\nnetwork,instance,dispatch_id,hart,start_ns,end_ns\n");

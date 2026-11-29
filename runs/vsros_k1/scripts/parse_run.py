@@ -20,7 +20,7 @@ if arm in ("xpurt", "cpsat"):
         res["why"] = "no trace"; print(json.dumps(res)); sys.exit(0)
     rows = list(csv.DictReader(io.StringIO(m.group(1))))
     S, E, scale = "actual_start_cycles", "actual_end_cycles", 1e-6  # POSIX walker: k_cycle_get_64 = CLOCK_MONOTONIC_RAW ns (runtime/mb_posix.h)
-else:
+else:  # ros / rosdef
     m = re.search(r"ROS_TRACE_BEGIN\n(.*?)\nROS_TRACE_END", txt, re.S)
     if not m:
         res["why"] = "no trace"; print(json.dumps(res)); sys.exit(0)
@@ -60,7 +60,7 @@ for n, v in spec.items():
     misses[n] = mcount
 res["delivered"] = deliv
 res["misses"] = misses
-if arm == "ros":
+if arm in ("ros", "rosdef", "rostuned"):
     errs = {k: int(v) for k, v in re.findall(r"MODELBLASTER_VERIFY \[(\w+)\][^\n]*?max_abs_err=(\d+)", txt)}
 else:
     # The walker prints no golden check: the full output when <= 64 values, else 16 samples +
@@ -84,8 +84,14 @@ else:
             want = ("%.6g" % g.sum(), "%.6g" % np.abs(g).sum(), "%.6g" % g.min(), "%.6g" % g.max())
             errs[net] = int(e) if (m and m.groups() == want) else -1
 res["max_abs_err"] = errs
-if arm == "ros":
+if arm in ("ros", "rosdef", "rostuned"):
     mm = re.search(r"METRIC_A_NS (-?\d+)", txt)
     res["A_ms_inbinary"] = int(mm.group(1)) * 1e-6 if mm else None
+if arm in ("ros", "rosdef", "rostuned"):
+    res["affinity"] = sorted({(r, c) for r, c in re.findall(r"=== AFFINITY tid=\d+ name=\S+ role=(\S+) cpus_allowed=(\S+) ===", txt) if r != "other"})
+    t = re.search(r"=== THREADS total=(\d+) executor_threads=(\d+)", txt)
+    res["threads"] = [int(t.group(1)), int(t.group(2))] if t else None
+    res["pools"] = dict(re.findall(r"=== POOL \[(\w+)\] width=\d+ threads=(\d+) ===", txt))
+    res["cpus_used"] = dict(re.findall(r"=== CPUS \[(\w+)\] hart_arg=-?\d+ ([^=]*) ===", txt))
 res["ok"] = True
 print(json.dumps(res))

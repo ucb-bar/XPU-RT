@@ -9,12 +9,19 @@ SPEC=$XPURT_ROOT/data/toplevel/vsros_k1/networks_$CELL.json
 # ARMS="xpurt ros" (default, the declared arm) or ARMS="cpsat ros" (PREDECLARE A2: XPU-RT (CP-SAT) + fresh ROS 2)
 ARMS=${ARMS:-xpurt ros}
 B=$VS/bins/$CELL
-if [ "$ARMS" = "cpsat ros" ]; then O=$VS/runs_cpsat/$CELL; RJ=$VS/results/runs_cpsat.jsonl; else O=$VS/runs/$CELL; RJ=$VS/results/runs.jsonl; fi
+case "$ARMS" in
+  "cpsat ros")    O=$VS/runs_cpsat/$CELL; RJ=$VS/results/runs_cpsat.jsonl ;;
+  "cpsat rosdef") O=$VS/runs_cpsat_defros/$CELL; RJ=$VS/results/runs_cpsat_defros.jsonl ;;  # A5
+  "cpsat rostuned") O=$VS/runs_cpsat_tunedros/$CELL; RJ=$VS/results/runs_cpsat_tunedros.jsonl ;;  # A6
+  *)              O=$VS/runs/$CELL; RJ=$VS/results/runs.jsonl ;;
+esac
 mkdir -p $O
 XB=/root/dima_vsros_k1/xpurt; RB=/root/dima_vsros_k1/ros/$CELL
-XBIN=xpurt_$CELL; [ "$ARMS" = "cpsat ros" ] && XBIN=xpurtcp_$CELL
-[ -x $B/$XBIN ] && [ -s $B/ros_md5.txt ] || { echo "$CELL NOT_BUILT"; exit 1; }
-NETS=$($PY $VS/scripts/ros_nets.py $SPEC)
+XBIN=xpurt_$CELL; [ "${ARMS%% *}" = cpsat ] && XBIN=xpurtcp_$CELL
+RMD=$B/ros_md5.txt; [ "${ARMS##* }" = rostuned ] && RMD=$B/rost_md5.txt
+[ -x $B/$XBIN ] && [ -s $RMD ] || { echo "$CELL NOT_BUILT"; exit 1; }
+if [ "${ARMS##* }" = rostuned ]; then NETS=$(cat $B/tuned_nets.txt); RB=/root/dima_vsros_k1/rost/$CELL; RBIN=ros2t_$CELL
+else NETS=$($PY $VS/scripts/ros_nets.py $SPEC $([ "${ARMS##* }" = rosdef ] && echo --default)); RBIN=ros2_$CELL; fi
 echo "$NETS" > $O/ros_nets.txt
 timeout 120 ssh k1 "mkdir -p $XB" </dev/null && timeout 300 scp -q $B/$XBIN k1:$XB/ </dev/null || { echo "$CELL SCP_FAIL"; exit 1; }
 wait_idle() {
@@ -30,10 +37,10 @@ one() {  # arm block tag
   # stdout is written ON THE BOARD and copied back: streaming a large trace through ssh kills the
   # K1's sshd (documented in run_xpurt_k1.sh; seen here on bimodal, 4536 instances).
   local rl=/root/dima_vsros_k1/run_out.txt
-  if [ $arm != ros ]; then
+  if [ $arm = xpurt ] || [ $arm = cpsat ]; then
     timeout 1800 ssh k1 "cd $XB && ulimit -n 8192 && ./$XBIN > $rl 2>&1; echo rc=\$? >> $rl" </dev/null
   else
-    timeout 1800 ssh k1 "cd $RB && ./ros2_$CELL --nets=$NETS > $rl 2>&1; echo rc=\$? >> $rl" </dev/null
+    timeout 1800 ssh k1 "cd $RB && ./$RBIN --nets=$NETS > $rl 2>&1; echo rc=\$? >> $rl" </dev/null
   fi
   # gzip on the board (a multi-MB plain trace makes the K1's sshd drop scp too), retry the fetch,
   # and delete the board copy only after a good fetch.
