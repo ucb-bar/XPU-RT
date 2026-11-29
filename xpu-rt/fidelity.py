@@ -408,3 +408,26 @@ def tasks_from_cost_table(spec: dict, cost_table: dict, f_hz: float) -> list[Fid
                                 ts.get("kind", "restart"), ts.get("offset_ms", 0.0), ts.get("deps", []),
                                 ts.get("fixed_level"), ts.get("unit")))
     return out
+
+
+def rate_option_tasks(tasks, chain=("det", "decode", "pnp"), period_mult=1, det_level=None, skip=False, fixed=None):
+    """Task set of one per-mode (width, period) option: the perception chain's period and deadline scaled by period_mult
+    (the detector runs every period_mult-th frame), the detector width fixed at det_level, or the chain removed (skip).
+    fixed: {task: level} for the other tasks (e.g. {"mpc": 0}). Used by scripts/fid_sched_rate.py (per-mode detector rate
+    with min-utilisation / background-value objectives)."""
+    import copy
+    out = []
+    for t in tasks:
+        t = copy.deepcopy(t)
+        if t.name in chain:
+            if skip:
+                continue
+            t.period_ms *= period_mult; t.deadline_ms *= period_mult
+            if t.name == chain[0] and det_level is not None:
+                t.fixed_level = det_level
+        if fixed and t.name in fixed:
+            t.fixed_level = fixed[t.name]
+        if skip:
+            t.deps = [d for d in t.deps if d not in chain]
+        out.append(t)
+    return out
