@@ -23,6 +23,10 @@ def main(inp, outp):
 
     horizon = sum(max(d for d in row if d >= 0) if any(d >= 0 for d in row) else 0
                   for row in dur)
+    # A guard band (below) makes each op hold its machines longer than it runs;
+    # the horizon has to cover that serialised, reserved time.
+    guard = float(m.get("guard", 1.0))
+    horizon = int(-(-horizon * max(1.0, guard) // 1))
     horizon = max(horizon, max((v for v in max_end if v >= 0), default=0)) + 1
 
     # ------------------------------------------------------------------
@@ -175,8 +179,16 @@ def main(inp, outp):
             b = combo_lit[i][c]
             if b is None:
                 continue
-            iv = model.NewOptionalIntervalVar(start[i], dur_var[i], end[i], b,
-                                              f"iv{i}_{c}")
+            if guard > 1.0 and dur[i][c] > 0:
+                # Guard band: on its machines the op holds guard x its
+                # duration, so whatever follows it on a core starts late only
+                # if this op overruns by more than (guard - 1) x its length.
+                # Precedence and the deadline still use the real duration.
+                iv = model.NewOptionalFixedSizeIntervalVar(
+                    start[i], int(-(-dur[i][c] * guard // 1)), b, f"iv{i}_{c}")
+            else:
+                iv = model.NewOptionalIntervalVar(start[i], dur_var[i], end[i], b,
+                                                  f"iv{i}_{c}")
             # One interval per machine the combination actually occupies.
             #
             # This used to walk the conflict row and file the interval under
@@ -288,6 +300,46 @@ def main(inp, outp):
                 floor = 0
             model.Add(cmax >= floor + sum(terms))
 
+    # ------------------------------------------------------------------
+    # Objective. "makespan" (default) is the original single-stage solve. The
+    # slack modes are lexicographic: stage 1 minimises cmax exactly as before,
+    # stage 2 holds cmax <= (1 + tol) * stage-1 value and maximises the slack
+    # of every periodic instance's last operation(s), normalised by the
+    # instance window:
+    #     slack_k = (max_end_k - end_k) / (max_end_k - min_start_k)   in [0, 1]
+    #   slack_min  maximise min_k slack_k        (the most exposed instance)
+    #   slack_sum  maximise sum_k slack_k        (finish every instance early)
+    #   slack_lex  slack_min, then slack_sum with min fixed at its optimum
+    # Why: with only periodic work cmax is pinned by the last release plus its
+    # chain, so every feasible schedule ties at the optimum and stage 1 says
+    # nothing about where inside its window each instance ends. An in-order
+    # walker then turns an instance parked right at the end of its window, or
+    # queued tightly behind a long group on the same core, into a miss as soon
+    # as anything ahead of it overruns.
+    # slack_unit "norm" (default) scales each instance's slack by its window;
+    # "abs" keeps it in time units, so the objective is the largest common
+    # delay every instance can absorb -- the quantity that matters when the
+    # delay comes from work queued ahead of it overrunning, which is measured
+    # in milliseconds whatever the victim's own window is.
+    mode = (m.get("objective_mode") or "makespan").lower()
+    tol = float(m.get("makespan_tol", 0.0))
+    unit = (m.get("slack_unit") or "norm").lower()
+    sinks = []                  # computed in makespan mode too, for the report
+    for i in range(n):
+        if not periodic[i] or max_end[i] < 0 or max_end[i] <= min_start[i]:
+            continue
+        if any(periodic[v] and max_end[v] == max_end[i] and min_start[v] == min_start[i]
+               for v in succ[i]):
+            continue
+        sinks.append(i)
+    if not sinks:
+        mode = "makespan"
+    W_REF = 10_000_000          # normalised slack is reported in units of 1e-7 of a window
+    w_norm = {i: max(1, round(W_REF / (max_end[i] - min_start[i]))) for i in sinks}
+    w_sink = w_norm if unit == "norm" else {i: 1 for i in sinks}
+    z_hi = max((w_sink[i] * (max_end[i] - min_start[i]) for i in sinks), default=0)
+    slack_expr = {i: w_sink[i] * (max_end[i] - end[i]) for i in sinks}
+
     model.Minimize(cmax)
 
     # Solution hint: a schedule some cheaper method already found. CP-SAT
@@ -329,31 +381,113 @@ def main(inp, outp):
               + (" + objective" if hinted == n else " (incomplete: objective not hinted)"))
 
 
-    solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = float(m["time_limit"])
-    solver.parameters.num_search_workers = int(m["workers"])
-    solver.parameters.random_seed = int(m.get("random_seed", 0))
-    # CPSAT_LOG=1 turns on the solver's own progress log, which states whether
-    # it found the supplied hint complete and feasible — the only reliable way
-    # to tell a used hint from a silently-discarded one.
-    if os.environ.get("CPSAT_LOG"):
-        solver.parameters.log_search_progress = True
-    t0 = time.time()
-    status = solver.Solve(model)
-    wall = time.time() - t0
+    T_total = float(m["time_limit"])
+    # Stage 1 gets the whole budget in makespan mode, otherwise half; the slack
+    # stage(s) share whatever stage 1 did not use.
+    split = float(m.get("stage1_share", 0.5)) if mode != "makespan" else 1.0
 
+    def _solver(limit):
+        sv = cp_model.CpSolver()
+        sv.parameters.max_time_in_seconds = max(0.5, float(limit))
+        sv.parameters.num_search_workers = int(m["workers"])
+        sv.parameters.random_seed = int(m.get("random_seed", 0))
+        # CPSAT_LOG=1 turns on the solver's own progress log, which states
+        # whether it found the supplied hint complete and feasible — the only
+        # reliable way to tell a used hint from a silently-discarded one.
+        if os.environ.get("CPSAT_LOG"):
+            sv.parameters.log_search_progress = True
+        return sv
+
+    def _snapshot(sv):
+        return {"start": [sv.Value(x) for x in start], "end": [sv.Value(x) for x in end],
+                "dur": [sv.Value(x) for x in dur_var], "cmax": sv.Value(cmax),
+                "lits": [[(None if b is None else sv.Value(b)) for b in row] for row in combo_lit]}
+
+    def _rehint(snap, extra=()):
+        model.ClearHints()
+        for i in range(n):
+            model.AddHint(start[i], snap["start"][i])
+            model.AddHint(end[i], snap["end"][i])
+            model.AddHint(dur_var[i], snap["dur"][i])
+            for c, b in enumerate(combo_lit[i]):
+                if b is not None:
+                    model.AddHint(b, snap["lits"][i][c])
+        model.AddHint(cmax, snap["cmax"])
+        for var, val in extra:
+            model.AddHint(var, val)
+
+    def _slacks(snap):          # in the objective's own unit
+        return {i: w_sink[i] * (max_end[i] - snap["end"][i]) for i in sinks}
+
+    def _report(snap):          # always both: normalised min / sum and absolute min (time units)
+        if not sinks:
+            return {}
+        nrm = [w_norm[i] * (max_end[i] - snap["end"][i]) / W_REF for i in sinks]
+        return {"slack_min": min(nrm), "slack_sum": sum(nrm),
+                "slack_abs_min": min(max_end[i] - snap["end"][i] for i in sinks)}
+
+    t0 = time.time()
+    solver = _solver(T_total * split)
+    status = solver.Solve(model)
     name = solver.StatusName(status)
-    out = {"status": name, "wall": wall}
+    stages = [{"stage": "makespan", "status": name, "wall": round(time.time() - t0, 3)}]
+    out = {"status": name, "objective_mode": mode}
+    snap = None
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        out["start"] = [solver.Value(s) for s in start]
-        out["combo"] = [next(c for c in range(n_combos)
-                             if combo_lit[i][c] is not None
-                             and solver.Value(combo_lit[i][c]))
-                        for i in range(n)]
+        snap = _snapshot(solver)
         out["objective"] = solver.ObjectiveValue()
         out["best_bound"] = solver.BestObjectiveBound()
+        stages[-1]["cmax"] = snap["cmax"]
+        stages[-1].update(_report(snap))
+
+    if snap is not None and mode != "makespan":
+        cap = snap["cmax"] if tol <= 0 else (horizon if tol == float("inf")
+                                             else int(snap["cmax"] * (1.0 + tol)))
+        model.Add(cmax <= cap)
+        zmin = model.NewIntVar(0, z_hi, "slack_min")
+        for i in sinks:
+            model.Add(zmin <= slack_expr[i])
+        steps = {"slack_min": ["min"], "slack_sum": ["sum"], "slack_lex": ["min", "sum"]}.get(mode)
+        if steps is None:
+            raise SystemExit(f"unknown objective_mode {mode!r}")
+        for k, step in enumerate(steps):
+            sl = _slacks(snap)
+            _rehint(snap, [(zmin, min(sl.values()))])
+            if step == "min":
+                model.Maximize(zmin)
+            else:
+                model.Maximize(sum(slack_expr[i] for i in sinks))
+            left = T_total - (time.time() - t0)
+            sv = _solver(left / (len(steps) - k))
+            ts = time.time()
+            st2 = sv.Solve(model)
+            rec = {"stage": f"slack_{step}", "status": sv.StatusName(st2),
+                   "wall": round(time.time() - ts, 3)}
+            if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                snap = _snapshot(sv)
+                sl = _slacks(snap)
+                rec.update(cmax=snap["cmax"], bound=sv.BestObjectiveBound(), **_report(snap))
+                if step == "min":       # freeze the min before maximising the sum
+                    model.Add(zmin >= min(sl.values()))
+            stages.append(rec)
+        out["objective"] = snap["cmax"]
+
+    wall = time.time() - t0
+    out["wall"] = wall
+    out["stages"] = stages
+    out["n_slack_sinks"] = len(sinks)
+    if snap is not None:
+        out["start"] = snap["start"]
+        out["combo"] = [next(c for c in range(n_combos) if snap["lits"][i][c])
+                        for i in range(n)]
     json.dump(out, open(outp, "w"))
-    print(f"cpsat status={name} wall={wall:.1f}s")
+    out["slack_unit"] = unit
+    out["guard"] = guard
+    print(f"cpsat status={name} wall={wall:.1f}s mode={mode}/{unit} "
+          + " | ".join(f"{r['stage']}:{r['status']}"
+                       + (f" cmax={r['cmax']} min={r.get('slack_min', 0):.4f} sum={r.get('slack_sum', 0):.2f}"
+                          f" absmin={r.get('slack_abs_min', 0)}"
+                          if "cmax" in r else "") for r in stages))
 
 
 if __name__ == "__main__":

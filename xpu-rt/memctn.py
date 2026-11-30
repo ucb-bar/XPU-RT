@@ -66,6 +66,26 @@ class MemModel:
         self.pi_w = {k: float(params.get("pi_w", {}).get(k, 0.0)) for k in KINDS}
         self.lam_l2 = {k: float(params.get("lam_l2", {}).get(k, 0.0)) for k in KINDS}
         self.cluster_size = int(params.get("cluster_size", 4))
+        # Ahead-of-time parameter files (scripts/memctn_aot_params.py) carry, per model, kind and group: predicted
+        # DRAM read / write MB ("bytes_k" / "bytes_w_k"), L2 operand MB ("l2_mb_k", q = MB / T in GB/s) and the
+        # group's own sensitivity ("mu_g"), plus an explicit cpu -> L2 cluster map ("cpu_cluster"). Each is used
+        # where present; otherwise the per-model fields above apply, bit for bit as before.
+        self.bytes_k = params.get("bytes_k", {})
+        self.bytes_w_k = params.get("bytes_w_k", {})
+        self.l2_mb_k = params.get("l2_mb_k", {})
+        self.mu_g = params.get("mu_g", {})
+        self.cpu_cluster = {int(c): int(v) for c, v in params.get("cpu_cluster", {}).items()}
+        # Producer-aware reads (memctn-AOT files): per (model, kind, group) the activation input MB ("in_mb_k") and
+        # the DRAM / L2 time fractions ("f_k": [f_dram, f_l2]); per kind the unit sensitivities and the solo DRAM /
+        # L2 read bandwidths; per L2 cluster its size ("l2_mb_cluster") and the share an op can count on.
+        self.in_mb_k = params.get("in_mb_k", {})
+        self.f_k = params.get("f_k", {})
+        self.mu_unit = params.get("mu_unit", {})
+        self.mu_unit_l2 = params.get("mu_unit_l2", {})
+        self.bw = params.get("bw_gbps", {})
+        self.l2_mb_cluster = {int(c): float(v) for c, v in params.get("l2_mb_cluster", {}).items()}
+        self.l2_share = float(params.get("l2_share", 0.5))
+        self.producer_aware = bool(self.in_mb_k and self.f_k and self.mu_unit and self.bw)
         self.smax = float(params.get("smax", 3.0))       # cap on the instantaneous slowdown (extrapolation guard)
         self._knee = 0.8 * self.kappa
         self._phi_knee = self._knee / (1 - self._knee / self.kappa)
@@ -76,20 +96,57 @@ class MemModel:
         return cls(json.load(open(path)))
 
     # --- demand ---------------------------------------------------------------------------------------------
-    def demand(self, model: str, group: int, kind: str, cpus, t_iso: float) -> Demand:
+    @staticmethod
+    def _per_kind(table: dict, model: str, kind: str, group: int):
+        lst = table.get(model, {}).get(kind)
+        return float(lst[group]) if lst is not None and group < len(lst) and lst[group] is not None else None
+
+    def cluster_of(self, cpu: int) -> int:
+        return self.cpu_cluster.get(cpu, cpu // self.cluster_size)
+
+    def demand(self, model: str, group: int, kind: str, cpus, t_iso: float, local: float = 0.0) -> Demand:
+        """`local` (0..1): the share of the group's activation input whose producer ran on the same L2 cluster and
+        is still there, so it is read from the L2 instead of DRAM: that much read traffic moves from the DRAM
+        pressure p to the L2 intensity q, and the sensitivity is re-split between the DRAM and L2 unit
+        sensitivities. local = 0 (or a file without producer-aware fields) is the plain demand."""
         cpus = tuple(cpus)
         w = len(cpus)
-        b = self.bytes.get(model)
-        mb = float(b[group]) if b is not None and group < len(b) else 0.0
+        mb = self._per_kind(self.bytes_k, model, kind, group)
+        if mb is None:
+            b = self.bytes.get(model)
+            mb = float(b[group]) if b is not None and group < len(b) else 0.0
         pi = float(self.pi.get(model, {}).get(kind, 0.0))
         p = pi * mb / t_iso if t_iso > 0 else 0.0          # MB / ms = GB/s
-        bw = self.bytes_w.get(model)
-        if bw is not None and group < len(bw) and t_iso > 0:   # writes weigh by their own share (source kind)
-            p += self.pi_w[kind] * float(bw[group]) / t_iso
-        mu = float(self.mu.get(model, {}).get(f"{kind}{width_bucket(w)}", 0.0))
-        g2 = self.gmacs.get(model)
-        q = (1000.0 * float(g2[group]) / t_iso) if (g2 is not None and group < len(g2) and t_iso > 0) else 0.0
-        return Demand(p=p, mu=mu, kind=kind, clusters=frozenset(c // self.cluster_size for c in cpus), q=q)
+        wmb = self._per_kind(self.bytes_w_k, model, kind, group)
+        if wmb is None:
+            bw = self.bytes_w.get(model)
+            wmb = float(bw[group]) if bw is not None and group < len(bw) else None
+        if wmb is not None and t_iso > 0:                  # writes weigh by their own share (source kind)
+            p += self.pi_w[kind] * wmb / t_iso
+        mu = self._per_kind(self.mu_g, model, kind, group)
+        if mu is None:
+            mu = float(self.mu.get(model, {}).get(f"{kind}{width_bucket(w)}", 0.0))
+        l2 = self._per_kind(self.l2_mb_k, model, kind, group)
+        if l2 is not None:
+            q = l2 / t_iso if t_iso > 0 else 0.0           # MB / ms = GB/s of operand traffic through the L2
+        else:
+            g2 = self.gmacs.get(model)
+            q = (1000.0 * float(g2[group]) / t_iso) if (g2 is not None and group < len(g2) and t_iso > 0) else 0.0
+        clusters = frozenset(self.cluster_of(c) for c in cpus)
+        if local > 0.0 and self.producer_aware and t_iso > 0:
+            inb = self._per_kind(self.in_mb_k, model, kind, group)
+            fk = self.f_k.get(model, {}).get(kind)
+            bw = self.bw.get(kind)
+            if inb and fk is not None and group < len(fk) and fk[group] is not None and bw:
+                d_mb = min(1.0, local) * inb                          # MB read from L2 instead of DRAM
+                p = max(0.0, p - d_mb / t_iso)
+                q = q + d_mb / t_iso
+                f_d, f_l2 = fk[group]
+                f_d2 = max(0.0, f_d - d_mb / (bw["dram_read"] * t_iso))
+                f_l22 = min(1.0 - f_d2, f_l2 + d_mb / (bw["l2_read"] * t_iso))
+                mu = (float(self.mu_unit.get(kind, 0.0)) * f_d2
+                      + float(self.mu_unit_l2.get(kind, self.mu_unit.get(kind, 0.0))) * f_l22)
+        return Demand(p=p, mu=mu, kind=kind, clusters=clusters, q=q)
 
     # --- interaction ----------------------------------------------------------------------------------------
     def coupling(self, v: Demand, a: Demand) -> float:
@@ -123,8 +180,8 @@ class MemModel:
 
     def tail(self, model: str, kind: str) -> float:
         """Tail allowance: a high quantile of measured / predicted duration (run-to-run variation the mean model
-        leaves out); 1 when not calibrated."""
-        return float(self.P.get("tail", {}).get(model, {}).get(kind, 1.0))
+        leaves out); "tail_default" (else 1) when not calibrated for this model and kind."""
+        return float(self.P.get("tail", {}).get(model, {}).get(kind, self.P.get("tail_default", 1.0)))
 
     def slowdown(self, v: Demand, others) -> float:
         return self.slowdown_at(v, self.load(v, others))

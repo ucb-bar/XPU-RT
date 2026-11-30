@@ -159,6 +159,16 @@ def build_payload(ctx, time_limit: float = 60.0,
         "time_limit": float(time_limit),
         "workers": int(workers),
         "random_seed": int(random_seed),
+        # XPURT_CPSAT_OBJECTIVE = makespan (default) | slack_min | slack_sum |
+        # slack_lex; XPURT_CPSAT_MAKESPAN_TOL = how far stage 2 may let cmax
+        # grow past the stage-1 value (0 = keep it optimal, "inf" = free).
+        "objective_mode": os.environ.get("XPURT_CPSAT_OBJECTIVE", "makespan"),
+        "makespan_tol": float(os.environ.get("XPURT_CPSAT_MAKESPAN_TOL", "0")),
+        # XPURT_CPSAT_SLACK_UNIT = norm (slack / window, default) | abs (time).
+        "slack_unit": os.environ.get("XPURT_CPSAT_SLACK_UNIT", "norm"),
+        # XPURT_CPSAT_GUARD = sigma >= 1: every op reserves sigma x its duration
+        # on its machines (overrun guard band); 1 = off.
+        "guard": float(os.environ.get("XPURT_CPSAT_GUARD", "1.0")),
     }
     # A22 (vsros VENTUNO): XPURT_ARENA_LIMIT="PREFIX:MAX:net1,net2,..." -- at most MAX of the listed networks may put
     # any operation on a combination of machines named PREFIX# (e.g. HTP:2:viplanner,da2_depth,clipseg: our htp
@@ -301,6 +311,8 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
              if sol["objective"] else None),
         wall=sol["wall"],
         time_limit=float(time_limit),
+        objective_mode=sol.get("objective_mode", "makespan"),
+        stages=sol.get("stages", []),
     )
     if verbose:
         print(f"  cpsat: status={sol['status']} objective={sol['objective'] / _SCALE:.2f} ms "
