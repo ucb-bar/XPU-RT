@@ -107,5 +107,33 @@ class Implementations(unittest.TestCase):
         self.assertTrue(all(v == {"ime", "rvv"} for v in pairs.values()))
 
 
+
+class ShardKinds(unittest.TestCase):
+    """scheduler.shard_kinds (A28): multi-core blocks for the listed kinds only."""
+
+    def test_only_listed_kinds_get_blocks(self):
+        _, combos = build_machine_combinations({"CPU_P": 2, "CPU_E": 2}, mode="shard",
+                                               shard_kinds=["CPU_E"])
+        wide = [c for c in combos if len(c) > 1]
+        self.assertEqual(wide, [["CPU_E#0", "CPU_E#1"]])
+        singles = sorted(c[0] for c in combos if len(c) == 1)
+        self.assertEqual(singles, ["CPU_E#0", "CPU_E#1", "CPU_P#0", "CPU_P#1"])
+
+    def test_default_is_every_kind(self):
+        _, a = build_machine_combinations({"CPU_P": 2, "CPU_E": 2}, mode="shard")
+        _, b = build_machine_combinations({"CPU_P": 2, "CPU_E": 2}, mode="shard",
+                                          shard_kinds=None)
+        self.assertEqual(a, b)
+        self.assertIn(["CPU_P#0", "CPU_P#1"], a)
+
+    def test_unknown_kind_is_an_error(self):
+        with self.assertRaises(ValueError):
+            build_machine_combinations({"CPU_P": 2}, mode="shard", shard_kinds=["CPU_E"])
+
+    def test_other_modes_ignore_it(self):
+        _, a = build_machine_combinations({"CPU_P": 2, "CPU_E": 2}, mode="singletons",
+                                          shard_kinds=["CPU_E"])
+        self.assertTrue(all(len(c) == 1 for c in a))
+
 if __name__ == "__main__":
     unittest.main()

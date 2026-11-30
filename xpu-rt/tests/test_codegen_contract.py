@@ -106,5 +106,34 @@ class Violations(unittest.TestCase):
             cc.load("/nonexistent/codegen_contract.json")
 
 
+
+class FireSimRvvShareable(unittest.TestCase):
+    """A28: on FireSim the contract's shareable_ops list covers the Saturn rvv
+    profile hw (V256D128_rvv): conv2d_s8 / conv2d_s8_pc / linear get multi-core
+    options, the elementwise ops (no pool path there) do not, and a Gemmini
+    module name is outside the list's scope (no Gemmini blocks exist anyway
+    with scheduler.shard_kinds [CPU_E])."""
+
+    def setUp(self):
+        try:
+            self.c = cc.load()
+        except cc.ContractUnavailable:
+            self.skipTest("codegen contract not available (set XPURT_CODEGEN_CONTRACT)")
+        if "V256D128_rvv" not in (self.c["rules"]["shareable_ops"].get(
+                "applies_to_backend_prefixes") or []):
+            self.skipTest("contract predates A28")
+
+    def test_rvv(self):
+        m = "yolov8_nano$dispatch_0_V256D128_rvv_conv2d_s8_pc_N1xIC3xIH160xIW160xOC16xOH80xOW80"
+        self.assertTrue(cc.op_shareable(m, "conv2d_s8_pc", self.c))
+        m = "dronet$dispatch_0_V256D128_rvv_conv2d_s8_N1xIC3xIH112xIW112xOC32xOH56xOW56"
+        self.assertTrue(cc.op_shareable(m, "conv2d_s8", self.c))
+        m = "yolov8_nano$dispatch_1_V256D128_rvv_silu_s8_n102400"
+        self.assertFalse(cc.op_shareable(m, "silu_s8", self.c))
+
+    def test_k3_pc_still_not_shareable(self):
+        m = "net$dispatch_3_rvv_k3_conv2d_s8_pc_N1xOC32"
+        self.assertFalse(cc.op_shareable(m, "conv2d_s8_pc", self.c))
+
 if __name__ == "__main__":
     unittest.main()
