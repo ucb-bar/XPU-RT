@@ -5,7 +5,8 @@
 
 A run directory holds what scripts/k3_walker_feedback/run_schedule_on_k3.sh copies (scheduled_*.json,
 *_trace.csv) and, if aggressor threads ran next to the walker (tools/memcontend -X), an aggressors.json:
-[{"cpus": [...], "read_gbps": per-thread GB/s, "write_gbps": per-thread GB/s}].
+[{"cpus": [...], "read_gbps": per-thread GB/s, "write_gbps": per-thread GB/s, "l2_resident": bool}]
+(l2_resident: the aggressor buffer fits its L2, so it loads memctn's L2 term q instead of DRAM pressure p).
 
 For every dispatch instance the model's slowdown is integrated over the instance's measured interval, from the
 dispatches that overlapped it in the trace and the aggressors (memctn's own harmonic time average: duration /
@@ -49,8 +50,11 @@ def run_predictions(run: Path, M: MC.MemModel, params: dict, T_iso: dict) -> dic
         for g in json.loads(ag.read_text()):
             for c in g["cpus"]:
                 k = kind_of_cpu(params, c)
-                p = g.get("read_gbps", 0.0) + M.pi_w.get(k, 0.0) * g.get("write_gbps", 0.0)
-                ext.append(MC.Demand(p=p, mu=0.0, kind=k, clusters=frozenset({M.cluster_of(c)}), q=0.0))
+                bw = g.get("read_gbps", 0.0) + M.pi_w.get(k, 0.0) * g.get("write_gbps", 0.0)
+                if g.get("l2_resident"):        # buffer fits the L2: operand traffic through it, no DRAM
+                    ext.append(MC.Demand(p=0.0, mu=0.0, kind=k, clusters=frozenset({M.cluster_of(c)}), q=bw))
+                else:
+                    ext.append(MC.Demand(p=bw, mu=0.0, kind=k, clusters=frozenset({M.cluster_of(c)}), q=0.0))
     items = []
     for e, t in zip(table, tr):
         if t["zero"] or t["dur"] <= 0:

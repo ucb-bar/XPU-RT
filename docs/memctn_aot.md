@@ -33,8 +33,9 @@ python scripts/memctn_aot_params.py --spec data/toplevel/networks_k3_mlp1600_dro
 - 412 sweep runs, ~4 min, board locked. Victims run in one process per CPU with interleaved solo runs, because
   A100 DRAM bandwidth changes with physical page placement from process to process (0.10-0.19 ns/B on CPU 8).
   Solo spread after that: <= 1 % X100, 2-13 % A100. Fit: median relative error 11 %, p90 46 % (saturated cases).
-- Fitted: `kappa` 26.2 GB/s (DRAM saturation is reached in the sweeps, so the knee is identified); `rho_l2`
-  2.2 (X100) / 0.92 (A100); `rho` 0.65 / 0.87; `pi_w` 0.53 / 0.60; `lam_l2` 0.55 / 0.30.
+- Fitted with a knee: `kappa` 26.2 GB/s (DRAM saturation is reached in the sweeps, so the knee is identified);
+  `rho_l2` 2.2 (X100) / 0.92 (A100); `rho` 0.65 / 0.87; `pi_w` 0.53 / 0.60; `lam_l2` 0.55 / 0.30. The file memctn
+  reads uses the curve's initial slope (`curve: linearized`, `kappa` -> inf, `kappa_fitted` kept): see below.
 - Controls: threads polling shared flags (the walker's idle workers) +1 % X100, +3 % A100; register-only compute
   next to 15 streaming cores: 0 %.
 - A100 threads register in `/proc/set_ai_thread` before they can be pinned to CPUs 8-15; a thread that pins
@@ -42,10 +43,82 @@ python scripts/memctn_aot_params.py --spec data/toplevel/networks_k3_mlp1600_dro
   unpinned main thread. Only `cycles` and `instructions` count on this kernel (no cache-miss events), so traffic
   is predicted and validated through timing.
 - Solving the 3-model workload with `heft_edf` and the AOT file gives the same makespan and 0 predicted misses;
-  the contention-aware decode takes 326 s against 14 s without it.
+  the contention-aware decode takes ~300 s against 14 s without it (1,950 single-op dispatches).
 
-Validation on real kernels (dronet-only and yolo-only walker schedules next to memcontend aggressors on the free
-cores: same L2, other L2, other kind, L2-resident, write) is in `runs` of the experiment and reported separately.
+## Validation on real kernels (K3, 2026-11-29)
+
+`scripts/k3_walker_feedback/run_memctn_corun.sh`: the dronet-only and yolov8_nano-only walker schedules
+(ModelBlaster c1315f8) run alone (3 runs each) and next to memcontend aggressors on the cores they leave free;
+`scripts/memctn_validate.py` compares the predicted and measured change of every op's duration (same op, same
+hart, contended run / median of the alone runs). 882 ops over 12 conditions; data: `data/memctn_aot/corun_validation_k3.json`.
+
+| parameter file | per-op MAE | bias | r |
+|---|---|---|---|
+| **memctn-AOT, real traffic, linearized curve (default)** | **0.163** | **-0.01** | 0.48 |
+| compulsory bytes, linearized curve | 0.182 | -0.06 | 0.40 |
+| no contention model (change = 1) | 0.225 | -0.22 | - |
+| real traffic, fitted knee kept | 0.557 | +0.51 | 0.64 |
+| real traffic, linear fit to <= 4 aggressors | 0.351 | +0.25 | 0.37 |
+
+| condition | measured | real traffic | compulsory |
+|---|---|---|---|
+| dronet, X100 same L2 (2 readers) | 1.14 | 1.20 | 1.13 |
+| dronet, X100 other L2 (4 readers) | 1.06 | 1.14 | 1.07 |
+| dronet, A100 other cluster (4 readers) | 1.14 | 1.11 | 1.06 |
+| dronet, A100 other cluster (4 writers) | 1.11 | 1.19 | 1.10 |
+| dronet, A100 same L2 (3 readers) | 1.17 | 1.09 | 1.05 |
+| dronet, 13 readers | 1.72 | 1.40 | 1.19 |
+| dronet, L2-resident readers on both L2s | 1.22 | 1.25 | 1.00 |
+| yolov8_nano, X100 same L2 | 1.07 | 1.36 | 1.34 |
+| yolov8_nano, X100 other L2 | 1.04 | 1.19 | 1.17 |
+| yolov8_nano, A100 other cluster | 1.07 | 1.12 | 1.09 |
+| yolov8_nano, 9 readers | 1.36 | 1.49 | 1.38 |
+| yolov8_nano, L2-resident readers | 1.07 | 1.04 | 1.00 |
+
+- The knee fitted on the sweeps sits at DRAM saturation, which real kernels next to each other do not reach;
+  kept, it over-predicts every co-run. Fitting with the knee (so the saturated sweeps are absorbed by the
+  curvature) and using the initial slope is the best of the variants; a linear fit lets the saturated sweeps
+  inflate the couplings (X100 `rho_l2` 7.8-11.9). memctn's own trace fits ran `kappa` to its bound for the same
+  reason.
+- Real traffic beats compulsory bytes mainly through the L2 term (L2-resident aggressors: 1.25 vs 1.00 predicted,
+  1.22 measured). Remaining error: same-L2 X100 sharing for yolov8_nano is over-predicted (1.36 vs 1.07).
+- On the 3-model walker itself (alone vs together) the measured changes (+1.5 % yolo, +5 % dronet) are below the
+  per-op noise, so those runs cannot rank the models.
+
+## Solver comparison
+
+**ModelBlaster 3-model workload on the K3** (`networks_k3_mlp1600_dronet480_yolo64_singletons_mbmain.json`,
+board runs, 2 each, all bit-exact; misses out of 100 / 30 / 4):
+
+| solver | solve | misses mlp / dronet / yolo | median actual - predicted |
+|---|---|---|---|
+| greedy | 13 s | 77-79 / 19-22 / 0 | +1.9-2.1 ms |
+| heft_edf | 14 s | 76-82 / 20-21 / 0 | +1.9-2.0 ms |
+| heft_edf + memctn-AOT | 304 s | 76-87 / 21-24 / 0 | +1.7-3.2 ms |
+| CP-SAT cold | 107 s | 97-98 / 28-29 / 4 | +10.0-10.4 ms |
+| CP-SAT warm-best (`XPURT_CPSAT_WARM=best`) | 112 s | 78-79 / 20-21 / 0 | +2.0-2.2 ms |
+| greedy + calibrated feedback (same build) | 13 s / round | 0 / 0-1 / 0 | ~0 |
+
+CP-SAT proves the makespan optimum (cold and warm-best alike) and the cold optimum is the worst table on the
+board: makespan has many optimal tables and nothing prefers the ones with slack where the 50 Hz networks need it.
+Contention between these networks is small (+1.5-5 %); the misses come from mlp_control / dronet queueing behind
+yolov8_nano on shared harts, which only calibrated feedback removes (scripts/k3_walker_feedback/README.md).
+
+**Dima's K3 stacks** (`data/k3_mmrt/specs`, profiles `data/k3_mmkopt/gen_iso`; `scripts/memctn_solver_compare.sh`),
+predicted by memctn re-timing with the board-fitted `mcm_params_v2.json` (4 hyperperiods, shedding on), worst
+node's missed-or-dropped %; data: `data/memctn_aot/stacks_solver_compare_retime.json`. Predictions, not board runs.
+
+| stack | greedy | heft_edf | heft_edf + memctn | CP-SAT cold | CP-SAT warm-best | auto + price auto |
+|---|---|---|---|---|---|---|
+| A declared | 12 (loco) | **0** | **0** | 18 (loco) | 12 (loco) | 40 (viplanner) |
+| B declared | 10 (loco) | **0** | **0** | 12 (loco) | 10 (loco) | 20 (viplanner) |
+| C2 declared | 100 (da2) | 100 (da2) | 100 (da2) | 80 (viplanner) | 100 (viplanner) | **60** (viplanner) |
+| A reduced | **0** | **0** | **0** | 2 | **0** | **0** |
+| B reduced | 2 | **0** | **0** | 18 (loco) | 2 | 6 (loco) |
+| C2 reduced | 4 (loco) | **0** | **0** | 14 (loco) | 4 (loco) | 16 (loco) |
+| solve time | ~2 s | ~2.5 s | 3-6 s | 6-22 s | 6-24 s | ~2.5 s |
+
+C2 at the declared rates is infeasible for every solver (DA-V2 dropped), as on the board.
 
 ## Assumptions
 

@@ -113,7 +113,10 @@
   }
  },
  "params": {
-  "kappa": 26.188733797719966,
+  "kappa": 1000000.0,
+  "kappa_fitted": 26.188733797719966,
+  "curve": "linearized",
+  "fit_max_aggressors": null,
   "mu_unit": {
    "CPU_P": 0.023343755714468725,
    "CPU_E": 0.040665182732981205
