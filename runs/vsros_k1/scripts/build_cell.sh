@@ -9,7 +9,7 @@
 #   /opt/ros/jazzy_prebuilt (ros2_k1_vs.o compiled there once).
 set -uo pipefail
 source /scratch2/dima/vsros_sweep/k1/env.sh
-FAM=$1; CFG=$2; CELL=k1v_${FAM}_${CFG}
+FAM=$1; CFG=$2; CELL=${PFX:-k1v}_${FAM}_${CFG}
 SPEC=$XPURT_ROOT/data/toplevel/vsros_k1/networks_$CELL.json
 B=$VS/bins/$CELL; mkdir -p $B $VS/logs/build
 LOG=$VS/logs/build/$CELL.log; : > $LOG
@@ -27,7 +27,7 @@ if [ ! -s $B/sched_$CELL.json ]; then
 fi
 # ---- XPU-RT walker build
 cd $MB_ROOT
-STG=""; for m in ${MODELS//,/ }; do STG="$STG --staged-ir $m:$MB_ROOT/build/k1/$m/int8"; done
+STG=""; for m in ${MODELS//,/ }; do STG="$STG --staged-ir $m:$MB_ROOT/build/${STAGE:-k1}/$m/int8"; done
 MB_XPURT_BUILD_ONLY=1 timeout 3600 bash scripts/run_xpurt_k1.sh --schedule $B/sched_$CELL.json \
     --models $MODELS --backends rvv_x60,rvv_x60 --quant int8 --jobs 8 $STG >> $LOG 2>&1 \
     || { echo "$CELL XPURT_BUILD_FAIL"; tail -8 $LOG; exit 1; }

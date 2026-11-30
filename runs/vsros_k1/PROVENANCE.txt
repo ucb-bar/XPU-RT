@@ -1,8 +1,8 @@
-vsros_sweep K1 provenance, written 2026-11-29T10:16:57+00:00
+vsros_sweep K1 provenance, written 2026-11-30T03:28:27+00:00
 == code
-/scratch2/dima/vsros_sweep/k1/xpurt: branch vsros-k1 HEAD 87e9d775d4ca8691d00be571907ab112f2738b77 (cpsat warm-best: XPURT_CPSAT_FALLBACK=hint returns the hint when CP-SAT finds no schedule within the cap)
+/scratch2/dima/vsros_sweep/k1/xpurt: branch vsros-k1 HEAD 7d5f5bd03fcd5b8734a8a79c4b057a879c9b6c8e (vsros_sweep K1: A5 default and A6 tuned ROS 2 arms (harness, placement rule, scripts, provenance))
   tracked changes: 0
-/scratch2/dima/vsros_sweep/k1/modelblaster: branch vsros-k1 HEAD 51e4f1bcac6048d978e983a9395f7a3e695daec4 (harness_k3ir: README, gate scripts and plan tools)
+/scratch2/dima/vsros_sweep/k1/modelblaster: branch vsros-k1 HEAD a3aa4e5638446a30f988e3c9f78d13af90d1635f (A21: fp16 islands for any network (island list via --fp16-ops @file / MB_FP16_ISLANDS; silu/sigmoid/maxpool2d/batchnorm2d fp16 island simulators; promoted batchnorm2d stores float16 scale/bias))
   tracked changes: 0
 XPU-RT 4a86c2b = k3-models-sched-fixes (clean ucb-bar/XPU-RT history); ModelBlaster 51e4f1bc = k3-models-xpurt (the pin's line). Worktrees made with git worktree add from /scratch2/dima/land/{XPU-RT,modelblaster}.
 ViNT (not used: int8 extract fails on the clean tree): upstream visualnav-transformer dca7981
@@ -11,46 +11,119 @@ CROSS /scratch2/dima/misc_sw/merlin/riscv-tools-spacemit/spacemit-toolchain-linu
 python /scratch2/dima/k3_rt/venv/bin/python (Python 3.11.18); ortools 9.15.6755
 board g++: g++ (Bianbu 14.2.0-19ubuntu2bb3) 14.2.0
 == study scripts (md5)
+6d7954ced3290254fecb5f63feeae050  scripts/a21_prof.sh
+b5900ade758ef611d08a2f26e4064c79  scripts/a24_campaign.sh
 ac10480c494156bbec705a0bd88651d8  scripts/after_a1b.sh
 091f1221313d942dbbc9b62ece47b385  scripts/after_a1.sh
-bd551c62c1ff96d8ad1dfd6e93207b96  scripts/build_cell.sh
-8e7d3526f00b2b2daefa2392b040bd91  scripts/build_cpsat.sh
+a03352ae6252d4670e33ead66391b0ce  scripts/after_a5b.sh
+6abc49d4a7d2707dbb35d14071303500  scripts/after_a5.sh
+014a0c4ece1832358ebe252660e54149  scripts/arb_campaign.sh
+edc7ee3f0ea9da3bb0892845a669e09e  scripts/arb_job_clean.sh
+d34059faf29b02109df92025c3e5c623  scripts/arb_job_prep.sh
+c3bd00b330a7e6807ec8f23fe222044b  scripts/arb_job_run.sh
+b9655434af708cdd1f37a2cacd504e35  scripts/arb_prof_widths.sh
+5b66a0229c185c02f249298e9dea83ab  scripts/arb_session.sh
+d2d3fcbc464eea236c27ae4327f570c7  scripts/build_cell.sh
+5cce23af0ca52eae4b3179daf895979f  scripts/build_cpsat.sh
+3c84a9f4bf13bcffb40d9751cae4c9c9  scripts/build_tuned.sh
+1405354408762d8af0ffb4da4d7cff10  scripts/campaign_a5.sh
+59d3ea6a5be81ccf5ecc8205d994087c  scripts/campaign_a8b.sh
+decff7d66a3b492b00d0e8bf3d66ff4a  scripts/campaign_a8.sh
+ef806a85fde356e600b3983eb4fee83a  scripts/campaign_full.sh
 4591b7863fa88878929eb57a077e590f  scripts/campaign.sh
 d4bc2607b293c7b16eaca4434bdf381c  scripts/cpsat_build_all.sh
+02c81cb48a7fe82d34b48ab550dd0b54  scripts/depth_a23.sh
 d4769802f502e4e12f789e4bc8602b90  scripts/host_build_all.sh
 ae8b46a6d6e22b21d7b4f3800458ef36  scripts/idle_check.sh
+83fd7556ea2bc444563a4cd036589ef9  scripts/link_ros_from_cpsat.sh
 92d8812ab000e6d597aa38280bd6c027  scripts/presolve.sh
+b361b075a07bc6d59b7b769646b3fce4  scripts/profile_a8.sh
 0561521a2a3843129e0b844171d77e26  scripts/profile_all.sh
+9848975bda17ce8d336e3084feafbc86  scripts/profile_fd128.sh
+dd04aeb12143635bb087aac0865afeea  scripts/profile_widths.sh
 028a90528cb1ace6b35fb3356cbb0c73  scripts/provenance.sh
-512d0b2594a75b96f002cf62ea4ca30d  scripts/reparse_all.sh
-60c7ed5e65161f26d21c2637b18054cc  scripts/run_cell.sh
-482b4e9caa28ede3e82a1d3382f627a5  scripts/analyze.py
+65bfa1b0244a1ea3cf9049631d5e8d66  scripts/reparse_all.sh
+f02980088ec3e13ac4f1aa718917175f  scripts/reparse_static.sh
+4c9660e47850f9c4d393f8c9ca5fc58a  scripts/rerun_depth_full.sh
+8bc67aa7ea690fc295b722a8670ad5e6  scripts/run_cell.sh
+fafd1e1ffa10b12b304d0e85ced7c7f4  scripts/run_session.sh
+470b80d78308e104066d8eed75fa3cd0  scripts/spot_a11_k1.sh
+b8272b9aedb4ede4556186892ba8d7a1  scripts/trained_latency.sh
+914a766cb8fdbdc8c843024f67b920d8  scripts/analyze.py
 5c931fb3065081fc88086ca6d244fee7  scripts/compare_sets.py
-b4d012792fa95d1ed4817e215980b603  scripts/mk_ros_registry.py
-04092be5839261e1e886f186628416ed  scripts/mk_specs_k1_a1.py
-13fc4f58f55c7ca8bfc657f43aab9864  scripts/mk_specs_k1.py
-8502863e27a46423f3644a9c112f9c2c  scripts/parse_run.py
-ce252ce368d97014a7ef1289d18b8d03  scripts/ros_nets.py
-39305eac4d8cc998e684805c11565e94  ros/ros2_k1_vs.cpp
+7af1c058cfe6487c7e2dfe82af94ee08  scripts/depth_feasibility.py
+b4d012792fa95d1ed4817e215980b603  scripts/mk_ros_registry_preA13a.py
+1dc9bbd15d7ae81f94541a1ef4ba6ea1  scripts/mk_ros_registry.py
+5581c4ec532f032f615d152e42b68a84  scripts/mk_specs_k1_a1.py
+07ff60f8eb733acba67765ff9137a220  scripts/mk_specs_k1.py
+cc44f350d78b6ae646d11e001e536994  scripts/parse_run_preA13a.py
+0037dce1875ea5bd981476246c05e1b1  scripts/parse_run.py
+d5bdc077d9740aa6303eceb56791655e  scripts/profile_from_log.py
+df33e5455d1f9b4ee4088ee22dabdc23  scripts/ros_nets.py
+ceede1b0ae3c20908ead59a31e75adf5  scripts/set_depth_periods.py
+9ec890f27ea801d862eab401f4721dd2  scripts/tuned_place.py
+061629325be11c6641a6bae5f6ef6834  ros/ros2_k1_vs.cpp
 8c1f525da60000363df5959f37fcc2a1  env.sh
 == specs (md5)
+c57da75fdd8e98d52a6e849db291b879  networks_k1a24_3net_full.json
+524b21ca6cf35c0150397dd0dc107e85  networks_k1a24_3net_hetero.json
+ae1079d5160f63a5098c3b9da5b1fa29  networks_k1a24_3net_quad.json
+fd88e2888fab225b4280fd4af07529c3  networks_k1a24_control_mix_full.json
+64c6ae0328b22966cf238404c864a57c  networks_k1a24_control_mix_hetero.json
+84dfd0d0f5d2460c1786821cca991389  networks_k1a24_control_mix_quad.json
+fc8db1de13bb8027058740567da670d4  networks_k1a8_3net_full.json
+da48195dabcd1d906c89a8f377403459  networks_k1a8_3net_hetero.json
+c1e7eda4971e2eb90241ddd7a4222cdf  networks_k1a8_3net_quad.json
+8b3d88dec5899f121adc0175f8d0c6de  networks_k1a8_bimodal_full.json
+931513f923edfd257e9ca94b4fb8e5d4  networks_k1a8_bimodal_hetero.json
+3dfc9fb427272f79b99db3cd855ebeda  networks_k1a8_bimodal_quad.json
+74207730e5453369ee0366866857a197  networks_k1a8_control_mix_full.json
+0060eea6a878db74e2ca5d8a94c5b814  networks_k1a8_control_mix_hetero.json
+8307cb7e5439ce0b77ccafac01161fad  networks_k1a8_control_mix_quad.json
+95af09adeed5126f9c3f7c0fe4c1029d  networks_k1a8_depth_contended_full.json
+89beb7290235375ed9a0b52e0a754d30  networks_k1a8_depth_contended_hetero.json
+01d3986158b54171573cdc6ccb22b96c  networks_k1a8_depth_contended_quad.json
+6d3c8a58da15576b41c2dc62b19bfffc  networks_k1a8_perception_heavy_full.json
+07153b8dbb1ea5982fc67deb7252c38c  networks_k1a8_perception_heavy_hetero.json
+89ad8f23c53b9827c8f67ffad96497d0  networks_k1a8_perception_heavy_quad.json
+8e513b1a795300ef6b0280a4769321ee  networks_k1a8_saturation_full.json
+f1567c74dc58ef00e5a9c03af9dff24a  networks_k1a8_saturation_hetero.json
+53702d91d76fb3a3061dc0dec5cf6e0c  networks_k1a8_saturation_quad.json
+2eebdefaef305a2f4130b1bc18ebf584  networks_k1a8_scale_ladder_full.json
+b3f3c166efb935ea2a565e664db37a34  networks_k1a8_scale_ladder_hetero.json
+b9f01d4756f1e80c6599c305d96b5a9e  networks_k1a8_scale_ladder_quad.json
+b65ae0cf7eb30de2338a81c278da9ada  networks_k1a8_tight_loop_hot_full.json
+0db327a1d7e8263358910568a1827aa1  networks_k1a8_tight_loop_hot_hetero.json
+076df021cfa87a3e0c06c5f767c6b5be  networks_k1a8_tight_loop_hot_quad.json
+e997f3b385a2d69e032714f5f9d3b407  networks_k1v_3net_full.json
 e1acfd2cfe78065f48db7fc9afc9d9ed  networks_k1v_3net_hetero.json
 40e2968906ac6293351eba349cbc49e1  networks_k1v_3net_quad.json
+41fd9e45f87629f60a95949ca120430a  networks_k1v_bimodal_full.json
 04b9dad18ad6c40220b3b5d543ef21b2  networks_k1v_bimodal_hetero.json
 5f645ce9a9c276c0f669d515634c96a1  networks_k1v_bimodal_quad.json
+82c6ed7e157d070edcc7a7aa8893ba28  networks_k1v_control_mix_full.json
 725a21331a57f713e19ce2fe8cfa8b1a  networks_k1v_control_mix_hetero.json
 469a65c6499c2d50150b89c28baadca8  networks_k1v_control_mix_quad.json
+6f059e7caa4a01b26c2b7b1faa93c454  networks_k1v_depth_contended_full.json
 a7464f41af9e02705fcfc8b4810f870c  networks_k1v_depth_contended_hetero.json
 269b2e6aef8e16cc6a11216310f78f85  networks_k1v_depth_contended_quad.json
+1cb9647e6f427868a33951fa3b5203d1  networks_k1v_perception_heavy_full.json
 266032c3837e2f5de67cf7b7b5168f90  networks_k1v_perception_heavy_hetero.json
 0346218b5c49df06a6a66979cce52b32  networks_k1v_perception_heavy_quad.json
+211de1af576af4612eb259cc776bf515  networks_k1v_saturation_full.json
 740654969234a7def28af246259fa108  networks_k1v_saturation_hetero.json
 8a495dfd03f3f4bda1fabe3f927fbe8c  networks_k1v_saturation_quad.json
+9477f77847cf2669f2fae0ebf2246b70  networks_k1v_scale_ladder_full.json
 a2483d737060013f5e4da12a1fbf59bc  networks_k1v_scale_ladder_hetero.json
 4b2fcbd9feb293b37c43f71ad34d9626  networks_k1v_scale_ladder_quad.json
+227b57a63585593047398bd8f8fc4eb8  networks_k1v_tight_loop_hot_full.json
 ac712a1f544892e1668498c31a78fbf2  networks_k1v_tight_loop_hot_hetero.json
 d3eca5af5771ece01c9dfe889fa81b60  networks_k1v_tight_loop_hot_quad.json
+5b647aa31c795950839f4cd0ae974a9a  periods_table_full.json
 757da50ee8d160302cd4636272a6ca03  periods_table.json
+84c322b3708c0e18ac34d91758b95f3e  periods_table_k1a24_3net_control_mix.json
+bd7c8000311b6bb820d0fbe15613ab2e  periods_table_k1a8_3net_bimodal_control_mix_depth_contended_perception_heavy_saturation.json
+ce2511e4d302dc2cbf35d0505fcae967  periods_table_k1a8_scale_ladder_tight_loop_hot.json
 == profiles (solver inputs; md5)
 6cfcc3f982bf9be1e18afb28e7c24858  profile/rvv_x60_c0/spacemit_x60/dronet/dronet.int8/dronet_spacemit_x60_rvv_x60_c0_dronet.int8/topo_0/results.csv
 c87c478fbd035a32b4133eafbb2d7569  profile/rvv_x60_c0/spacemit_x60/dronet_sb/dronet_sb.int8/dronet_sb_spacemit_x60_rvv_x60_c0_dronet_sb.int8/topo_0/results.csv
@@ -157,124 +230,211 @@ ea0bd1680e49c842bfda44b9a8e4afe7  mlp_control_sf/int8/io.npz
 544f2bb423626f9f8bc6c863cdbc27f0  yolov8_nano_sf/int8/io.npz
 a3514889c1628c0e40be2626d5af948a  yolov8_nano_sh/int8/io.npz
 == binaries
+-- k1a24_3net_full
+  ros (board-linked): 1cfc9944c5846adc5d9adf996d559e24  ros2_k1a24_3net_full
+  ros objects (= walker build objects, md5 in bins/k1a24_3net_full/ros_objs/objs.md5): add6c54bd1c40c238ba3697128f09aad
+-- k1a24_3net_hetero
+  ros (board-linked): 1cfc9944c5846adc5d9adf996d559e24  ros2_k1a24_3net_hetero
+  ros objects (= walker build objects, md5 in bins/k1a24_3net_hetero/ros_objs/objs.md5): add6c54bd1c40c238ba3697128f09aad
+-- k1a24_3net_quad
+  ros (board-linked): 1cfc9944c5846adc5d9adf996d559e24  ros2_k1a24_3net_quad
+  ros objects (= walker build objects, md5 in bins/k1a24_3net_quad/ros_objs/objs.md5): add6c54bd1c40c238ba3697128f09aad
+-- k1a24_control_mix_full
+  ros (board-linked): edc4a93b80060ab4be3c1ef4c76e2137  ros2_k1a24_control_mix_full
+  ros objects (= walker build objects, md5 in bins/k1a24_control_mix_full/ros_objs/objs.md5): 440f69cd8e3e01ff3f991d1e7edaaf05
+-- k1a24_control_mix_hetero
+  ros (board-linked): edc4a93b80060ab4be3c1ef4c76e2137  ros2_k1a24_control_mix_hetero
+  ros objects (= walker build objects, md5 in bins/k1a24_control_mix_hetero/ros_objs/objs.md5): 440f69cd8e3e01ff3f991d1e7edaaf05
+-- k1a24_control_mix_quad
+  ros (board-linked): edc4a93b80060ab4be3c1ef4c76e2137  ros2_k1a24_control_mix_quad
+  ros objects (= walker build objects, md5 in bins/k1a24_control_mix_quad/ros_objs/objs.md5): 440f69cd8e3e01ff3f991d1e7edaaf05
+-- k1a8_3net_full
+  ros (board-linked): 36b64f2fc6582998c87acde675ac410b  ros2_k1a8_3net_full
+  ros objects (= walker build objects, md5 in bins/k1a8_3net_full/ros_objs/objs.md5): d4fbef173e3353c5cbcb1c27b5db6aff
+-- k1a8_3net_hetero
+  ros (board-linked): 36b64f2fc6582998c87acde675ac410b  ros2_k1a8_3net_hetero
+  ros objects (= walker build objects, md5 in bins/k1a8_3net_hetero/ros_objs/objs.md5): d4fbef173e3353c5cbcb1c27b5db6aff
+-- k1a8_3net_quad
+  ros (board-linked): 36b64f2fc6582998c87acde675ac410b  ros2_k1a8_3net_quad
+  ros objects (= walker build objects, md5 in bins/k1a8_3net_quad/ros_objs/objs.md5): d4fbef173e3353c5cbcb1c27b5db6aff
+-- k1a8_bimodal_full
+  ros (board-linked): 
+  ros objects (= walker build objects, md5 in bins/k1a8_bimodal_full/ros_objs/objs.md5): 
+-- k1a8_bimodal_hetero
+  ros (board-linked): 4e20e58b8d2b235f9a2fe4617b2a9d11  ros2_k1a8_bimodal_hetero
+  ros objects (= walker build objects, md5 in bins/k1a8_bimodal_hetero/ros_objs/objs.md5): 1844857424457ca002fc4fc4f0525f91
+-- k1a8_bimodal_quad
+  ros (board-linked): 
+  ros objects (= walker build objects, md5 in bins/k1a8_bimodal_quad/ros_objs/objs.md5): 
+-- k1a8_control_mix_full
+  ros (board-linked): 86b7fabc3a5f3025ce805aa0d881b7d7  ros2_k1a8_control_mix_full
+  ros objects (= walker build objects, md5 in bins/k1a8_control_mix_full/ros_objs/objs.md5): 46ebbc5774fa36d0c026dfe3ffc9355e
+-- k1a8_control_mix_hetero
+  ros (board-linked): 86b7fabc3a5f3025ce805aa0d881b7d7  ros2_k1a8_control_mix_hetero
+  ros objects (= walker build objects, md5 in bins/k1a8_control_mix_hetero/ros_objs/objs.md5): 46ebbc5774fa36d0c026dfe3ffc9355e
+-- k1a8_depth_contended_full
+  ros (board-linked): ac1f30aed9d0467857a6cf0e13b52b77  ros2_k1a8_depth_contended_full
+  ros objects (= walker build objects, md5 in bins/k1a8_depth_contended_full/ros_objs/objs.md5): f63dbd7460696a10b5119d2ae329b36d
+-- k1a8_perception_heavy_full
+  ros (board-linked): 829dd99d0b656a18615fb17c5ef3e42c  ros2_k1a8_perception_heavy_full
+  ros objects (= walker build objects, md5 in bins/k1a8_perception_heavy_full/ros_objs/objs.md5): c7dac32af8fb4b1a7055c9249b5d19bf
+-- k1a8_perception_heavy_hetero
+  ros (board-linked): 829dd99d0b656a18615fb17c5ef3e42c  ros2_k1a8_perception_heavy_hetero
+  ros objects (= walker build objects, md5 in bins/k1a8_perception_heavy_hetero/ros_objs/objs.md5): c7dac32af8fb4b1a7055c9249b5d19bf
+-- k1a8_saturation_full
+  ros (board-linked): 36c2395d76f58a9c2dc4231f9308e571  ros2_k1a8_saturation_full
+  ros objects (= walker build objects, md5 in bins/k1a8_saturation_full/ros_objs/objs.md5): 0af53c90d64eba0ec912e14a31b67c58
+-- k1a8_saturation_hetero
+  ros (board-linked): 36c2395d76f58a9c2dc4231f9308e571  ros2_k1a8_saturation_hetero
+  ros objects (= walker build objects, md5 in bins/k1a8_saturation_hetero/ros_objs/objs.md5): 0af53c90d64eba0ec912e14a31b67c58
+-- k1a8_scale_ladder_full
+  ros (board-linked): 196f6cb4af779676295a28a3d5bc1a68  ros2_k1a8_scale_ladder_full
+  ros objects (= walker build objects, md5 in bins/k1a8_scale_ladder_full/ros_objs/objs.md5): c7fa03a896b2f95827babe470f05db26
+-- k1a8_scale_ladder_hetero
+  ros (board-linked): 196f6cb4af779676295a28a3d5bc1a68  ros2_k1a8_scale_ladder_hetero
+  ros objects (= walker build objects, md5 in bins/k1a8_scale_ladder_hetero/ros_objs/objs.md5): c7fa03a896b2f95827babe470f05db26
+-- k1a8_scale_ladder_quad
+  ros (board-linked): 196f6cb4af779676295a28a3d5bc1a68  ros2_k1a8_scale_ladder_quad
+  ros objects (= walker build objects, md5 in bins/k1a8_scale_ladder_quad/ros_objs/objs.md5): c7fa03a896b2f95827babe470f05db26
+-- k1a8_tight_loop_hot_full
+  ros (board-linked): 2b48a741f91938a0fd45ab285014f547  ros2_k1a8_tight_loop_hot_full
+  ros objects (= walker build objects, md5 in bins/k1a8_tight_loop_hot_full/ros_objs/objs.md5): 4d647c33b84349168a7959c4af2a6e93
+-- k1a8_tight_loop_hot_hetero
+  ros (board-linked): 2b48a741f91938a0fd45ab285014f547  ros2_k1a8_tight_loop_hot_hetero
+  ros objects (= walker build objects, md5 in bins/k1a8_tight_loop_hot_hetero/ros_objs/objs.md5): 4d647c33b84349168a7959c4af2a6e93
+-- k1a8_tight_loop_hot_quad
+  ros (board-linked): 2b48a741f91938a0fd45ab285014f547  ros2_k1a8_tight_loop_hot_quad
+  ros objects (= walker build objects, md5 in bins/k1a8_tight_loop_hot_quad/ros_objs/objs.md5): 4d647c33b84349168a7959c4af2a6e93
+-- k1v_3net_full
+  ros (board-linked): 8a822473abb90d4e694fc2efe5e721a2  ros2_k1v_3net_full
+  ros objects (= walker build objects, md5 in bins/k1v_3net_full/ros_objs/objs.md5): d61933ce3d2496171f5a21bb0d90392c
 -- k1v_3net_hetero
 382f143a9649777628019025c0d700c9  bins/k1v_3net_hetero/xpurt_k1v_3net_hetero
 969b5b0e386768cb6cc7b101cec62583  bins/k1v_3net_hetero/sched_k1v_3net_hetero.json
-  ros (board-linked): cd8fe2b5334c4903b90efb8baa978ee3  ros2_k1v_3net_hetero
+  ros (board-linked): 8a822473abb90d4e694fc2efe5e721a2  ros2_k1v_3net_hetero
   ros objects (= walker build objects, md5 in bins/k1v_3net_hetero/ros_objs/objs.md5): d61933ce3d2496171f5a21bb0d90392c
 -- k1v_3net_quad
 f0c82c8884c8c3fafc9b285f85f4ffeb  bins/k1v_3net_quad/xpurt_k1v_3net_quad
 f9ac1daac5ca66c642f7336e187eaf7a  bins/k1v_3net_quad/sched_k1v_3net_quad.json
-  ros (board-linked): cd8fe2b5334c4903b90efb8baa978ee3  ros2_k1v_3net_quad
+  ros (board-linked): 8a822473abb90d4e694fc2efe5e721a2  ros2_k1v_3net_quad
   ros objects (= walker build objects, md5 in bins/k1v_3net_quad/ros_objs/objs.md5): d61933ce3d2496171f5a21bb0d90392c
+-- k1v_bimodal_full
+  ros (board-linked): 9e4e9084be7cbb1973b6193a89a1804e  ros2_k1v_bimodal_full
+  ros objects (= walker build objects, md5 in bins/k1v_bimodal_full/ros_objs/objs.md5): 2e3ba587bfae5b1d297e7824d30ed3f9
 -- k1v_bimodal_hetero
 505351b36add0d7649e52a59bbd3f0ce  bins/k1v_bimodal_hetero/xpurt_k1v_bimodal_hetero
 45270c8af5dda64a404a134530c7f9a2  bins/k1v_bimodal_hetero/sched_k1v_bimodal_hetero.json
-  ros (board-linked): 8214431124345a45886b5cd22fe222f2  ros2_k1v_bimodal_hetero
+  ros (board-linked): 9e4e9084be7cbb1973b6193a89a1804e  ros2_k1v_bimodal_hetero
   ros objects (= walker build objects, md5 in bins/k1v_bimodal_hetero/ros_objs/objs.md5): 2e3ba587bfae5b1d297e7824d30ed3f9
 -- k1v_bimodal_quad
 f0bb34108ce753e107053e305d252a4f  bins/k1v_bimodal_quad/xpurt_k1v_bimodal_quad
 d0d0be998364cbb1f1f620589a048ca1  bins/k1v_bimodal_quad/sched_k1v_bimodal_quad.json
-  ros (board-linked): 8214431124345a45886b5cd22fe222f2  ros2_k1v_bimodal_quad
+  ros (board-linked): 9e4e9084be7cbb1973b6193a89a1804e  ros2_k1v_bimodal_quad
   ros objects (= walker build objects, md5 in bins/k1v_bimodal_quad/ros_objs/objs.md5): 2e3ba587bfae5b1d297e7824d30ed3f9
+-- k1v_control_mix_full
+  ros (board-linked): 5e0c9fc0db26c862938ff738a114c523  ros2_k1v_control_mix_full
+  ros objects (= walker build objects, md5 in bins/k1v_control_mix_full/ros_objs/objs.md5): aa916036d4bbd80bb5bbc3fcbdd4c679
 -- k1v_control_mix_hetero
 bdeee69aa855f33acda6894f251dee4f  bins/k1v_control_mix_hetero/xpurt_k1v_control_mix_hetero
 1206a76230020a28cf8bff75fa3e387a  bins/k1v_control_mix_hetero/sched_k1v_control_mix_hetero.json
-  ros (board-linked): 21f7af86b219dccd7e3502191e430d9e  ros2_k1v_control_mix_hetero
+  ros (board-linked): 5e0c9fc0db26c862938ff738a114c523  ros2_k1v_control_mix_hetero
   ros objects (= walker build objects, md5 in bins/k1v_control_mix_hetero/ros_objs/objs.md5): aa916036d4bbd80bb5bbc3fcbdd4c679
 -- k1v_control_mix_quad
 850f1df8da746d0a2fe18a19210ce30f  bins/k1v_control_mix_quad/xpurt_k1v_control_mix_quad
 0fff24f055fbd5d5c9bb3cc50037530c  bins/k1v_control_mix_quad/sched_k1v_control_mix_quad.json
-  ros (board-linked): 21f7af86b219dccd7e3502191e430d9e  ros2_k1v_control_mix_quad
+  ros (board-linked): 5e0c9fc0db26c862938ff738a114c523  ros2_k1v_control_mix_quad
   ros objects (= walker build objects, md5 in bins/k1v_control_mix_quad/ros_objs/objs.md5): aa916036d4bbd80bb5bbc3fcbdd4c679
+-- k1v_depth_contended_full
+  ros (board-linked): 03b08badb7d885fd4c2cbbabf0651d07  ros2_k1v_depth_contended_full
+  ros objects (= walker build objects, md5 in bins/k1v_depth_contended_full/ros_objs/objs.md5): 5f45c9f72ff4c22b1cd73a1c79d23bc9
 -- k1v_depth_contended_hetero
 dfc487016bd9b76943852b486995deb0  bins/k1v_depth_contended_hetero/xpurt_k1v_depth_contended_hetero
 b934e79e2e7bd477b79e68e186edb907  bins/k1v_depth_contended_hetero/sched_k1v_depth_contended_hetero.json
-  ros (board-linked): 384ba102ae253d04d3456325d14d2e2f  ros2_k1v_depth_contended_hetero
+  ros (board-linked): 03b08badb7d885fd4c2cbbabf0651d07  ros2_k1v_depth_contended_hetero
   ros objects (= walker build objects, md5 in bins/k1v_depth_contended_hetero/ros_objs/objs.md5): 5f45c9f72ff4c22b1cd73a1c79d23bc9
 -- k1v_depth_contended_quad
 d2c8ae17b800464aa6264d8941dc0846  bins/k1v_depth_contended_quad/xpurt_k1v_depth_contended_quad
 a2c8b5d763f6b701eb9c85d3425c0996  bins/k1v_depth_contended_quad/sched_k1v_depth_contended_quad.json
-  ros (board-linked): 384ba102ae253d04d3456325d14d2e2f  ros2_k1v_depth_contended_quad
+  ros (board-linked): 03b08badb7d885fd4c2cbbabf0651d07  ros2_k1v_depth_contended_quad
   ros objects (= walker build objects, md5 in bins/k1v_depth_contended_quad/ros_objs/objs.md5): 5f45c9f72ff4c22b1cd73a1c79d23bc9
+-- k1v_perception_heavy_full
+  ros (board-linked): ce4df06a1633b49da118ed4b3511b6ab  ros2_k1v_perception_heavy_full
+  ros objects (= walker build objects, md5 in bins/k1v_perception_heavy_full/ros_objs/objs.md5): 002b878ea5981a8dc442a118affb46cb
 -- k1v_perception_heavy_hetero
 5f2d2fd9a49680c29d467693d42d159f  bins/k1v_perception_heavy_hetero/xpurt_k1v_perception_heavy_hetero
 07adcd9e196683277ba9a6944d3fc2b8  bins/k1v_perception_heavy_hetero/sched_k1v_perception_heavy_hetero.json
-  ros (board-linked): a25136366e683fed63f376d510d28888  ros2_k1v_perception_heavy_hetero
+  ros (board-linked): ce4df06a1633b49da118ed4b3511b6ab  ros2_k1v_perception_heavy_hetero
   ros objects (= walker build objects, md5 in bins/k1v_perception_heavy_hetero/ros_objs/objs.md5): 002b878ea5981a8dc442a118affb46cb
 -- k1v_perception_heavy_quad
 9ccc0180ba6558e6abca8ac3d96a9304  bins/k1v_perception_heavy_quad/xpurt_k1v_perception_heavy_quad
 5a29d81dd6107419ab0115165e5d770e  bins/k1v_perception_heavy_quad/sched_k1v_perception_heavy_quad.json
-  ros (board-linked): a25136366e683fed63f376d510d28888  ros2_k1v_perception_heavy_quad
+  ros (board-linked): ce4df06a1633b49da118ed4b3511b6ab  ros2_k1v_perception_heavy_quad
   ros objects (= walker build objects, md5 in bins/k1v_perception_heavy_quad/ros_objs/objs.md5): 002b878ea5981a8dc442a118affb46cb
+-- k1v_saturation_full
+  ros (board-linked): 6ac7e4dcc2d12ba3d6a628fa193d49b5  ros2_k1v_saturation_full
+  ros objects (= walker build objects, md5 in bins/k1v_saturation_full/ros_objs/objs.md5): 5a8b45c95bbc227818da73665a626323
 -- k1v_saturation_hetero
 5db356652b4e44225d091e3fe27ddce3  bins/k1v_saturation_hetero/xpurt_k1v_saturation_hetero
 76c324e868d22ae6327ea1e909f31857  bins/k1v_saturation_hetero/sched_k1v_saturation_hetero.json
-  ros (board-linked): 02f0f65de335497c9ca8aef2dec0b44c  ros2_k1v_saturation_hetero
+  ros (board-linked): 6ac7e4dcc2d12ba3d6a628fa193d49b5  ros2_k1v_saturation_hetero
   ros objects (= walker build objects, md5 in bins/k1v_saturation_hetero/ros_objs/objs.md5): 5a8b45c95bbc227818da73665a626323
 -- k1v_saturation_quad
 eac5e01b3268ab523d08977216c70d16  bins/k1v_saturation_quad/xpurt_k1v_saturation_quad
 e987c277631a7597a598cd15f76038f7  bins/k1v_saturation_quad/sched_k1v_saturation_quad.json
-  ros (board-linked): 02f0f65de335497c9ca8aef2dec0b44c  ros2_k1v_saturation_quad
+  ros (board-linked): 6ac7e4dcc2d12ba3d6a628fa193d49b5  ros2_k1v_saturation_quad
   ros objects (= walker build objects, md5 in bins/k1v_saturation_quad/ros_objs/objs.md5): 5a8b45c95bbc227818da73665a626323
+-- k1v_scale_ladder_full
+  ros (board-linked): 2b505b484f4b7ea81e913d2203406c6f  ros2_k1v_scale_ladder_full
+  ros objects (= walker build objects, md5 in bins/k1v_scale_ladder_full/ros_objs/objs.md5): 108ebd294c37e9192c9f4f46ab82f27c
 -- k1v_scale_ladder_hetero
 af78574248c09e0f457c2dc4c323aed6  bins/k1v_scale_ladder_hetero/xpurt_k1v_scale_ladder_hetero
 8a6435e3a28622e5eddd9b26de210b87  bins/k1v_scale_ladder_hetero/sched_k1v_scale_ladder_hetero.json
-  ros (board-linked): b492c3ae15e5ad112b0d801196f89e07  ros2_k1v_scale_ladder_hetero
+  ros (board-linked): 2b505b484f4b7ea81e913d2203406c6f  ros2_k1v_scale_ladder_hetero
   ros objects (= walker build objects, md5 in bins/k1v_scale_ladder_hetero/ros_objs/objs.md5): 108ebd294c37e9192c9f4f46ab82f27c
 -- k1v_scale_ladder_quad
 eb645f7944f1540059abd3146449c329  bins/k1v_scale_ladder_quad/xpurt_k1v_scale_ladder_quad
 bccbfc3bbcdc946b42f452da7f5cd829  bins/k1v_scale_ladder_quad/sched_k1v_scale_ladder_quad.json
-  ros (board-linked): b492c3ae15e5ad112b0d801196f89e07  ros2_k1v_scale_ladder_quad
+  ros (board-linked): 2b505b484f4b7ea81e913d2203406c6f  ros2_k1v_scale_ladder_quad
   ros objects (= walker build objects, md5 in bins/k1v_scale_ladder_quad/ros_objs/objs.md5): 108ebd294c37e9192c9f4f46ab82f27c
+-- k1v_tight_loop_hot_full
+  ros (board-linked): c9833172544a9db98b686914849b395c  ros2_k1v_tight_loop_hot_full
+  ros objects (= walker build objects, md5 in bins/k1v_tight_loop_hot_full/ros_objs/objs.md5): 37e30d3b493eabd4f732a7aa61f668a0
 -- k1v_tight_loop_hot_hetero
 59cdd3d67b9e3917321153222a75abef  bins/k1v_tight_loop_hot_hetero/xpurt_k1v_tight_loop_hot_hetero
 4fcc03322b382941e71244136d966fa7  bins/k1v_tight_loop_hot_hetero/sched_k1v_tight_loop_hot_hetero.json
-  ros (board-linked): 50c177d95314abc25500f4856d436aff  ros2_k1v_tight_loop_hot_hetero
+  ros (board-linked): c9833172544a9db98b686914849b395c  ros2_k1v_tight_loop_hot_hetero
   ros objects (= walker build objects, md5 in bins/k1v_tight_loop_hot_hetero/ros_objs/objs.md5): 37e30d3b493eabd4f732a7aa61f668a0
 -- k1v_tight_loop_hot_quad
 0a02e47f4f319774c1f2756a7423cc4c  bins/k1v_tight_loop_hot_quad/xpurt_k1v_tight_loop_hot_quad
 f60ce4dc453636ba07870dad017ecdfa  bins/k1v_tight_loop_hot_quad/sched_k1v_tight_loop_hot_quad.json
-  ros (board-linked): 50c177d95314abc25500f4856d436aff  ros2_k1v_tight_loop_hot_quad
+  ros (board-linked): c9833172544a9db98b686914849b395c  ros2_k1v_tight_loop_hot_quad
   ros objects (= walker build objects, md5 in bins/k1v_tight_loop_hot_quad/ros_objs/objs.md5): 37e30d3b493eabd4f732a7aa61f668a0
 == board state
 Linux k1 6.6.63 #2.2.6.3 SMP PREEMPT Thu Jul 17 11:38:53 UTC 2025 riscv64 riscv64 riscv64 GNU/Linux
- 18:16:59 up 65 days, 11:39,  2 users,  load average: 2.16, 2.16, 2.08
+ 11:28:29 up 66 days,  4:50,  2 users,  load average: 2.01, 2.20, 2.34
 cpu0 gov=performance cur=1600000
 cpu4 gov=performance cur=1600000
-38000
-/dev/mmcblk2p6   14G   11G  2.0G  85% /
+37000
+/dev/mmcblk2p6   14G   12G  1.3G  90% /
 jazzy_prebuilt
 two_node_exec.cpp
 <?xml version="1.0"?>
 Idle checks before every block: logs/idle_runs.log (per-core busy % over 2 s from /proc/stat).
-== study commits (A1/A3)
-XPU-RT vsros-k1: f48caf6 (pre-A1 inputs) -> c11db34 (pre-A1 archive + A1 specs) -> 2c5f0c1 (= vsros-k3 00de2e8, CP-SAT warm start)
- -> dfcd286 (= 4523270, XPURT_CPSAT_WARM=best) -> 9b99d8f (= 5887f9e, hint replay charges transfer; moot on K1: no handoff_ms, zero table)
- -> 87e9d77 (= 1f659a1, XPURT_CPSAT_FALLBACK=hint) -> final commit (A1 + CP-SAT schedules, scripts). ModelBlaster vsros-k1 = 51e4f1bc unchanged. Nothing pushed.
-3net/hetero, 3net/quad, control_mix/hetero, control_mix/quad and depth_contended/hetero CP-SAT solves ran before 87e9d77, and depth_contended/quad without the FALLBACK env; none returned "no schedule", so the fallback would not have engaged.
-== result sets
-results/cells_cpsat.csv  PRIMARY (A3): CP-SAT warm-best (+A4 hint fallback; solve_status column), 5 runs + 5 fresh paired ROS 2 runs per cell; runs_cpsat/, results/runs_cpsat.jsonl
-results/cells.csv        sensitivity: declared auto arm under A1; runs/, results/runs.jsonl
-results_preA1/cells.csv  unreported sensitivity: auto arm, pre-A1 mk_workloads periods; runs_preA1/, bins_preA1/
-results/compare_sets.csv per-cell join of the three sets + the published joint panel
-runs_failed_infra/       bimodal_hetero A1 tries lost to K1 sshd dropping large stdout streams / scp (fixed: board-side file, gzip, retried fetch)
-== A5 default ROS 2 / A6 tuned ROS 2 (2026-11-29)
-Harness sources: ros/ros2_k1_vs_A3pinned.cpp (md5 39305eac, hand-pinned A3 runs), ros/ros2_k1_vs.cpp (dbafc3f5, A5: hart -1 = no
-affinity call, /proc/self/task/*/status read-back, per-instance sched_getcpu), ros/ros2_k1_vs_next.cpp (19dced8a, A6: + -DROS_TUNED_POOL
-width field, master pinned to team's first hart, modelblaster_pool_create_on_harts over the aligned team). Board-compiled .o per source.
-Default ROS 2 threading verified from the code: ModelBlaster's default build (harness_linux POOL=0) has no pool; the ROS objects are
-the walker build's (MODELBLASTER_USE_POOL compiled in) but the harness passes pool=NULL, which takes the serial arm of every
-parallel_<op> wrapper (if (pool == NULL || T <= 1 ...) -> direct kernel call), i.e. the same kernel calls as the default build.
-Observed at run time (results/ros_thread_observations.txt): default ROS 2 executors Cpus_allowed_list 0-7 in every cell and run, threads
-= executors + 15 rclcpp/Fast DDS threads, instances spread over cluster 0 and 1; tuned ROS 2 executors pinned to their team's first hart,
-pool threads = width, DDS threads inherit the first executor's pin. rmw = rmw_fastrtps_cpp (Jazzy prebuilt).
-A6 width-2/4 profiles (solver-input, not results): tuned/profile (run_model_k1.sh MB_CORES + MB_SHARD_FACTOR, MB_IR = the staged IR,
-separate OUT_ROOT tuned/w<w>_c<c>); placement per cell bins/<cell>/tuned_placement.json, nets bins/<cell>/tuned_nets.txt; tuned binary
-md5 bins/<cell>/rost_md5.txt, objects bins/<cell>/rost_objs/objs.md5 + sources.txt.
-Infra: A5 first try ran the XPU-RT binary in the rosdef slot (run_cell bug) -> runs_failed_infra/a5_try1_rosdef_ran_xpurt_binary, all
-cells re-run. A6 paused once when another session used the K1 board; from then on every K1 board session holds
-flock /scratch2/dima/vsros_sweep/.k1_board (plus the per-block idle check). Board dir /root/dima_vsros_k1 removed at the end.
-Result files: results/cells_cpsat_default_ros.csv (A5 primary), results/cells_cpsat_tuned_ros.csv (A6), results/cells_cpsat.csv
-(hand-pinned ROS 2 width 1, arXiv-comparable rule; sensitivity), results/cells.csv (auto arm, sensitivity). Miss columns are totals
-over each arm's 5 runs.
+== A16-A25 (2026-11-29/30)
+Code: ModelBlaster vsros-k1 = a21-islands-k1 a3aa4e56 (fast-forward; includes 7c460385 per-model quant, f6dcda81/715501b6/
+d756f57d S8 lanes, eb26ee0d/8cb5cc2d chunk2_c1 fix, 8dfce781 A18, a3aa4e56 A21). XPU-RT vsros-k1 (2c5f0c1, dfcd286, 9b99d8f,
+87e9d77 cherry-picks + study commits).
+Static walker (A16): XPURT_WALKER=static, XPURT_HYPER_MS = horizon, run with XPURT_RT_PRIO=0 (K1 SCHED_OTHER rule; the A16b FIFO
+arm was deferred by Dima; guard file /root/dima_vsros_k1_watch/k1_rt_run.sh installed, never used; the dry run was denied by the
+permission system and not retried). Lanes variant = own single-hart worker thread, no RT priority. Static traces are in rdtime
+ticks (ticks_per_sec=24000000 printed); parse_run.py reads it.
+Builds: A8 dronet (a8_recal), A11 mlp rungs (a11_mlp), A13a fp32 trained mlp (a11_mlp/a13a), A14 FastDepth-224 trained
+(a8_fd224, nyu_224 bank), A24 per-channel yolov8 (vsros_sweep_a21/build/k1/<rung>/int8) -> trees build/k1_a8 (per-tensor yolov8,
+superseded) and build/k1_a24; profiles xpurt/gen_k1c_a8 / gen_k1c_a24, widths tuned_a8 / tuned_a24; A21 variant profiles
+xpurt/gen_k1c_a21 (24 rebuilt from arbiter logs via scripts/profile_from_log.py after the jobs-run-as-sam permission failure).
+Board access: until ~18:30 2026-11-29 flock .k1_board + per-block idle check; after that Sam's arbiter only (ARBITER_AGENT=
+claude-k1; one run per job; $ARBITER_SSH; ssh/scp shims arb/shim for ModelBlaster k1_runner; sam ACLs on my two trees).
+Golden gate before every arbiter session (arb_session.sh): untimed XPU-RT + tuned ROS run, any max_abs_err != 0 (fp32 <= 1e-5)
+stops the cell. Audit of all completed static runs: results/audit_static.jsonl (no wrong outputs).
+depth_contended: A23 period = 1.25 x 856.74 ms = 1070.93 ms (not yet run; waits for A25 FastDepth mixed + kernels); the k=2.309
+run is superseded (runs_superseded/k1a8_depth_contended_full_k2309).

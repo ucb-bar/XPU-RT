@@ -6,9 +6,9 @@
 # backend kernel_cflags on kernels.c) plus the backend_rename map so several models link together.
 set -uo pipefail
 source /scratch2/dima/vsros_sweep/k1/env.sh
-FAM=$1; CFG=$2; CELL=k1v_${FAM}_${CFG}
+FAM=$1; CFG=$2; CELL=${PFX:-k1v}_${FAM}_${CFG}
 SPEC=$XPURT_ROOT/data/toplevel/vsros_k1/networks_$CELL.json
-B=$VS/bins/$CELL; T=$VS/tuned; LOG=$VS/logs/build/${CELL}_tuned.log; : > $LOG
+B=$VS/bins/$CELL; T=$VS/${TUNED:-tuned}; LOG=$VS/logs/build/${CELL}_tuned.log; : > $LOG
 NETS=$($PY $VS/scripts/tuned_place.py $SPEC --json $B/tuned_placement.json) || { echo "$CELL PLACE_FAIL"; exit 1; }
 echo "$NETS" > $B/tuned_nets.txt
 R=$B/rost_objs; rm -rf $R; mkdir -p $R/stage
@@ -26,15 +26,16 @@ for tok in ${NETS//,/ }; do
   if [ $w = 1 ]; then
     G=$T/w1/$m/int8/generated
     if [ ! -f $G/kernels.c ]; then
-      mkdir -p $T/w1/$m/int8; cp $MB_ROOT/build/k1/$m/int8/{graph.json,weights.npz,io.npz} $T/w1/$m/int8/
+      mkdir -p $T/w1/$m/int8; cp $MB_ROOT/build/${STAGE:-k1}/$m/int8/{graph.json,weights.npz,io.npz} $T/w1/$m/int8/
       ( cd $MB_ROOT && $PY -m modelblaster.pipeline.generate_skeleton --ir $T/w1/$m/int8/graph.json --weights $T/w1/$m/int8/weights.npz \
           --io $T/w1/$m/int8/io.npz --out-dir $G --backend rvv_x60 --platform linux && \
         $PY -m modelblaster.pipeline.generate_kernels --ir $T/w1/$m/int8/graph.json --out-dir $G --target rvv_x60 \
-          --backend reference --quant int8 --global-curated-dir $MB_ROOT/kernels ) >> $LOG 2>&1 || { echo "$CELL GEN_FAIL $m"; exit 1; }
+          --backend reference --quant $($PY -c 'import json,sys; print(json.load(open(sys.argv[1])).get("quant") or "int8")' $T/w1/$m/int8/graph.json) --global-curated-dir $MB_ROOT/kernels ) >> $LOG 2>&1 || { echo "$CELL GEN_FAIL $m"; exit 1; }
     fi
     IR=$T/w1/$m/int8/graph.json
   else
-    G=$T/w${w}_c$c/$m/int8/generated; IR=$T/w${w}_c$c/$m/int8/graph.json
+    q=int8; [ -d $T/w${w}_c$c/$m/fp32 ] && q=fp32   # A13a fp32 trained net (profile_widths files it under its own quant)
+    G=$T/w${w}_c$c/$m/$q/generated; IR=$T/w${w}_c$c/$m/$q/graph.json
     [ -f $G/kernels.c ] || { echo "$CELL NO_WIDTH_SOURCES $m w$w c$c"; exit 1; }
   fi
   REN=$(cd $MB_ROOT && $PY -m modelblaster.pipeline.backend_rename --ir $IR --backend rvv_x60 --separator ' ')
@@ -53,6 +54,8 @@ $PY $VS/scripts/mk_ros_registry.py $R/ros_registry.c $MODELS
 ${CROSS}gcc $CF $(cat $R/*.rename) -iquote $R/stage -c $R/ros_registry.c -o $R/ros_registry.o >> $LOG 2>&1 || { echo "$CELL REGISTRY_FAIL"; tail -5 $LOG; exit 1; }
 ( cd $R && md5sum *.o > objs.md5 )
 RB=/root/dima_vsros_k1/rost/$CELL
+# Arbiter era: NO_BOARD=1 stops here (host part only); the board part runs as an arbiter job (arb_job_prep.sh).
+[ "${NO_BOARD:-0}" = 1 ] && { echo "$CELL HOST_READY"; exit 0; }
 timeout 120 ssh k1 "mkdir -p /root/dima_vsros_k1/rost" </dev/null
 timeout 120 scp -q $VS/ros/ros2_k1_vs_next.cpp $MB_ROOT/runtime/modelblaster_pool/modelblaster_pool.h k1:/root/dima_vsros_k1/rost/ </dev/null
 timeout 900 ssh k1 "cd /root/dima_vsros_k1/rost && if [ ! -f ros2_k1_vs_tuned.o ] || [ ros2_k1_vs_next.cpp -nt ros2_k1_vs_tuned.o ]; then R=/opt/ros/jazzy_prebuilt; nice -n 10 g++ -std=c++17 -O2 -DROS_TUNED_POOL -I. \$(for d in \$R/include/*/; do echo -n \"-I\$d \"; done) -c ros2_k1_vs_next.cpp -o ros2_k1_vs_tuned.o; fi" </dev/null >> $LOG 2>&1 || { echo "$CELL ROS_COMPILE_FAIL"; tail -5 $LOG; exit 1; }

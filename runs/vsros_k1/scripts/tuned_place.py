@@ -9,16 +9,18 @@ free aligned block of the preferred (cluster, width); else halve the width on th
 aligned block exists; else the other cluster's fastest candidate with a free aligned block; else share the
 aligned block of the preferred candidate with the least assigned preferred time."""
 import csv, glob, json, sys
-XP = "/scratch2/dima/vsros_sweep/k1/xpurt/gen_k1c/profile"
-TP = "/scratch2/dima/vsros_sweep/k1/tuned/profile"
+import os
+# env GEN (XPU-RT gen root, default gen_k1c) and TUNED (tuned tree, default tuned): A11 reruns use gen_k1c_a8 / tuned_a8
+XP = f"/scratch2/dima/vsros_sweep/k1/xpurt/{os.environ.get('GEN', 'gen_k1c')}/profile"
+TP = f"/scratch2/dima/vsros_sweep/k1/{os.environ.get('TUNED', 'tuned')}/profile"
 CL = {0: [0, 1, 2, 3], 1: [4, 5, 6, 7]}
 
 def iso(m, c, w):
     if w == 1:
-        g = glob.glob(f"{XP}/rvv_x60_c{c}/spacemit_x60/{m}/{m}.int8/*/topo_0/results.csv")
+        g = glob.glob(f"{XP}/rvv_x60_c{c}/spacemit_x60/{m}/{m}.*/*/topo_0/results.csv")
     else:
         harts = CL[c][:w]
-        g = glob.glob(f"{TP}/*/spacemit_x60/{m}/{m}.int8/*/topo_{'_'.join(map(str, harts))}/results.csv")
+        g = glob.glob(f"{TP}/*/spacemit_x60/{m}/{m}.*/*/topo_{'_'.join(map(str, harts))}/results.csv")
     if not g:
         raise SystemExit(f"no profile for {m} cluster {c} width {w}")
     return sum(float(r["mean_time"]) for r in csv.DictReader(open(g[0])))

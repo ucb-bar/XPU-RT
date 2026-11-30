@@ -1,0 +1,164 @@
+{
+ "scale_ladder/hetero": {
+  "H": 32.405,
+  "nets": {
+   "dronet_sb": [
+    null,
+    1
+   ],
+   "dronet_sc": [
+    null,
+    1
+   ],
+   "dronet_sd": [
+    null,
+    1
+   ],
+   "dronet_se": [
+    null,
+    1
+   ],
+   "dronet_sf": [
+    null,
+    1
+   ],
+   "dronet_sg": [
+    null,
+    1
+   ]
+  }
+ },
+ "scale_ladder/quad": {
+  "H": 32.405,
+  "nets": {
+   "dronet_sb": [
+    null,
+    1
+   ],
+   "dronet_sc": [
+    null,
+    1
+   ],
+   "dronet_sd": [
+    null,
+    1
+   ],
+   "dronet_se": [
+    null,
+    1
+   ],
+   "dronet_sf": [
+    null,
+    1
+   ],
+   "dronet_sg": [
+    null,
+    1
+   ]
+  }
+ },
+ "scale_ladder/full": {
+  "H": 32.405,
+  "nets": {
+   "dronet_sb": [
+    null,
+    1
+   ],
+   "dronet_sc": [
+    null,
+    1
+   ],
+   "dronet_sd": [
+    null,
+    1
+   ],
+   "dronet_se": [
+    null,
+    1
+   ],
+   "dronet_sf": [
+    null,
+    1
+   ],
+   "dronet_sg": [
+    null,
+    1
+   ]
+  }
+ },
+ "tight_loop_hot/hetero": {
+  "H": 16.757,
+  "nets": {
+   "mlp_control_sd": [
+    0.598,
+    29
+   ],
+   "mlp_control_sf": [
+    1.862,
+    9
+   ],
+   "dronet_sc": [
+    8.379,
+    2
+   ],
+   "dronet_se": [
+    16.757,
+    1
+   ],
+   "dronet_sd": [
+    null,
+    1
+   ]
+  }
+ },
+ "tight_loop_hot/quad": {
+  "H": 16.757,
+  "nets": {
+   "mlp_control_sd": [
+    0.598,
+    29
+   ],
+   "mlp_control_sf": [
+    1.862,
+    9
+   ],
+   "dronet_sc": [
+    8.379,
+    2
+   ],
+   "dronet_se": [
+    16.757,
+    1
+   ],
+   "dronet_sd": [
+    null,
+    1
+   ]
+  }
+ },
+ "tight_loop_hot/full": {
+  "H": 16.757,
+  "nets": {
+   "mlp_control_sd": [
+    0.598,
+    29
+   ],
+   "mlp_control_sf": [
+    1.862,
+    9
+   ],
+   "dronet_sc": [
+    8.379,
+    2
+   ],
+   "dronet_se": [
+    16.757,
+    1
+   ],
+   "dronet_sd": [
+    null,
+    1
+   ]
+  }
+ }
+}

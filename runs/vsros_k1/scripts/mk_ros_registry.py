@@ -17,5 +17,7 @@ for m in models:
     L.append(f'  {{ "{m}", (const mb_fn *)MODEL_{U}_DISPATCH_FNS, MODEL_{U}_OP_COUNT,'
              f' (const void *)model_{m}_test_input, sizeof(model_{m}_output_t) * MODEL_{U}_OUTPUT_SIZE,'
              f' (const signed char *)model_{m}_test_golden, MODEL_{U}_TEST_OUTPUT_LEN }},')
-L += ["};", f"const int ros_n_models = {len(models)};", ""]
+L += ["};", f"const int ros_n_models = {len(models)};"]
+# A13a: 1 where the network's output type is 4 bytes (fp32 build); the harness then checks the golden as floats.
+L += ["const int ros_model_f32[] = {" + ", ".join(f"sizeof(model_{m}_output_t) == 4" for m in models) + "};", ""]
 open(out, "w").write("\n".join(L))

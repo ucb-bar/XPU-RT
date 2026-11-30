@@ -4,7 +4,7 @@
 # A run lost to infrastructure (no trace / ssh failure / busy board) is repeated once at the end.
 set -uo pipefail
 source /scratch2/dima/vsros_sweep/k1/env.sh
-FAM=$1; CFG=$2; CELL=k1v_${FAM}_${CFG}; NB=${NB:-5}
+FAM=$1; CFG=$2; CELL=${PFX:-k1v}_${FAM}_${CFG}; NB=${NB:-5}
 SPEC=$XPURT_ROOT/data/toplevel/vsros_k1/networks_$CELL.json
 # ARMS="xpurt ros" (default, the declared arm) or ARMS="cpsat ros" (PREDECLARE A2: XPU-RT (CP-SAT) + fresh ROS 2)
 ARMS=${ARMS:-xpurt ros}

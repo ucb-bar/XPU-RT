@@ -12,11 +12,22 @@ RoSE experiments/paper/k1_five/mk_k5_specs.py):
 """
 import json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mk_specs_k1 import costs, HW, CFG, GEN, XP
+from mk_specs_k1 import costs, HW, CFG as _CFG, GEN, XP
+# A10: K1 `full` = all 8 harts (4 + 4). --configs=full writes only that config (hetero/quad specs untouched).
+CFG = dict(_CFG, full={"cpu_p": 4, "cpu_e": 4})
+ONLY = next((a.split("=", 1)[1].split(",") for a in sys.argv[1:] if a.startswith("--configs=")), None)
 WL = "/scratch2/dima/xpurt_clean/XPU-RT/data/toplevel/wl_sweep"
-OUT = sys.argv[1] if len(sys.argv) > 1 else f"{XP}/data/toplevel/vsros_k1"
-FAMS = ["3net", "bimodal", "control_mix", "depth_contended", "perception_heavy", "saturation",
+_pos = [a for a in sys.argv[1:] if not a.startswith("--")]
+OUT = _pos[0] if _pos else f"{XP}/data/toplevel/vsros_k1"
+FAMS = os.environ["FAMS"].split(",") if os.environ.get("FAMS") else ["3net", "bimodal", "control_mix", "depth_contended", "perception_heavy", "saturation",
         "scale_ladder", "tight_loop_hot", "vint_intro", "vint_multi"]
+
+def dpath(n):
+    """dispatch graph of n in this GEN tree, by its own quant (A13a: the trained mlp_control/_sd are fp32)."""
+    import glob as _g
+    g = sorted(_g.glob(f"{XP}/{GEN}/vmfb/{n}/spacemit_x60/rvv_x60/{n}.*/{n}.*_dispatch_graph.json"))
+    q = g[0].split("/")[-2].split(".", 1)[1] if g else "int8"
+    return f"{GEN}/vmfb/{n}/spacemit_x60/rvv_x60/{n}.{q}/{n}.{q}_dispatch_graph.json"
 
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -39,14 +50,16 @@ def main():
         if fam == "tight_loop_hot":
             H = 16.757; hsrc = "declared_firesim_horizon_verbatim (A1 exception)"
         else:
-            H = 1.3 * serial; hsrc = "1.3x_k1_serial_aperiodic (faster cluster, gen_k1c)"
+            H = 1.3 * serial; hsrc = "1.3x_k1_serial_aperiodic (faster cluster, " + GEN + ")"
         for cfgname, machines in CFG.items():
+            if ONLY and cfgname not in ONLY:
+                continue
             nets = {}
             order = sorted([n for n in nets_src if nets_src[n] is not None], key=lambda n: nets_src[n]) + ape
             for k, n in enumerate(order):
                 P = nets_src[n]
                 e = {"id": k, "identifier": n,
-                     "dispatch_deps_path": f"{GEN}/vmfb/{n}/spacemit_x60/rvv_x60/{n}.int8/{n}.int8_dispatch_graph.json"}
+                     "dispatch_deps_path": dpath(n)}
                 if P is not None:
                     e["period"] = P; e["window_duration"] = P
                     e["num_instances"] = math.ceil(H / P - 1e-9)
@@ -70,10 +83,11 @@ def main():
                            "restrict_makespan_to_nonperiodic": True,
                            "machine_combination_mode": "singletons"},
              "networks": nets, "edges": edges}
-            json.dump(doc, open(f"{OUT}/networks_k1v_{fam}_{cfgname}.json", "w"), indent=1)
+            json.dump(doc, open(f"{OUT}/networks_{os.environ.get('PFX', 'k1v')}_{fam}_{cfgname}.json", "w"), indent=1)
             table[f"{fam}/{cfgname}"] = {"H": round(H, 3), "nets": counts}
             print(f"{fam}/{cfgname}: H={H:.3f} " + ", ".join(f"{n}:P={pp}x{nn}" for n, (pp, nn) in counts.items()))
-    json.dump(table, open(f"{OUT}/periods_table.json", "w"), indent=1)
+    tag = os.environ.get("PFX", "k1v") + ("_" + "_".join(ONLY) if ONLY else "") + ("_" + "_".join(FAMS) if os.environ.get("FAMS") else "")
+    json.dump(table, open(f"{OUT}/periods_table{'' if tag == 'k1v' else '_' + tag}.json", "w"), indent=1)
 
 if __name__ == "__main__":
     main()

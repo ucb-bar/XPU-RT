@@ -10,7 +10,7 @@ One solver configuration for every cell: machine_combination_mode singletons (un
 """
 import csv, glob, json, os, sys
 XP = "/scratch2/dima/vsros_sweep/k1/xpurt"
-GEN = "gen_k1c"
+GEN = os.environ.get("GEN", "gen_k1c")   # A11 reruns: gen_k1c_a8
 OUT = sys.argv[1] if len(sys.argv) > 1 else f"{XP}/data/toplevel/vsros_k1"
 HW = {"cpu_p": "rvv_x60_c0", "cpu_e": "rvv_x60_c1"}
 CFG = {"hetero": {"cpu_p": 1, "cpu_e": 1}, "quad": {"cpu_p": 2, "cpu_e": 2}}
@@ -35,7 +35,7 @@ FAM = {  # name -> ({net: (instances, mult|None|AGG|("fixed",ms))}, edges)
 U_AGG = 0.55
 
 def cost(model, hw):
-    g = glob.glob(f"{XP}/{GEN}/profile/{hw}/spacemit_x60/{model}/{model}.int8/*/topo_0/results.csv")
+    g = glob.glob(f"{XP}/{GEN}/profile/{hw}/spacemit_x60/{model}/{model}.*/*/topo_0/results.csv")
     if not g:
         return None
     return sum(float(r["mean_time"]) for r in csv.DictReader(open(g[0])))

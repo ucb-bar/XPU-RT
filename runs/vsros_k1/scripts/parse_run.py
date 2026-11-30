@@ -14,12 +14,15 @@ spec = json.load(open(spec_p))["networks"]
 ape = {n for n, v in spec.items() if "period" not in v}
 txt = open(out_p, errors="replace").read()
 res = {"cell": cell, "arm": arm, "rep": rep, "ok": False}
-if arm in ("xpurt", "cpsat"):
+if arm in ("xpurt", "cpsat", "cpsatl"):
     m = re.search(r"MODELBLASTER_XPURT_TRACE_BEGIN[^\n]*\n(.*?)\n[^\n]*MODELBLASTER_XPURT_TRACE_END", txt, re.S)
     if not m:
         res["why"] = "no trace"; print(json.dumps(res)); sys.exit(0)
     rows = list(csv.DictReader(io.StringIO(m.group(1))))
     S, E, scale = "actual_start_cycles", "actual_end_cycles", 1e-6  # POSIX walker: k_cycle_get_64 = CLOCK_MONOTONIC_RAW ns (runtime/mb_posix.h)
+    _tps = re.search(r"ticks_per_sec=(\d+)", txt)   # A16 static walker: rdtime ticks (K1: 24 MHz), stated in its stdout
+    if _tps:
+        scale = 1e3 / float(_tps.group(1))
 else:  # ros / rosdef
     m = re.search(r"ROS_TRACE_BEGIN\n(.*?)\nROS_TRACE_END", txt, re.S)
     if not m:
@@ -62,6 +65,8 @@ res["delivered"] = deliv
 res["misses"] = misses
 if arm in ("ros", "rosdef", "rostuned"):
     errs = {k: int(v) for k, v in re.findall(r"MODELBLASTER_VERIFY \[(\w+)\][^\n]*?max_abs_err=(\d+)", txt)}
+    for k, v, rl in re.findall(r"MODELBLASTER_VERIFY_F32 \[(\w+)\] === max_abs_err=(\S+) rel_l2=(\S+)", txt):
+        errs[k] = float(v); res.setdefault("rel_l2", {})[k] = float(rl)   # A13a fp32 network
 else:
     # The walker prints no golden check: the full output when <= 64 values, else 16 samples +
     # sum/abs_sum/min/max. Compare with the build's test_golden.bin (int8): max_abs_err over what
@@ -74,9 +79,16 @@ else:
         if not os.path.exists(gp):
             errs[net] = -2; continue
         g = np.fromfile(gp, dtype=np.int8).astype(np.int64)
+        nvals = int(re.search(r"OUTPUT_SAMPLED size=(\d+)", blk).group(1)) if "OUTPUT_SAMPLED" in blk else len(blk.split())
+        f32 = os.path.getsize(gp) == 4 * nvals   # A13a: fp32 golden
+        if f32:
+            g = np.fromfile(gp, dtype=np.float32).astype(np.float64)
         if "OUTPUT_SAMPLED" not in blk:
             v = np.array([float(x) for x in blk.split()], dtype=float)
-            errs[net] = int(np.max(np.abs(v[:len(g)] - g[:len(v)]))) if len(v) else -2
+            e = np.max(np.abs(v[:len(g)] - g[:len(v)])) if len(v) else -2
+            errs[net] = float(e) if f32 else int(e)
+            if f32 and len(v):
+                res.setdefault("rel_l2", {})[net] = float(np.linalg.norm(v[:len(g)] - g[:len(v)]) / (np.linalg.norm(g[:len(v)]) or 1))
         else:
             smp = [(int(i), float(v)) for i, v in re.findall(r"\[(\d+)\] (\S+)", blk)]
             e = max(abs(v - g[i]) for i, v in smp)

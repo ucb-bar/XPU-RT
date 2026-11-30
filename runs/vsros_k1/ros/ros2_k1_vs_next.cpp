@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <thread>
@@ -49,6 +50,8 @@ struct ros_model { const char *name; const mb_fn *fns; int op_count; const void 
                    size_t out_bytes; const signed char *golden; size_t golden_len; };
 extern const struct ros_model ros_models[];
 extern const int ros_n_models;
+// A13a: optional per-model flag (weak; registries without it are all int8): 1 = fp32 output/golden.
+extern const int ros_model_f32[] __attribute__((weak));
 }
 // Layout of model_<m>_state_t (generate_skeleton.py): input, output, pool, buf_set.
 struct mb_state { const void *input; void *output; void *pool; int buf_set; };
@@ -216,6 +219,15 @@ int main(int argc, char **argv) {
     }
     for (auto *n : nets) {
         const signed char *o = (const signed char *)n->out; int worst = 0;
+        int mi = (int)(n->m - ros_models);
+        if (ros_model_f32 && ros_model_f32[mi]) {
+            const float *of = (const float *)n->out, *gf = (const float *)n->m->golden;
+            double e2 = 0, g2 = 0, mx = 0;
+            for (size_t i = 0; i < n->m->golden_len; ++i) { double d = (double)of[i] - (double)gf[i];
+                e2 += d * d; g2 += (double)gf[i] * gf[i]; if (d < 0) d = -d; if (d > mx) mx = d; }
+            std::printf("=== MODELBLASTER_VERIFY_F32 [%s] === max_abs_err=%.3e rel_l2=%.3e n=%zu\n", n->m->name, mx,
+                        g2 > 0 ? std::sqrt(e2 / g2) : std::sqrt(e2), n->m->golden_len);
+        } else
         for (size_t i = 0; i < n->m->golden_len; ++i) { int d = (int)o[i] - (int)n->m->golden[i]; if (d < 0) d = -d; if (d > worst) worst = d; }
         std::printf("=== DELIVERY [%s] declared=%u delivered=%u period_ns=%" PRIu64 " misses=%u max_late_ns=%" PRId64
                     " first_start_ns=%" PRId64 " last_end_ns=%" PRId64 " ===\n",
