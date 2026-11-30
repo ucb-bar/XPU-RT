@@ -564,6 +564,25 @@ def schedule_iree_networks(
                     n_ops += 1
             print(f"  XPURT_SHARD_ONLY_NETS={sorted(shard_only)}: {n_ops} op(s) of "
                   f"other networks limited to single cores")
+        # PREDECLARE A30 (vsros_sweep K1, XPU-RT over vendor EP): a network may name the core groups it can run on
+        # (networks.<net>.allowed_groups = [[machine, ...], ...]); every other group is priced out with the same
+        # PRICED_OUT value as XPURT_SHARD_ONLY_NETS. Used where the runtime's own threads are pinned (the K1 SpaceMIT
+        # EP keeps one pool on harts 0-3, so its jobs may only take cluster-0 prefix blocks). Absent = unchanged.
+        _allowed = {n: {tuple(g) for g in v["allowed_groups"]} for n, v in networks.items() if v.get("allowed_groups")}
+        if _allowed:
+            combos = workload.get_machine_combinations()
+            n_ops = n_opt = 0
+            for op in workload.operations:
+                net = next((n for n in sorted(networks, key=len, reverse=True)
+                            if str(op.operation_name or "").startswith(n)), None)
+                if net not in _allowed:
+                    continue
+                op.processing_times = list(op.processing_times)
+                for k, c in enumerate(combos):
+                    if tuple(c) not in _allowed[net] and k < len(op.processing_times):
+                        op.processing_times[k] = codegen_contract_priced_out_ms; n_opt += 1
+                n_ops += 1
+            print(f"  allowed_groups: {n_ops} op(s) of {sorted(_allowed)} limited; {n_opt} option(s) priced out")
         if contract is not None:
             st = codegen_contract.apply_to_workload(workload, _module_name_of, contract,
                                                     margin=cfg["width_margin"])
