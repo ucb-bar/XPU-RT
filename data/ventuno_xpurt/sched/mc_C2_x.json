@@ -1,0 +1,320 @@
+{
+  "dot_file": "combined_schedule_periodic.json",
+  "dispatches": {
+    "da2_depth_2hz0_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#0",
+      "start_time": 29.663600000000002,
+      "duration": 9.6307,
+      "job_name": "da2_depth_2hz0",
+      "module_name": "da2_depth_2hz$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "phase_locked",
+      "release_us": 0.0,
+      "time_dep_mode": "soft",
+      "time_dependency": "viplanner0_dispatch_0"
+    },
+    "da2_depth_2hz0_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "da2_depth_2hz0_dispatch_0"
+      ],
+      "hardware_target": "HTP#0",
+      "start_time": 48.8886,
+      "duration": 8.9005,
+      "job_name": "da2_depth_2hz0",
+      "module_name": "da2_depth_2hz$dispatch_1_ref_a78_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "loco1_dispatch_0"
+    },
+    "da2_depth_2hz0_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "da2_depth_2hz0_dispatch_1"
+      ],
+      "hardware_target": "HTP#0",
+      "start_time": 88.8338,
+      "duration": 4.1654,
+      "job_name": "da2_depth_2hz0",
+      "module_name": "da2_depth_2hz$dispatch_2_ref_a78_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "loco4_dispatch_0"
+    },
+    "clipseg0_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#0",
+      "start_time": 0.0,
+      "duration": 12.7408,
+      "job_name": "clipseg0",
+      "module_name": "clipseg$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "phase_locked",
+      "release_us": 0.0,
+      "time_dep_mode": "soft"
+    },
+    "clipseg0_dispatch_1": {
+      "id": 1,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "clipseg0_dispatch_0"
+      ],
+      "hardware_target": "HTP#0",
+      "start_time": 17.1721,
+      "duration": 12.4915,
+      "job_name": "clipseg0",
+      "module_name": "clipseg$dispatch_1_ref_a78_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "clipseg0_dispatch_0"
+    },
+    "clipseg0_dispatch_2": {
+      "id": 2,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "clipseg0_dispatch_1"
+      ],
+      "hardware_target": "HTP#0",
+      "start_time": 63.1981,
+      "duration": 12.3159,
+      "job_name": "clipseg0",
+      "module_name": "clipseg$dispatch_2_ref_a78_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "da2_depth_2hz0_dispatch_1"
+    },
+    "clipseg0_dispatch_3": {
+      "id": 3,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "clipseg0_dispatch_2"
+      ],
+      "hardware_target": "HTP#0",
+      "start_time": 83.1981,
+      "duration": 5.6357,
+      "job_name": "clipseg0",
+      "module_name": "clipseg$dispatch_3_ref_a78_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "viplanner1_dispatch_0"
+    },
+    "viplanner0_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#0",
+      "start_time": 12.7408,
+      "duration": 4.4313,
+      "job_name": "viplanner0",
+      "module_name": "viplanner$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "phase_locked",
+      "release_us": 0.0,
+      "time_dep_mode": "soft"
+    },
+    "viplanner1_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#0",
+      "start_time": 75.514,
+      "duration": 4.4313,
+      "job_name": "viplanner1",
+      "module_name": "viplanner$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "phase_locked",
+      "release_us": 50000.0,
+      "time_dep_mode": "soft",
+      "time_dependency": "loco3_dispatch_0"
+    },
+    "loco0_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#0",
+      "start_time": 39.2943,
+      "duration": 3.1981,
+      "job_name": "loco0",
+      "module_name": "loco$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "phase_locked",
+      "release_us": 0.0,
+      "time_dep_mode": "soft",
+      "time_dependency": "clipseg0_dispatch_1"
+    },
+    "loco1_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#0",
+      "start_time": 42.4924,
+      "duration": 3.1981,
+      "job_name": "loco1",
+      "module_name": "loco$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "phase_locked",
+      "release_us": 20000.0,
+      "time_dep_mode": "soft",
+      "time_dependency": "da2_depth_2hz0_dispatch_0"
+    },
+    "loco2_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [],
+      "hardware_target": "HTP#0",
+      "start_time": 45.6905,
+      "duration": 3.1981,
+      "job_name": "loco2",
+      "module_name": "loco$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "phase_locked",
+      "release_us": 40000.0,
+      "time_dep_mode": "soft",
+      "time_dependency": "loco0_dispatch_0"
+    },
+    "loco3_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "viplanner0_dispatch_0"
+      ],
+      "hardware_target": "HTP#0",
+      "start_time": 60.0,
+      "duration": 3.1981,
+      "job_name": "loco3",
+      "module_name": "loco$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "da2_depth_2hz0_dispatch_1"
+    },
+    "loco4_dispatch_0": {
+      "id": 0,
+      "ordinal": 1,
+      "total": 1,
+      "dependencies": [
+        "viplanner0_dispatch_0"
+      ],
+      "hardware_target": "HTP#0",
+      "start_time": 80.0,
+      "duration": 3.1981,
+      "job_name": "loco4",
+      "module_name": "loco$dispatch_0_ref_a78_k3ir_group",
+      "release_policy": "immediate",
+      "time_dep_mode": "hard",
+      "time_dependency": "viplanner1_dispatch_0"
+    }
+  },
+  "metadata": {
+    "makespan": 92.9992,
+    "num_operations": 14,
+    "machines": [
+      "CPU_P#0",
+      "CPU_P#1",
+      "CPU_P#2",
+      "CPU_P#3",
+      "HTP#0",
+      "GPU#0"
+    ],
+    "machine_combinations": [
+      [
+        "CPU_P#0"
+      ],
+      [
+        "CPU_P#1"
+      ],
+      [
+        "CPU_P#2"
+      ],
+      [
+        "CPU_P#3"
+      ],
+      [
+        "CPU_P#0",
+        "CPU_P#1"
+      ],
+      [
+        "CPU_P#2",
+        "CPU_P#3"
+      ],
+      [
+        "CPU_P#0",
+        "CPU_P#1",
+        "CPU_P#2",
+        "CPU_P#3"
+      ],
+      [
+        "HTP#0"
+      ],
+      [
+        "GPU#0"
+      ]
+    ],
+    "profile_hw": {
+      "CPU_P": "ref_a78",
+      "HTP": "qnn_htp_v75",
+      "GPU": "qnn_gpu_a623",
+      "CPU_E": "scalar"
+    },
+    "periodic_networks": {
+      "viplanner": 50.0,
+      "loco": 20.0
+    },
+    "core_time_price": {
+      "policy": "auto",
+      "solver": "heft",
+      "implemented_by_solver": true,
+      "level": "1",
+      "misses": 4,
+      "price": 1.0,
+      "lowered_price": null,
+      "lowered_networks": [],
+      "tried": [
+        {
+          "level": "1",
+          "misses": 4
+        },
+        {
+          "level": "staged 0.5",
+          "misses": 4
+        },
+        {
+          "level": "staged 0.25",
+          "misses": 4
+        },
+        {
+          "level": "staged 0",
+          "misses": 4
+        },
+        {
+          "level": "0.5",
+          "misses": 4
+        },
+        {
+          "level": "0.25",
+          "misses": 4
+        },
+        {
+          "level": "0",
+          "misses": 4
+        }
+      ]
+    },
+    "codegen_contract": {
+      "path": "/scratch2/dima/ventuno_xpurt/XPU-RT/data/k3_mmkopt/contract_k3ir_mm.json",
+      "violations": []
+    }
+  }
+}

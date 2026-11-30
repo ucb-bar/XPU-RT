@@ -310,6 +310,22 @@ three-model workload, mean yolov8_nano latency is 33.5 ms with every dispatch
 on one core (`singletons`), 21.4 ms with `shard`, and 17.8 ms with `shard` plus
 IME/RVV implementation choice, all bit-exact.
 
+#### Memory contention and solver choice on the K3
+
+Cores that share an L2 or DRAM slow each other down. `memctn` (`xpu-rt/memctn.py`, design in
+`data/xpurt_memctn/DESIGN.md`) models that and makes the list-scheduling decoder and schedule ranking
+contention-aware (`XPURT_MEMCTN=<parameter file>`). memctn-AOT builds the parameter file before the workload
+runs: a one-time characterization of the board (`scripts/memctn_characterize.py`) plus a per-op traffic
+prediction from the profiles (`scripts/memctn_aot_params.py`). Details and K3 numbers: [`docs/memctn_aot.md`](docs/memctn_aot.md).
+
+- On real kernels next to controlled aggressors it predicts each op's slowdown with a per-op MAE of 0.16
+  (compulsory bytes 0.18, no model 0.23).
+- Solver choice matters more than contention on the K3 workloads measured so far. Board, ModelBlaster 3-model
+  workload: greedy and heft_edf miss 76-82 of 100 mlp_control deadlines, heft_edf with memctn 76-87, CP-SAT cold
+  97-98 (its makespan-optimal table leaves no slack for the 50 Hz network), CP-SAT warm-best 78-79; calibrated
+  feedback (`scripts/k3_walker_feedback/`) brings it to 0. Dima's K3 stacks (predicted by memctn re-timing):
+  heft_edf is the only solver with 0 % missed or dropped on 5 of 6 specs.
+
 ## ModelBlaster as the compiler backend
 
 ModelBlaster brings PyTorch → quantized Zephyr/RISC-V codegen (curated
