@@ -1,0 +1,33 @@
+# sims/forest_dog environment. Copy, fill in the paths, and source before running the harness.
+# Defaults in the comments are garden's locations.
+
+# Isaac Sim 5.1.0 / Isaac Lab 0.54.3 python with torch, transformers and ultralytics
+# (garden: /scratch2/dima/miniforge3/envs/xpurt/bin/python).
+export ISAAC_PY=${ISAAC_PY:?set ISAAC_PY}
+export FD_DATA=${FD_DATA:?set FD_DATA}       # fetched data (tools/fetch_data.sh) and run outputs
+export F2_INSTALLED_ISAACLAB=1          # Isaac Lab is installed in that python
+
+# riskybird-sim checkout at branch forest-trail (scene, layout, people, collision model, vendored Isaac Lab tasks).
+export RISKYBIRD_SIM=${RISKYBIRD_SIM:?set RISKYBIRD_SIM}
+export RB_FOREST2=$RISKYBIRD_SIM/riskybird_sim/forest/forest2
+export FPR_CODE=$RISKYBIRD_SIM/riskybird_sim/forest
+
+# Forest assets (polyhaven + nvveg + prepared/ + catalog.json); see riskybird-sim README "Forest trail" > Assets.
+export RB_FOREST_ASSETS=${RB_FOREST_ASSETS:-/scratch2/dima/forest_photoreal/assets}
+export RB_FOREST_CACHE=${RB_FOREST_CACHE:-$FD_DATA/fpr_cache}   # baked trail textures per layout (written here)
+
+# forest_ground_v2 cache: layouts, collider shells, rendered-mesh samples (built by fg/fg2/build_all.py).
+export FG_ROOT=${FG_ROOT:-/scratch2/dima/forest_ground}
+export FG_MESHES=${FG_MESHES:-$FG_ROOT/cache/meshes}
+
+# Data fetched by tools/fetch_data.sh into FD_DATA.
+export VIP_ROOT=$FD_DATA/viplanner_src         # github.com/leggedrobotics/viplanner @ 6fcf3c6 (BSD-3)
+export VIP_MODEL=$FD_DATA/viplanner            # model.pt (md5 5627f0c0...) + model.yaml from the ViPlanner README
+export VIP_VOX_CACHE=$FD_DATA/vox              # GT-semantics voxel cache per trail (built on first use)
+export DL_REPO=$FD_DATA/DiffuseLoco            # github.com/HybridRobotics/DiffuseLoco @ 4d43b0e (model class only; no licence: not redistributed)
+export FD_STUDENT=$FD_DATA/go1/dlm_fused.pt    # Go1 diffusion locomotion policy trained with the DiffuseLoco method
+export FD_TEACHERS=$FD_DATA/go1/teachers.json  # Go1 PPO skill teachers (stand/walk/trot/curve/turn)
+export YOLO_WEIGHTS=$FD_DATA/yolov8n.pt
+export HF_HOME=$FD_DATA/hf HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1   # CLIPSeg rd64-refined, Depth Anything V2 metric outdoor S
+
+export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} MKL_NUM_THREADS=${MKL_NUM_THREADS:-4}

@@ -1,0 +1,7 @@
+[
+ {"name": "vip_gt_kin", "plan": "vip", "persons": "none", "vip": {"sem": "gt", "depth": "gt"}, "dog": {"loco": "kin"}},
+ {"name": "vip_gt_stu", "plan": "vip", "persons": "none", "vip": {"sem": "gt", "depth": "gt"}, "dog": {"loco": "student"}},
+ {"name": "vip_gt_tea", "plan": "vip", "persons": "none", "vip": {"sem": "gt", "depth": "gt"}, "dog": {"loco": "teacher"}},
+ {"name": "vipA_stu", "plan": "vip", "persons": "none", "vip": {"sem": "clipseg", "prompts": "p3", "depth": "gt"}, "dog": {"loco": "student"}},
+ {"name": "vipC_stu", "plan": "vip", "persons": "none", "vip": {"sem": "clipseg", "prompts": "p3", "depth": "dav2", "dscale": "ground"}, "dog": {"loco": "student"}}
+]

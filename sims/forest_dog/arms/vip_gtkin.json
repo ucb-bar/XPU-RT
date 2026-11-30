@@ -1,0 +1,14 @@
+[
+ {
+  "name": "vip_gt_kin",
+  "plan": "vip",
+  "persons": "none",
+  "vip": {
+   "sem": "gt",
+   "depth": "gt"
+  },
+  "dog": {
+   "loco": "kin"
+  }
+ }
+]

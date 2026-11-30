@@ -1,0 +1,5 @@
+[
+ {"name": "vipC_stu", "plan": "vip", "persons": "none", "vip": {"sem": "clipseg", "prompts": "p3", "depth": "dav2", "dscale": "ground"}, "dog": {"loco": "student"}},
+ {"name": "vipCY_stu", "plan": "vip", "persons": "none", "vip": {"sem": "clipseg", "prompts": "p3", "depth": "dav2", "dscale": "ground"}, "dog": {"loco": "student"},
+  "safety": {"det": "yolov8n@320", "conf": 0.25, "halt_m": 1.5, "slow_m": 3.0, "corridor_m": 0.6, "hold_s": 0.5}}
+]
