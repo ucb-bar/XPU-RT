@@ -47,6 +47,28 @@ actual-minus-predicted finish over all dispatches of the network.
 Figures (`figures/`): `summary_misses_and_discrepancy.png`, and predicted-vs-actual Gantt
 charts for the first 12 ms of each condition (`gantt_*.png`).
 
+## Results with ModelBlaster c1315f8 (K3, 2026-11-29)
+
+ModelBlaster main c1315f8 (new K3 kernels), profiles re-measured with its kernels
+(`gen/k3_board_profiles_mb_c1315f8`, `ITERS=7`: median of 6 warm iterations, iteration 0 dropped, as the
+2026-11-19 profiles), spec `data/toplevel/networks_k3_mlp1600_dronet480_yolo64_singletons_mbmain.json`.
+Runs interleaved under the board locks; all bit-exact.
+
+| Condition | Runs | Misses mlp / dronet / yolo | Median discrepancy mlp / dronet / yolo (ms) |
+|---|---|---|---|
+| Before: static walker | 3 | 83-86 / 23 / 0 | +2.3 / +2.4 / +3.0 |
+| **Calibrated feedback, round 1** | 2 | **0 / 0-1 / 0** | **0.0 / +0.04 / +0.06-0.09** |
+| **Calibrated feedback, round 2** | 2 | **0 / 0 / 0** | **0.0 / -0.17 / -0.26** |
+
+- Round 1 reserves the same harts as on 2026-11-19 (an X100 and an A100 each for mlp_control and dronet).
+- Profiling method matters: one cold iteration (`ITERS` unset) costs 2-4x the warm median (dronet on an A100:
+  2.69 ms cold vs 0.92 ms warm). Each network alone in the walker runs 1.0-1.26x its warm profile, because other
+  instances' ops evict its data between dispatches.
+- Memory contention between the three networks is small: the same op alone vs next to the other two networks is
+  +1.5 % (yolov8_nano) / +5 % (dronet). Solvers compared on this workload (greedy, heft_edf, heft_edf with the
+  memctn contention model, CP-SAT cold and warm-best) all miss 76-98 of 100 mlp_control deadlines without
+  feedback: `docs/memctn_aot.md`.
+
 ## Running it
 
 Prerequisites:
@@ -62,7 +84,8 @@ python scripts/k3_walker_feedback/score_k3_runs.py out/k3_walker_feedback/*_run*
 python scripts/k3_walker_feedback/plot_predicted_vs_actual.py --runs out/k3_walker_feedback
 ```
 
-One schedule, one run: `run_schedule_on_k3.sh <schedule.json> <out_dir> [MB_XPURT_DYNAMIC=1 | MB_XPURT_POOL=net:period_ms ...]`.
+One schedule, one run: `run_schedule_on_k3.sh <schedule.json> <out_dir> [MB_XPURT_DYNAMIC=1 | MB_XPURT_POOL=net:period_ms ...]`
+(`K3_MODELS=dronet` etc. for a schedule of a subset of the networks).
 
 ### Board use
 
@@ -90,4 +113,5 @@ service's state before stopping it, and restore it after.
 | `k3_board_lock.sh` | host + board locks (sourced) |
 | `score_k3_runs.py` | misses, worst lateness, median discrepancy, bit-exact check per run |
 | `plot_predicted_vs_actual.py` | predicted (top) vs actual (bottom) Gantt per condition, on the hart that actually ran each dispatch; summary figure |
+| `run_memctn_corun.sh` | dronet / yolov8_nano walker runs next to memcontend aggressors, for `../memctn_validate.py` |
 | `../calibrated_feedback_loop.py` | one feedback round: solve -> board trace -> update (`--feedback calibrated|ratio`) |
