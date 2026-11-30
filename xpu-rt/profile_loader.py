@@ -503,6 +503,17 @@ def _apply_id_remap(prof: dict, remap: dict, widths: dict | None = None,
     return out
 
 
+def _requested_pairs(combo_hw, machine_combinations, topo_tag_override):
+    """The (hw, topo) profiles a solve reads: each combination's own hw at its
+    own width. The old cross product (every hw at every combination's width)
+    asked for profiles no option uses -- with scheduler.shard_kinds [CPU_E]
+    (FireSim A28) a 2-core Gemmini profile, though no 2-core Gemmini group
+    exists -- and strict mode then refused the solve. Where every kind has the
+    same widths (prefix / shard on all kinds) the two sets are equal."""
+    return {(hw, _resolve_topo_for(hw, combo, topo_tag_override))
+            for hw, combo in zip(combo_hw, machine_combinations)}
+
+
 def _load_all_topo_profiles(
     net_id: str,
     net_info: dict,
@@ -534,13 +545,8 @@ def _load_all_topo_profiles(
     # the same hw might still pick different topos across combos (it
     # shouldn't in practice, since each kind has one cluster), but we
     # handle that by collecting topos across all (hw, combo) pairs.
-    pairs: set[tuple[str, str]] = set()
-    for hw in hw_types:
-        for combo in machine_combinations:
-            # only meaningful (hw, combo) pairs — combo's hw matters
-            # because we look up profile under that hw. Iterate hw_types
-            # to be safe; the resolver picks the topo.
-            pairs.add((hw, _resolve_topo_for(hw, combo, topo_tag_override)))
+    pairs: set[tuple[str, str]] = _requested_pairs(combo_hw, machine_combinations,
+                                                   topo_tag_override)
 
     if any("@" in hw for hw in hw_types):
         # Per-kind targets (K3): sorted, so which profile fills the p/e buckets
@@ -677,11 +683,8 @@ def load_profiled_processing_times(
             topo_tag_override=topo_tag_override, gen_root=gen_root,
         )
         # Verify every (hw, topo) requested by the schedule has a profile.
-        hw_types = set(combo_hw)
-        requested_pairs: set[tuple[str, str]] = set()
-        for hw in hw_types:
-            for combo in machine_combinations:
-                requested_pairs.add((hw, _resolve_topo_for(hw, combo, topo_tag_override)))
+        requested_pairs = _requested_pairs(combo_hw, machine_combinations,
+                                           topo_tag_override)
         for (hw, topo) in requested_pairs:
             if (hw, topo) not in all_profiles:
                 if strict:
