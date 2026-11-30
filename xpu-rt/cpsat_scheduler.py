@@ -78,14 +78,16 @@ def _integerize(ctx, t, alpha, dur_int) -> tuple[list[int], list[int]] | None:
             return None
         floor = _ceil(t[i])
         floor = max(floor, _ceil(ctx.min_start[i]))
+        # Precedence in the CP-SAT model includes the transfer from the
+        # predecessor's first machine (build_payload's "transfer", rounded the
+        # same way). Without it the replay kept only end[p] -> start[i]; the
+        # outward rounding of durations then let a successor start a few us
+        # inside its transfer gap, CP-SAT reported the hint "complete, but
+        # infeasible" and solved cold (53 such edges on a 678-op, 16-unit
+        # workload whose float schedule met every deadline: hetero_scale).
         for p in ctx.pred[i]:
-            # Charge the same integer transfer the CP model charges on this edge
-            # (transfer[first_machine[c_p]][first_machine[c]], rounded to the us
-            # grid). Without it a schedule with a nonzero hand-off table (K3
-            # scheduler.handoff_ms) replays without its hand-offs, and CP-SAT
-            # reports the hint complete but infeasible.
-            tt = int(round(float(ctx.transfer[ctx.first_machine[combos[p]]][ctx.first_machine[c]]) * _SCALE))
-            floor = max(floor, ends[p] + tt)
+            xfer = int(round(float(ctx.transfer[ctx.first_machine[combos[p]]][ctx.first_machine[c]]) * _SCALE))
+            floor = max(floor, ends[p] + xfer)
         # A combination occupies EVERY machine in it, so availability has to be
         # tracked per machine. Keying it by the FIRST machine of each
         # conflicting combination cannot express "CPU_P#1 is busy": once
@@ -157,6 +159,16 @@ def build_payload(ctx, time_limit: float = 60.0,
         "time_limit": float(time_limit),
         "workers": int(workers),
         "random_seed": int(random_seed),
+        # XPURT_CPSAT_OBJECTIVE = makespan (default) | slack_min | slack_sum |
+        # slack_lex; XPURT_CPSAT_MAKESPAN_TOL = how far stage 2 may let cmax
+        # grow past the stage-1 value (0 = keep it optimal, "inf" = free).
+        "objective_mode": os.environ.get("XPURT_CPSAT_OBJECTIVE", "makespan"),
+        "makespan_tol": float(os.environ.get("XPURT_CPSAT_MAKESPAN_TOL", "0")),
+        # XPURT_CPSAT_SLACK_UNIT = norm (slack / window, default) | abs (time).
+        "slack_unit": os.environ.get("XPURT_CPSAT_SLACK_UNIT", "norm"),
+        # XPURT_CPSAT_GUARD = sigma >= 1: every op reserves sigma x its duration
+        # on its machines (overrun guard band); 1 = off.
+        "guard": float(os.environ.get("XPURT_CPSAT_GUARD", "1.0")),
     }
     if warm_start is not None:
         ws_t, ws_alpha = warm_start
@@ -279,6 +291,8 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
              if sol["objective"] else None),
         wall=sol["wall"],
         time_limit=float(time_limit),
+        objective_mode=sol.get("objective_mode", "makespan"),
+        stages=sol.get("stages", []),
     )
     if verbose:
         print(f"  cpsat: status={sol['status']} objective={sol['objective'] / _SCALE:.2f} ms "

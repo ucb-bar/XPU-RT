@@ -1,0 +1,7 @@
+round 1: max_rel_change=0.5133   -> heft             misses=0    converged makespan=998.36 ms  all-ops=998.36 ms  core-ms=5362.281  hand-offs=8
+round 2: max_rel_change=0.0449   -> heft             misses=0    converged makespan=998.36 ms  all-ops=998.36 ms  core-ms=5378.201  hand-offs=8
+round 3: max_rel_change=0.0202   -> heft             misses=0    converged makespan=988.22 ms  all-ops=988.22 ms  core-ms=6621.618  hand-offs=8
+round 4: max_rel_change=0.0188   -> heft             misses=0    converged makespan=988.22 ms  all-ops=988.22 ms  core-ms=6594.092  hand-offs=8
+converged at round 4
+residual max(g/f)-1 = 0.0556
+final: rounds=4 table=board/up/tabs/w_int_Ar.txt

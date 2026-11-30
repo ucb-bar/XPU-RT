@@ -1,0 +1,134 @@
+{
+ "int_Ad": {
+  "clipseg": {
+   "jobs": 6,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 279.8,
+   "resp_p99": 287.4
+  },
+  "loco": {
+   "jobs": 150,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 16.1,
+   "resp_p99": 18.6
+  },
+  "viplanner": {
+   "jobs": 15,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 159.8,
+   "resp_p99": 172.7
+  }
+ },
+ "int_Bd": {
+  "loco": {
+   "jobs": 150,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 15.5,
+   "resp_p99": 19.2
+  },
+  "smolvla": {
+   "jobs": 3,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 461.2,
+   "resp_p99": 461.2
+  },
+  "viplanner": {
+   "jobs": 15,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 155.9,
+   "resp_p99": 162.1
+  }
+ },
+ "int_C2d": {
+  "clipseg": {
+   "jobs": 6,
+   "miss_or_drop_pct": 100.0,
+   "resp_p50": null,
+   "resp_p99": null
+  },
+  "da2_depth_2hz": {
+   "jobs": 6,
+   "miss_or_drop_pct": 100.0,
+   "resp_p50": null,
+   "resp_p99": null
+  },
+  "loco": {
+   "jobs": 150,
+   "miss_or_drop_pct": 40.0,
+   "resp_p50": 8.0,
+   "resp_p99": 11.5
+  },
+  "viplanner": {
+   "jobs": 15,
+   "miss_or_drop_pct": 60.0,
+   "resp_p50": 111.2,
+   "resp_p99": 111.9
+  }
+ },
+ "int_Ar": {
+  "clipseg": {
+   "jobs": 6,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 186.0,
+   "resp_p99": 186.0
+  },
+  "loco": {
+   "jobs": 150,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 6.9,
+   "resp_p99": 13.5
+  },
+  "viplanner": {
+   "jobs": 6,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 348.4,
+   "resp_p99": 348.4
+  }
+ },
+ "int_Br": {
+  "loco": {
+   "jobs": 150,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 13.6,
+   "resp_p99": 17.7
+  },
+  "smolvla": {
+   "jobs": 3,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 364.1,
+   "resp_p99": 364.1
+  },
+  "viplanner": {
+   "jobs": 6,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 192.4,
+   "resp_p99": 204.1
+  }
+ },
+ "int_C2r": {
+  "clipseg": {
+   "jobs": 6,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 228.3,
+   "resp_p99": 232.5
+  },
+  "da2_depth_2hz": {
+   "jobs": 3,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 552.1,
+   "resp_p99": 552.1
+  },
+  "loco": {
+   "jobs": 150,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 14.8,
+   "resp_p99": 17.6
+  },
+  "viplanner": {
+   "jobs": 6,
+   "miss_or_drop_pct": 0.0,
+   "resp_p50": 418.2,
+   "resp_p99": 421.7
+  }
+ }
+}

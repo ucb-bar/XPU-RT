@@ -1,0 +1,5 @@
+# k3_mmkopt models (paths relative to /root/dima_k3_mmrt); flags as the k3_stacks profiles (results/node_profiles.json)
+model loco ddpm 1 1 dlm/int8/pk dlm/win_5.bin dlm/sched_5.bin dlm/temb.bin
+model vipl run 0 0 vipl/mixed_nhwc/pk vipl/in1.bin
+model clip run 6 0 clip/mixed/pk clip/in1.bin
+model da2 run 6 0 da2/mixed/pk da2/in1.bin

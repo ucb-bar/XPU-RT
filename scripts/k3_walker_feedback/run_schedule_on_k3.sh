@@ -13,6 +13,7 @@
 #   MODELBLASTER_ROOT  ModelBlaster checkout (default: ../ModelBlaster next to XPU-RT)
 #   PY                 ModelBlaster's python (default: $MODELBLASTER_ROOT/.venv/bin/python)
 #   MODELBLASTER_K3_HOST  ssh alias of the K3 (default k3)
+#   K3_MODELS          networks the schedule names (default mlp_control,dronet,yolov8_nano)
 #   K3_LOCK_HELD=1     the caller already holds the board locks (k3_board_lock.sh);
 #                      otherwise this script takes them for its own run
 # The models' int8 IRs must already exist under $MODELBLASTER_ROOT/build/k3_xpurt
@@ -24,7 +25,8 @@ SCHED="$(realpath "$1")"; OUT="$(realpath -m "$2")"; shift 2
 MB="${MODELBLASTER_ROOT:-${XPURT_ROOT}/../ModelBlaster}"
 MB="$(realpath "${MB}")"
 export MODELBLASTER_K3_HOST="${MODELBLASTER_K3_HOST:-k3}"
-export PY="${PY:-${MB}/.venv/bin/python}" PATH="$(dirname "${PY}"):${PATH}"
+export PY="${PY:-${MB}/.venv/bin/python}"
+export PATH="$(dirname "${PY}"):${PATH}"
 CROSS="$("${XPURT_ROOT}/scripts/setup_spacemit_toolchain.sh" --path 2>/dev/null)"
 export CROSS
 mkdir -p "${OUT}"
@@ -37,7 +39,7 @@ fi
 
 N="$(basename "${SCHED}" .json)"
 ( cd "${MB}" && env "$@" bash scripts/run_xpurt_k3.sh --schedule "${SCHED}" \
-      --models mlp_control,dronet,yolov8_nano ) > "${OUT}/board_run.log" 2>&1
+      --models "${K3_MODELS:-mlp_control,dronet,yolov8_nano}" ) > "${OUT}/board_run.log" 2>&1
 G="${MB}/build/k3_xpurt/_gen/${N}"
 cp "${G}/${N}_stdout.txt" "${G}/${N}_trace.csv" "${OUT}/"
 cp "${SCHED}" "${OUT}/"

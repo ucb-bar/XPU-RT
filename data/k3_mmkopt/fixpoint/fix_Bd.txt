@@ -1,0 +1,10 @@
+round 1: max_rel_change=0.5791   -> heft             misses=0    converged makespan=988.58 ms  all-ops=988.58 ms  core-ms=8863.831  hand-offs=15
+round 2: max_rel_change=0.1760   -> heft_edf         misses=0    converged makespan=989.20 ms  all-ops=989.20 ms  core-ms=9164.586  hand-offs=6
+round 3: max_rel_change=0.0753   -> heft             misses=0    converged makespan=992.28 ms  all-ops=992.28 ms  core-ms=8327.068  hand-offs=18
+round 4: max_rel_change=0.0634   -> heft_edf         misses=0    converged makespan=989.17 ms  all-ops=989.17 ms  core-ms=10384.319  hand-offs=0
+round 5: max_rel_change=0.0829   -> heft_edf         misses=0    converged makespan=999.05 ms  all-ops=999.05 ms  core-ms=7037.693  hand-offs=20
+round 6: max_rel_change=0.0638   -> heft_edf         misses=0    converged makespan=999.39 ms  all-ops=999.39 ms  core-ms=7002.215  hand-offs=21
+round 7: max_rel_change=0.0218   -> heft_edf         misses=0    converged makespan=995.08 ms  all-ops=995.08 ms  core-ms=8779.734  hand-offs=0
+round 8: max_rel_change=0.0435   -> heft_edf         misses=0    converged makespan=999.72 ms  all-ops=999.72 ms  core-ms=7171.759  hand-offs=20
+residual max(g/f)-1 = 0.2967
+final: rounds=8 table=board/up/tabs/w_int_Bd.txt

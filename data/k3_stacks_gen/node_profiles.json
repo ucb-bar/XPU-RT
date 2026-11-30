@@ -1,0 +1,80 @@
+{
+ "note": "median ms per job; X = X100 (CPUs 0..), A = A100 (CPUs 8..); width = pool cores",
+ "nodes": {
+  "da2_depth": {
+   "build": "DA-V2-metric-S @280x378, mixed int8+fp16, --pool 1 --attn 6",
+   "X": {
+    "1": 1364.8,
+    "2": 728.0,
+    "4": 418.7,
+    "8": 240.4
+   },
+   "A": {
+    "1": 1908.6,
+    "2": 971.5,
+    "4": 520.1,
+    "8": 294.0
+   }
+  },
+  "clipseg": {
+   "build": "CLIPSeg image path @352, mixed, --pool 1 --attn 6",
+   "X": {
+    "1": 895.2,
+    "2": 517.7,
+    "4": 315.6,
+    "8": 176.7
+   },
+   "A": {
+    "1": 800.7,
+    "2": 425.6,
+    "4": 243.3,
+    "8": 138.5
+   }
+  },
+  "loco": {
+   "build": "diffusion locomotion student int8, 5 DDPM steps, --pool 1 --fuse-rowq --attn 1",
+   "X": {
+    "1": 24.29,
+    "2": 17.47,
+    "4": 14.52,
+    "8": 12.31
+   },
+   "A": {
+    "1": 32.09,
+    "2": 21.01,
+    "4": 16.2,
+    "8": 13.79
+   }
+  },
+  "smolvla": {
+   "build": "SmolVLA chunk (L6 prompt), mixed all-int8 linears, --pool 1 --attn 7, one cluster",
+   "X": {
+    "1": 1050.9,
+    "2": 676.8,
+    "4": 412.6,
+    "8": 235.9
+   },
+   "A": {
+    "1": 1035.8,
+    "2": 562.0,
+    "4": 333.9,
+    "8": 206.4
+   }
+  },
+  "viplanner": {
+   "build": "ViPlanner 360x640 mixed int8+fp16, NHWC pass, --pool 1",
+   "X": {
+    "1": 681.9,
+    "2": 372.3,
+    "4": 240.8,
+    "8": 141.6
+   },
+   "A": {
+    "1": 691.8,
+    "2": 367.8,
+    "4": 212.9,
+    "8": 132.0
+   }
+  }
+ }
+}
