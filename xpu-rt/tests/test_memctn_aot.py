@@ -53,3 +53,22 @@ def test_memmodel_aot_fields_and_fallback():
     d1 = new.demand("n", 1, "X", (5,), 2.0)
     assert d1.p == (4.0 + 0.5 * 2.0) / 2.0 and d1.mu == 0.4 and d1.q == 3.0 and d1.clusters == frozenset({7})
     assert new.demand("other", 0, "X", (0,), 1.0).p == 0.0   # unknown model: no pressure
+
+
+def test_ledger_overlapping_matches_brute_force():
+    import random
+    from memctn_sched import Ledger
+
+    class _MC:
+        model = None
+    led = Ledger(_MC())
+    rng = random.Random(1)
+    items = []
+    for _ in range(400):
+        s = rng.uniform(0, 100); e = s + rng.choice([0.01, 0.5, 3.0, 20.0]) * rng.random()
+        led.commit(object(), s, e); items.append((s, e))
+    for _ in range(300):
+        a = rng.uniform(-5, 105); b = a + rng.uniform(0, 10)
+        got = sorted((it[0], it[1]) for it in led._overlapping(a, b))
+        want = sorted((s, e) for s, e in items if s < b and e > a + 1e-9)
+        assert got == want
