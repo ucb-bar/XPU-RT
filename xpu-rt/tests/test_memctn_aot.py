@@ -72,3 +72,40 @@ def test_ledger_overlapping_matches_brute_force():
         got = sorted((it[0], it[1]) for it in led._overlapping(a, b))
         want = sorted((s, e) for s, e in items if s < b and e > a + 1e-9)
         assert got == want
+
+
+def test_producer_aware_demand_moves_input_reads_to_l2():
+    p = _params(bytes_k={"n": {"X": [2.0]}}, l2_mb_k={"n": {"X": [1.0]}}, mu_g={"n": {"X": [0.03]}},
+                in_mb_k={"n": {"X": [1.0]}}, f_k={"n": {"X": [[0.5, 0.1]]}},
+                mu_unit={"X": 0.05}, mu_unit_l2={"X": 0.01},
+                bw_gbps={"X": {"dram_read": 10.0, "l2_read": 20.0}})
+    m = MC.MemModel(p)
+    assert m.producer_aware
+    d0 = m.demand("n", 0, "X", (0,), 1.0)
+    d1 = m.demand("n", 0, "X", (0,), 1.0, local=1.0)
+    assert (d0.p, d0.q, d0.mu) == (2.0, 1.0, 0.03)
+    assert abs(d1.p - 1.0) < 1e-12 and abs(d1.q - 2.0) < 1e-12        # 1 MB moved from DRAM to L2
+    assert abs(d1.mu - (0.05 * (0.5 - 0.1) + 0.01 * (0.1 + 0.05))) < 1e-12
+    assert MC.MemModel(_params()).demand("n", 0, "X", (0,), 1.0, local=1.0).p == 1.0   # old files: unchanged
+
+
+def test_local_fraction_needs_same_cluster_and_no_eviction():
+    from memctn_sched import Ledger, MemContext
+    import numpy as np
+
+    class Op:
+        def __init__(self, preds=()):
+            self.predecessors, self.job_id, self.operation_id = list(preds), 0, 0
+    a = Op(); b = Op([a])
+    p = _params(cpu_cluster={"0": 0, "1": 0, "2": 1}, l2_mb_cluster={"0": 4.0, "1": 4.0},
+                in_mb_k={"n": {"X": [1.0]}}, f_k={"n": {"X": [[0.5, 0.1]]}}, mu_unit={"X": 0.05},
+                bw_gbps={"X": {"dram_read": 10.0, "l2_read": 20.0}}, machines={"CPU_P": [0, "X"]})
+    m = MC.MemModel(p)
+    combos = [["CPU_P#0"], ["CPU_P#1"], ["CPU_P#2"]]
+    mc = MemContext(m, [a, b], combos, np.ones((2, 3)), [""])
+    placed = lambda q: (0, 1.0)                                  # producer on cpu 0 (cluster 0), ended at 1
+    assert mc.local_fraction(1, 1, 1.5, placed) == 1.0          # cpu 1 shares cluster 0
+    assert mc.local_fraction(1, 2, 1.5, placed) == 0.0          # cpu 2 is another cluster
+    led = Ledger(mc)
+    led.commit(MC.Demand(p=10.0, mu=0.0, kind="X", clusters=frozenset({0}), q=0.0), 1.0, 1.5)   # 5 MB streamed
+    assert mc.local_fraction(1, 1, 1.5, placed, led) == 0.0     # > 0.5 x 4 MB: evicted

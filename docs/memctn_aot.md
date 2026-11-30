@@ -120,10 +120,27 @@ node's missed-or-dropped %; data: `data/memctn_aot/stacks_solver_compare_retime.
 
 C2 at the declared rates is infeasible for every solver (DA-V2 dropped), as on the board.
 
+## Producer-aware reads
+
+An op's activation input is read from the L2 instead of DRAM when its producer ran on one of the op's L2 clusters
+and less than the cluster's L2 share (`l2_share` x its size) streamed through that cluster between the producer's
+end and the op's start. The parameter file carries, per op, the input MB (`in_mb_k`) and the DRAM / L2 time
+fractions (`f_k`), plus the per-kind unit sensitivities and bandwidths; `MemModel.demand(..., local=f)` moves
+f x input MB from the DRAM pressure p to the L2 intensity q and re-splits the sensitivity. The decoder family, the
+greedy list schedulers and `retime` compute f from where each in-job producer was placed (eviction judged from the
+committed traffic); `memctn_validate.py` from where it ran in the trace. Files without these fields (Dima's
+trace-fitted ones) behave as before.
+
+Co-run validation (882 ops): per-op MAE 0.163 -> 0.160 (bias -0.012 -> -0.021). It helps where the model
+over-predicted (yolov8_nano next to other-L2 X100 readers: 0.133 -> 0.123) and slightly hurts dronet cases that
+were already under-predicted (13 readers: 0.734 -> 0.758). The effect is small on the X100, whose L2 and DRAM unit
+sensitivities are nearly equal (0.024 vs 0.023); on the A100 they differ 20x. heft_edf + memctn on the 1,950-
+dispatch table: 47 s -> 52 s.
+
 ## Assumptions
 
-- Inputs and weights start in DRAM (producer on another cluster, or evicted since the previous instance); a
-  producer on the same L2 makes the prediction an upper bound.
+- Inputs start in DRAM unless the producer ran on the same L2 cluster and was not evicted (above); weights are
+  read from DRAM every instance.
 - An op can count on `--l2-share` (default 0.5) of its L2.
 - `hardware.memory.oc_tile` output channels per pass over the input (default 16, per kind); per-kernel tiling is
   not modelled.

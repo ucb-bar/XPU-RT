@@ -65,6 +65,13 @@ class MemContext:
             job = job_names[jid] if (jid is not None and 0 <= jid < len(job_names)) else ""
             self.op_model.append(nodes.get(node_of_job(job)))
             self.op_group.append(int(getattr(op, "operation_id", 0) or 0))
+        self.dur = dur
+        _idx = {id(op): k for k, op in enumerate(ops)}
+        _jid = [getattr(op, "job_id", None) for op in ops]
+        # in-job predecessors (the walker only chains ops within a job): the producers of each op's input
+        self.preds = [[_idx[id(p)] for p in (getattr(op, "predecessors", None) or [])
+                       if id(p) in _idx and _jid[_idx[id(p)]] == _jid[k]] for k, op in enumerate(ops)]
+        self.combo_clusters = [frozenset(model.cluster_of(c) for c in cpus) for cpus in self.combo_cpus]
         self.dem = [[None] * self.n_combos for _ in range(self.n)]
         for i in range(self.n):
             m = self.op_model[i]
@@ -76,6 +83,43 @@ class MemContext:
                     self.dem[i][c] = model.demand("", 0, self.combo_kind[c], self.combo_cpus[c], d)
                 else:
                     self.dem[i][c] = model.demand(m, self.op_group[i], self.combo_kind[c], self.combo_cpus[c], d)
+
+    def local_fraction(self, i: int, c: int, start: float, placed, ledger=None) -> float:
+        """Share of op i's in-job producers that ran on an L2 cluster op i would use on combination c and whose
+        output is still there at `start`: less than the cluster's L2 share streamed through it since the producer
+        ended (from `ledger`, if given). placed(p) -> (combination, end) of producer p, or None if not placed."""
+        P = self.preds[i]
+        if not P:
+            return 0.0
+        mine = self.combo_clusters[c]
+        M = self.model
+        hit = 0
+        for p in P:
+            pl = placed(p)
+            if pl is None:
+                continue
+            pc, pend = pl
+            shared = self.combo_clusters[pc] & mine
+            if not shared:
+                continue
+            if ledger is not None and M.l2_mb_cluster:
+                cap = M.l2_share * min(M.l2_mb_cluster.get(k, 0.0) for k in shared)
+                if cap > 0 and ledger.streamed_mb(shared, pend, start) > cap:
+                    continue
+            hit += 1
+        return hit / len(P)
+
+    def demand_at(self, i: int, c: int, start: float, placed, ledger=None):
+        """Op i's demand on combination c at `start`, producer-aware when the parameter file supports it."""
+        base = self.dem[i][c]
+        if base is None or not self.model.producer_aware:
+            return base
+        loc = self.local_fraction(i, c, start, placed, ledger)
+        if loc <= 0.0:
+            return base
+        m = self.op_model[i]
+        return self.model.demand(m or "", self.op_group[i], self.combo_kind[c], self.combo_cpus[c],
+                                 float(self.dur[i, c]), local=loc)
 
     @classmethod
     def from_decoder_context(cls, ctx):
@@ -126,6 +170,17 @@ class Ledger:
             work -= span / s_
             t = b
         return t - start + work
+
+    def streamed_mb(self, clusters, a: float, b: float) -> float:
+        """MB the committed dispatches on any of `clusters` move through those L2s during [a, b): DRAM plus L2
+        operand traffic, (p + q) GB/s x overlap ms. Used to decide whether a producer's output is still there."""
+        if b <= a or not self.items:
+            return 0.0
+        mb = 0.0
+        for s, e, d in self._overlapping(a, b):
+            if d.clusters & clusters:
+                mb += (d.p + d.q) * (min(e, b) - max(s, a))
+        return mb
 
     def harm(self, dem, start: float, d: float) -> float:
         """Extra time (ms, first order) the dispatch would add to the committed dispatches it overlaps."""
@@ -368,6 +423,15 @@ def retime_decoded(ctx, mc: MemContext, t, alpha, H: float = 0.0, epochs: int = 
     if tail:
         T = T * np.array([mc.model.tail(mc.op_model[i] or "", mc.combo_kind[int(combo[i])]) for i in range(n)])
     dem = [mc.dem[i][int(combo[i])] for i in range(n)]
+    if mc.model.producer_aware:
+        # producer-aware reads on the finished table: producers where the table put them, eviction judged from
+        # the table's own traffic
+        led = Ledger(mc)
+        for i in range(n):
+            if dem[i] is not None and T[i] > 0:
+                led.commit(dem[i], float(t[i]), float(t[i]) + float(T[i]))
+        placed = lambda p: (int(combo[p]), float(t[p]) + float(T[p]))  # noqa: E731
+        dem = [mc.demand_at(i, int(combo[i]), float(t[i]), placed, led) for i in range(n)]
     # the walker keeps only the chain inside a job (no data edges between nodes); a job's first group is gated
     jid = [getattr(op, "job_id", None) for op in ctx.ops]
     preds = [[p for p in ctx.pred[i] if jid[p] == jid[i]] for i in range(n)]
