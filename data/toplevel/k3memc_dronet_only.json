@@ -1,0 +1,42 @@
+{
+ "_comment": "dronet alone (isolation test for scripts/k3_walker_feedback memory-contention check)",
+ "_topo_comment": "topo_tag_override is false so each width block is costed from its own N-hart profile (topo tag derived from the combination); true would charge every block the 1-hart time.",
+ "_instances_comment": "num_instances pinned (as in the K1 spec) so solves stay comparable.",
+ "hardware": {
+  "machines": {
+   "cpu_p": 8,
+   "cpu_e": 8
+  },
+  "profile_hw": {
+   "cpu_p": "rvv_k3_x100",
+   "cpu_e": "ime_k3_a100"
+  },
+  "profile": {
+   "target": "spacemit_k3",
+   "topo_tag_override": false,
+   "gen_root": "gen/k3_board_profiles"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": false,
+  "machine_combination_mode": "singletons",
+  "enable_impls": false
+ },
+ "networks": {
+  "dronet": {
+   "id": 0,
+   "identifier": "dronet",
+   "dispatch_deps_path": "gen/k3_board_profiles/vmfb/dronet/spacemit_k3/rvv_k3/dronet.int8/dronet.int8_dispatch_graph.json",
+   "period": 2.0833333333333335,
+   "window_duration": 2.0833333333333335,
+   "num_instances": 30
+  }
+ },
+ "edges": []
+}

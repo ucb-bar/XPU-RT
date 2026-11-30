@@ -1,0 +1,4 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,da2_depth_2hz$dispatch_0_qnn_htp_v75_k3ir_group,,,9.630700,ms,9630700.0,0,,vq,k3ir_group,node=da2_depth_2hz group=0,0,3,0,harness_k3ir
+1,da2_depth_2hz$dispatch_1_qnn_htp_v75_k3ir_group,,,8.900500,ms,8900500.0,0,,vq,k3ir_group,node=da2_depth_2hz group=1,0,3,0,harness_k3ir
+2,da2_depth_2hz$dispatch_2_qnn_htp_v75_k3ir_group,,,4.165400,ms,4165400.0,0,,vq,k3ir_group,node=da2_depth_2hz group=2,0,3,0,harness_k3ir

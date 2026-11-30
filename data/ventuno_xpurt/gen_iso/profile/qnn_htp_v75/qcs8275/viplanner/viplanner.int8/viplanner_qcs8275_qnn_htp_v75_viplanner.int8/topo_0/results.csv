@@ -1,0 +1,2 @@
+dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation
+0,viplanner$dispatch_0_qnn_htp_v75_k3ir_group,,,3.982600,ms,3982600.0,0,,vq,k3ir_group,node=viplanner group=0,0,3,0,harness_k3ir

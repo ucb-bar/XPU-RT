@@ -1,0 +1,95 @@
+{
+ "_comment": "VENTUNO Q (QCS8275) group-level spec derived from the K3 stack (stack_A.json): same nodes, edges and timing unless overridden.  Dispatches are walker groups (k3ir mm --platform vq): QNN context segments / calls on the HTP (htp) or GPU (gpu), k3ir reference-kernel jobs on the A78 (cpu_p) / A55 (cpu_e).",
+ "hyperperiod_ms": 100.0,
+ "hardware": {
+  "machines": {
+   "cpu_p": 4,
+   "cpu_e": 4,
+   "htp": 1,
+   "gpu": 1
+  },
+  "profile_hw": {
+   "cpu_p": "ref_a78",
+   "cpu_e": "ref_a55",
+   "htp": "qnn_htp_v75",
+   "gpu": "qnn_gpu_a623"
+  },
+  "profile": {
+   "target": "qcs8275",
+   "topo_tag_override": false,
+   "gen_root": "gen"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": false,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "clipseg": {
+   "id": 0,
+   "identifier": "clipseg",
+   "dispatch_deps_path": "gen/vmfb/clipseg/qcs8275/xrt/clipseg.int8/clipseg.int8_dispatch_graph.json",
+   "period": 100.0,
+   "window_duration": 100.0,
+   "num_instances": 1
+  },
+  "viplanner": {
+   "id": 1,
+   "identifier": "viplanner",
+   "dispatch_deps_path": "gen/vmfb/viplanner/qcs8275/xrt/viplanner.int8/viplanner.int8_dispatch_graph.json",
+   "period": 50.0,
+   "window_duration": 50.0,
+   "num_instances": 2
+  },
+  "loco": {
+   "id": 2,
+   "identifier": "loco",
+   "dispatch_deps_path": "gen/vmfb/loco/qcs8275/xrt/loco.int8/loco.int8_dispatch_graph.json",
+   "period": 20.0,
+   "window_duration": 20.0,
+   "num_instances": 5
+  }
+ },
+ "edges": [
+  {
+   "from": "clipseg",
+   "to": "viplanner"
+  },
+  {
+   "from": "viplanner",
+   "to": "loco"
+  }
+ ],
+ "_timing": {
+  "clipseg": {
+   "rate_hz": 10.0,
+   "deadline_ms": 100.0,
+   "staleness_ms": 700,
+   "why": "perception tolerates staleness: detector interval 200/800 ms (D_r2, D_r8) and +200 ms delay (D_d200) had no resolved effect; +600 ms delay moved person hits (D_d600 +0.09). 2 Hz with a 500 ms deadline keeps the mask age under 700 ms (budget).",
+   "profile": "CLIPSeg image path @352, mixed, --pool 1 --attn 6"
+  },
+  "viplanner": {
+   "rate_hz": 20.0,
+   "deadline_ms": 50.0,
+   "staleness_ms": 400,
+   "why": "5 Hz is the fastest rate one cluster sustains (8 A100 132 ms, 4 A100 213 ms > 100 ms for 10 Hz); the path covers ~5 m, so the locomotion layer tracks it between updates. Budget 400 ms on path age at use (one period + one deadline). The forest map's reactive navigator (DroNet) lost success at a 160 ms interval or +200 ms delay (N_r8 -0.08, N_d200 -0.11) and was flat at 80 ms (N_r4); ViPlanner cannot reach that age on the K3.",
+   "profile": "ViPlanner 360x640 mixed int8+fp16, NHWC pass, --pool 1"
+  },
+  "loco": {
+   "rate_hz": 50,
+   "deadline_ms": 20,
+   "staleness_ms": null,
+   "why": "low-level legged control at 50 Hz (the student's training rate), 5 DDPM steps (C354: 5 steps about the same action error as 10); a late action is a missed control tick: hard 20 ms.",
+   "profile": "diffusion locomotion student int8, 5 DDPM steps, --pool 1 --fuse-rowq --attn 1"
+  }
+ }
+}

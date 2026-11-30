@@ -240,6 +240,9 @@ def schedule_iree_networks(
     duration_feedback: str | None = None,
     calibration: str | None = None,
     core_time_price=None,
+    rank: str = "plan",
+    rank_stress: float | None = None,
+    candidates: str | None = None,
 ) -> tuple[Workload, np.ndarray, np.ndarray]:
     """
     Main function to schedule networks from a hierarchical network dependencies JSON file.
@@ -686,6 +689,14 @@ def schedule_iree_networks(
                   f"restricted to the solvers that implement it: "
                   f"{', '.join(candidate_solvers)} (greedy_reserved, "
                   f"greedy_periodic, greedy and decomposed do not)")
+        elif solver == "auto" and candidates:
+            # An explicit portfolio (--candidates). "cpsat:warmbest" / "cpsat:cold" pick the CP-SAT warm start
+            # for that candidate only (XPURT_CPSAT_WARM otherwise).
+            candidate_solvers = [c.strip() for c in candidates.split(",") if c.strip()]
+            _bad = [c for c in candidate_solvers if c.split(":")[0] not in _SOLVERS or c.split(":")[0] == "auto"]
+            if _bad:
+                raise ValueError(f"--candidates: unknown solver(s) {_bad}")
+            print(f"auto: candidates {', '.join(candidate_solvers)}")
         elif solver == "auto":
             candidate_solvers = ["greedy_reserved", "greedy_periodic",
                                  "greedy", "decomposed", "heft", "heft_edf"]
@@ -813,12 +824,56 @@ def schedule_iree_networks(
                         _w, time_limit=_tl, warm_start=ws,
                         restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic,
                         verbose=effective_solver_verbosity > 0)
-            elif candidate == "cpsat":
+            elif candidate.split(":")[0] == "cpsat":
                 from cpsat_scheduler import cpsat_schedule
-                _greedy_fn = functools.partial(
+                _cp = functools.partial(
                     cpsat_schedule, time_limit=cfg["cpsat_time_limit"],
                     restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic,
                     verbose=True)
+                # XPURT_CPSAT_WARM=heft|heft_edf: hint CP-SAT with that list schedule
+                # (warm start). XPURT_CPSAT_WARM=best: "cpsat:warmbest" of the QRB5165
+                # solver sweep (qnn_models/flow_c/sweeps/qrb5165_sched_algo_sweep10_*/
+                # scripts/sweep10_runner.py): hint from the best of the six constructive
+                # pickers, ranked feasible first, then makespan, then objective.
+                # Unset = the cold solve, unchanged.
+                _ws = os.environ.get("XPURT_CPSAT_WARM", "")
+                if ":" in candidate:
+                    _ws = {"warmbest": "best", "best": "best", "cold": "", "heft": "heft",
+                           "heft_edf": "heft_edf"}.get(candidate.split(":", 1)[1], _ws)
+                if _ws == "best":
+                    from schedule_decoder import DecoderContext as _DC, evaluate as _ev
+
+                    def _best(w):
+                        c = _DC(w); cands = []
+                        for f in (greedy_schedule, greedy_periodic_schedule, greedy_reserved_schedule,
+                                  decomposed_schedule, heft_schedule, heft_edf_schedule):
+                            try:
+                                t_, al_ = f(w)
+                                o, ms, _ = _ev(c, t_, al_, True)
+                                cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_)))
+                            except Exception:
+                                continue
+                        cands.sort(key=lambda x: x[0])
+                        return cands[0][1] if cands else None
+
+                    def _greedy_fn(_w, _cp=_cp):
+                        _h = _best(_w)
+                        try:
+                            return _cp(_w, warm_start=_h)
+                        except RuntimeError as _e:
+                            # PREDECLARE A4 (vsros_sweep): with XPURT_CPSAT_FALLBACK=hint, a solve
+                            # that returns no schedule within the cap returns the warm-start
+                            # hint itself (the best constructive schedule).
+                            if os.environ.get("XPURT_CPSAT_FALLBACK") != "hint" or _h is None:
+                                raise
+                            print(f"  cpsat warm-best FALLBACK to the hint: {_e}", flush=True)
+                            return _h
+                elif _ws in ("heft", "heft_edf"):
+                    _seed = heft_schedule if _ws == "heft" else heft_edf_schedule
+                    def _greedy_fn(_w, _cp=_cp, _seed=_seed):
+                        return _cp(_w, warm_start=_seed(_w))
+                else:
+                    _greedy_fn = _cp
             else:
                 _greedy_fn = greedy_schedule
 
@@ -838,13 +893,22 @@ def schedule_iree_networks(
             # runs.
             iterates: list[float] = []
             converged_this_pass = False
+            _cand_failed = None
             for it in range(max_periodic_iters):
                 print(f"\n--- {candidate} iteration {it + 1} ---")
                 combined_workload = _build_workload()
                 print(f"  Total operations: {len(combined_workload.operations)}")
                 print(f"  Job names: {combined_workload.job_names}")
 
-                t, alpha = _greedy_fn(combined_workload)
+                try:
+                    t, alpha = _greedy_fn(combined_workload)
+                except Exception as _e:
+                    # In a portfolio one solver failing (CP-SAT UNKNOWN at its time cap, a missing licence)
+                    # must not take the others down; a single --solver still raises.
+                    if len(candidate_solvers) <= 1:
+                        raise
+                    _cand_failed = f"{type(_e).__name__}: {_e}"
+                    break
                 if cfg["sender_ms"]:
                     _t_planned = t
                     t = apply_sender_delay(combined_workload, t, alpha, cfg["sender_ms"])
@@ -937,6 +1001,9 @@ def schedule_iree_networks(
             # the all-operations figure and say why. Keep the
             # "<N> ms (after <k> iteration...)" shape: it is the human-facing
             # summary line and the surrounding tooling matches on it loosely.
+            if _cand_failed:
+                print(f"  {candidate}: FAILED, left out of the ranking ({_cand_failed})")
+                continue
             if effective_restrict_makespan_to_nonperiodic and iter_makespan <= 0.0:
                 print(f"\nFinal greedy makespan: {iter_makespan_all:.2f} ms "
                       f"(after {it + 1} iteration{'s' if it else ''}; over all "
@@ -1040,7 +1107,26 @@ def schedule_iree_networks(
                 except Exception as _e:
                     print(f"  {candidate}: hand-off metrics unavailable ({_e})")
 
-        _candidate_results.sort(key=lambda r: (r[0], r[1], r[2], r[3]))
+        # --rank retime: rank by how each table runs (re-timed with the walker's semantics, contention from the
+        # memctn file if one is set, every dispatch at its tail allowance / --rank-stress), then by the planned
+        # figures. The planned window misses and makespan alone let a makespan-optimal table with no slack win
+        # (K3: CP-SAT's optimum missed 97 of 100 50 Hz deadlines on the board; docs/memctn_aot.md).
+        if not _candidate_results:
+            raise SystemExit("auto: every candidate solver failed; see the FAILED lines above")
+        _cand_rk: dict = {}
+        if rank == "retime":
+            import retime_rank as _rr
+            _stress = rank_stress if rank_stress is not None else _rr.stress_from_env()
+            for r in _candidate_results:
+                try:
+                    _cand_rk[r[4]] = _rr.rank_key(r[5], r[6], r[7], _stress)
+                except Exception as _e:          # an unrankable table ranks last, with its reason
+                    print(f"  {r[4]}: retime ranking unavailable ({_e})")
+                    _cand_rk[r[4]] = (10 ** 9, float("inf"))
+            for r in _candidate_results:
+                print(f"  {r[4]}: re-timed missed-or-dropped instances={_cand_rk[r[4]][0]}, "
+                      f"worst lateness/window={_cand_rk[r[4]][1]:+.3f}")
+        _candidate_results.sort(key=lambda r: (_cand_rk.get(r[4], (0, 0.0)), r[0], r[1], r[2], r[3]))
         (_misses, _diverged, iter_makespan, _all_makespan, _won,
          combined_workload, t, alpha) = _candidate_results[0]
         if len(_candidate_results) > 1:
@@ -1048,6 +1134,9 @@ def schedule_iree_networks(
                   "(window misses, converged, makespan, all-ops end):")
             for m, dv, ms, msall, name, *_ in _candidate_results:
                 _tot = _candidate_handoff.get(name)
+                if name in _cand_rk:
+                    print(f"     {name:<16} re-timed: missed-or-dropped={_cand_rk[name][0]} "
+                          f"worst lateness/window={_cand_rk[name][1]:+.3f}")
                 print(f"  {'->' if name == _won else '  '} {name:<16} "
                       f"misses={m:<4} {'converged' if not dv else 'diverged '} "
                       f"makespan={ms:.2f} ms  all-ops={msall:.2f} ms"
@@ -1491,6 +1580,22 @@ if __name__ == "__main__":
               "by EPS x its duration (decoder family: heft, heft_edf, pso, sa). "
               "Default: off."),
     )
+    parser.add_argument(
+        "--rank", choices=["plan", "retime"], default="plan",
+        help="How --solver auto picks among its candidates: 'plan' (default: planned window misses, then "
+             "makespan) or 'retime' (each table re-timed with the walker's semantics and memctn contention "
+             "if XPURT_MEMCTN is set, at the tail allowance / --rank-stress; xpu-rt/retime_rank.py).",
+    )
+    parser.add_argument(
+        "--rank-stress", type=float, default=None,
+        help="--rank retime without a memctn file: every dispatch runs at this multiple of its planned "
+             "duration (default 1.2, XPURT_RANK_STRESS).",
+    )
+    parser.add_argument(
+        "--candidates", default=None,
+        help="--solver auto: comma-separated portfolio instead of the default pickers, e.g. "
+             "greedy,greedy_reserved,heft,heft_edf,cpsat:cold,cpsat:warmbest.",
+    )
     args = parser.parse_args()
     if args.release_overrun_margin:
         os.environ["XPURT_RELEASE_OVERRUN_MARGIN"] = str(args.release_overrun_margin)
@@ -1518,4 +1623,7 @@ if __name__ == "__main__":
         duration_feedback=args.duration_feedback,
         calibration=args.calibration,
         core_time_price=args.core_time_price,
+        rank=args.rank,
+        rank_stress=args.rank_stress,
+        candidates=args.candidates,
     )

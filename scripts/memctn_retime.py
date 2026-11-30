@@ -19,7 +19,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "xpu-rt"))
 from memctn import MemModel  # noqa: E402
-from memctn_sched import retime, machine_cpu, node_of_job  # noqa: E402
+from memctn_sched import retime, machine_cpu, machine_kind, node_of_job  # noqa: E402
 
 
 def load(sched, spec, params, profile):
@@ -37,8 +37,9 @@ def load(sched, spec, params, profile):
         net = node_of_job(job)
         kinst = int(job[len(net):] or 0)
         g = int(k.rsplit("_dispatch_", 1)[1])
-        cpus = tuple(sorted(machine_cpu(m) for m in v["hardware_target"].split("+")))
-        kind = "X" if cpus[0] < 8 else "A"
+        mach = M.P.get("machines")
+        cpus = tuple(sorted(machine_cpu(m, mach) for m in v["hardware_target"].split("+")))
+        kind = machine_kind(v["hardware_target"].split("+")[0], mach)
         model = nodes.get(net)
         T = float(prof[model][kind][str(len(cpus))][g])
         nw = S["networks"][net]
