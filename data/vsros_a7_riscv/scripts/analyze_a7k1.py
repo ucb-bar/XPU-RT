@@ -7,6 +7,19 @@ import csv, glob, json, os, statistics, subprocess, sys
 import numpy as np
 A = "/scratch2/dima/vsros_sweep/a7_riscv"; K = "/scratch2/dima/vsros_sweep/k1"; OUT = f"{A}/results/k1"; os.makedirs(OUT, exist_ok=True)
 sys.path.insert(0, "/scratch2/dima/vsros_sweep/k3/scripts"); import analyze as K3
+# t0 = run epoch (coordinator [D] via K1, 2026-11-30): the harness trace carries "t0 <tick>" (barrier release, instance 0 of every
+# periodic net released there), so A = max aperiodic end - t0.  A7_T0=min gives the old reading (min start); misses are
+# release-relative and unaffected.  XPU-RT side: K1 parse_run.py (epoch by default, PARSE_T0=min for the old reading).
+T0MIN = os.environ.get("A7_T0") == "min"; SUF = "_t0min" if T0MIN else ""
+def ros(prefix, spec):
+    r = K3.ros(prefix, spec)
+    if T0MIN: return r
+    t0 = None; aend = 0; aper = {n for n, v in spec["networks"].items() if "period" not in v}
+    for l in open(prefix + ".trace.txt"):
+        x = l.split()
+        if x[0] == "t0": t0 = int(x[1])
+        elif x[0] == "inst" and x[1] in aper: aend = max(aend, int(x[5]))
+    r["A"] = (aend - t0) / K3.TPS * 1e3; return r
 CELL = {"3net": "k1a24_3net_full", "control_mix": "k1a24_control_mix_full", "saturation": "k1a26_saturation_full",
         "perception_heavy": "k1a26_perception_heavy_full", "bimodal": "k1a26_bimodal_full", "depth_contended": "k1a26_depth_contended_full",
         "tight_loop_hot": "k1a8_tight_loop_hot_full", "scale_ladder": "k1a8_scale_ladder_full"}
@@ -39,12 +52,12 @@ def cell(f, c, src, runs):
     for d in sorted(glob.glob(f"{D}/{P}_{f}_{va_}_b*")):
         n = os.path.basename(d); tried += 1
         if ok(D, n):
-            r = K3.ros(f"{d}/{n}", S); V.append(r); runs.append(dict(cell=c, run=n, arm="vendor", A_ms=r["A"], miss=r["miss"], declared=r["declared"]))
+            r = ros(f"{d}/{n}", S); V.append(r); runs.append(dict(cell=c, run=n, arm="vendor", A_ms=r["A"], miss=r["miss"], declared=r["declared"]))
         elif hung(D, n): hangs += 1
     for d in sorted(glob.glob(f"{D}/{P}_{f}_{xa_}_b*")):
         n = os.path.basename(d)
         if not ok(D, n): continue
-        j = json.loads(subprocess.run(["/scratch2/dima/k3_rt/venv/bin/python", f"{K}/scripts/parse_run.py", sp, "cpsat", f"{d}/{n}.stdout", n, c],
+        j = json.loads(subprocess.run(["env", f"PARSE_T0={'min' if T0MIN else ''}", "/scratch2/dima/k3_rt/venv/bin/python", f"{K}/scripts/parse_run.py", sp, "cpsat", f"{d}/{n}.stdout", n, c],
                                       capture_output=True, text=True).stdout)
         if not j.get("ok"): continue
         miss = sum(j["misses"].values()); per = sum(v[1] for v in j["delivered"].values()); und = sum(v[1] - v[0] for v in j["delivered"].values())
@@ -67,11 +80,12 @@ def cell(f, c, src, runs):
 rows, runs, srows = [], [], []
 for f, c in CELL.items(): rows.append(cell(f, c, SRC[f], runs))
 for f, (c, src) in SENS.items(): srows.append(cell(f, c, src, runs))
-with open(f"{OUT}/cells_cpsat_existing_rt_k1a25_sens.csv", "w") as fh:
+with open(f"{OUT}/cells_cpsat_existing_rt_k1a25_sens{SUF}.csv", "w") as fh:
     w = csv.DictWriter(fh, cols); w.writeheader(); w.writerows(srows)
-with open(f"{OUT}/cells_cpsat_existing_rt.csv", "w") as fh:
+
+with open(f"{OUT}/cells_cpsat_existing_rt{SUF}.csv", "w") as fh:
     w = csv.DictWriter(fh, cols); w.writeheader(); w.writerows(rows)
 if runs:
-    with open(f"{OUT}/runs_a7k1.csv", "w") as fh:
+    with open(f"{OUT}/runs_a7k1{SUF}.csv", "w") as fh:
         w = csv.DictWriter(fh, list(runs[0].keys())); w.writeheader(); w.writerows(runs)
 for r in rows + [dict(r, family=r["family"] + "[k1a25]") for r in srows]: print(r["family"], r.get("ratio"), r.get("ci_lo"), r.get("ci_hi"), r.get("a_ros_med"), r.get("a_xpurt_med"), r.get("n_ros"), r.get("n_xpurt"), r.get("xpurt_miss"), r.get("xpurt_periodic"), r.get("ros_miss"), r.get("ros_periodic"))

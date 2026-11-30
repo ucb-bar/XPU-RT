@@ -7,6 +7,18 @@ import csv, glob, json, os, statistics, sys
 import numpy as np
 A = "/scratch2/dima/vsros_sweep/a7_riscv"; OUT = f"{A}/results/k3_a9"; os.makedirs(OUT, exist_ok=True)
 sys.path.insert(0, "/scratch2/dima/vsros_sweep/k3/scripts"); import analyze as K
+# Vendor arm t0 = run epoch ("t0 <tick>" in the harness trace), as on K1 (coordinator [D], 2026-11-30); A7_T0=min = old reading.
+# XPU-RT side is A9's run_x() unchanged (its t0 convention is the A9 agent's call).
+T0MIN = os.environ.get("A7_T0") == "min"
+def ros(prefix, spec):
+    r = K.ros(prefix, spec)
+    if T0MIN: return r
+    t0 = None; aend = 0; aper = {n for n, v in spec["networks"].items() if "period" not in v}
+    for l in open(prefix + ".trace.txt"):
+        x = l.split()
+        if x[0] == "t0": t0 = int(x[1])
+        elif x[0] == "inst" and x[1] in aper: aend = max(aend, int(x[5]))
+    r["A"] = (aend - t0) / K.TPS * 1e3; return r
 argv = sys.argv; sys.argv = [argv[0]]; sys.path.insert(0, "/scratch2/dima/vsros_sweep/a9_k3/scripts"); import importlib
 A9 = importlib.import_module("analyze") if False else None
 import importlib.util
@@ -20,7 +32,7 @@ for c in cells:
     for d in sorted(glob.glob(f"{A}/arb/out/a7p_{c}_vendor_b*")):
         n = os.path.basename(d)
         if not os.path.exists(f"{A}/arb/done/{n}"): continue
-        r = K.ros(f"{d}/{n}", S); V.append(r); runs.append(dict(cell=c, run=n, arm="vendor", A_ms=r["A"], miss=r["miss"], delivered=r["delivered"], declared=r["declared"]))
+        r = ros(f"{d}/{n}", S); V.append(r); runs.append(dict(cell=c, run=n, arm="vendor", A_ms=r["A"], miss=r["miss"], delivered=r["delivered"], declared=r["declared"]))
     for d in sorted(glob.glob(f"{A}/arb/out/a7p_{c}_xpurt_b*")):
         n = os.path.basename(d)
         if not os.path.exists(f"{A}/arb/done/{n}"): continue
