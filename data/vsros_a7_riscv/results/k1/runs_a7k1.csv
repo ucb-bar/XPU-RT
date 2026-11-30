@@ -19,6 +19,16 @@ k1a24_control_mix_full,a7k1_control_mix_xpurt_b2,xpurt,40.550625,40.018499999999
 k1a24_control_mix_full,a7k1_control_mix_xpurt_b3,xpurt,40.13229166666667,39.839708333333334,0.2925833333333333,2,34
 k1a24_control_mix_full,a7k1_control_mix_xpurt_b4,xpurt,40.00820833333333,39.71941666666667,0.28879166666666667,2,34
 k1a24_control_mix_full,a7k1_control_mix_xpurt_b5,xpurt,40.09220833333333,39.642375,0.4498333333333333,1,34
+k1a26_saturation_full,a30k1_saturation_vendor_b1,vendor,40.24358333333333,40.07358333333334,0.17,55,56
+k1a26_saturation_full,a30k1_saturation_vendor_b2,vendor,41.15204166666667,40.986000000000004,0.16604166666666667,48,56
+k1a26_saturation_full,a30k1_saturation_vendor_b3,vendor,41.03095833333333,40.86291666666666,0.16804166666666664,48,56
+k1a26_saturation_full,a30k1_saturation_vendor_b4,vendor,41.26291666666667,41.0965,0.16641666666666666,48,56
+k1a26_saturation_full,a30k1_saturation_vendor_b5,vendor,43.262750000000004,43.07641666666667,0.18633333333333332,55,56
+k1a26_saturation_full,a30k1_saturation_codegen_b1,xpurt,83.520875,83.19225,0.328625,4,56
+k1a26_saturation_full,a30k1_saturation_codegen_b2,xpurt,83.9365,83.593,0.34349999999999997,7,56
+k1a26_saturation_full,a30k1_saturation_codegen_b3,xpurt,83.703375,83.09258333333334,0.6107916666666666,5,56
+k1a26_saturation_full,a30k1_saturation_codegen_b4,xpurt,83.21691666666666,82.513125,0.7037916666666666,4,56
+k1a26_saturation_full,a30k1_saturation_codegen_b5,xpurt,83.45345833333333,82.966375,0.4870833333333333,7,56
 k1a26_perception_heavy_full,a7k1a26_perception_heavy_vendor_b1,vendor,53.17675,52.9975,0.17925,58,59
 k1a26_perception_heavy_full,a7k1a26_perception_heavy_vendor_b2,vendor,52.24675,52.08145833333333,0.16529166666666667,59,59
 k1a26_perception_heavy_full,a7k1a26_perception_heavy_vendor_b3,vendor,52.559041666666666,52.39579166666666,0.16325,58,59
