@@ -68,16 +68,6 @@ k1a25_perception_heavy_full,a7k1_perception_heavy_xpurt_b2,xpurt,214.77341666666
 k1a25_perception_heavy_full,a7k1_perception_heavy_xpurt_b3,xpurt,215.44279166666666,0,86
 k1a25_perception_heavy_full,a7k1_perception_heavy_xpurt_b4,xpurt,214.78391666666667,0,86
 k1a25_perception_heavy_full,a7k1_perception_heavy_xpurt_b5,xpurt,214.64116666666666,0,86
-k1a25_bimodal_full,a7k1_bimodal_vendor_b1,vendor,99.937625,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_vendor_b2,vendor,100.93733333333334,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_vendor_b3,vendor,102.90558333333333,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_vendor_b4,vendor,102.50991666666667,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_vendor_b5,vendor,98.76641666666666,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_xpurt_b1,xpurt,4307.162499999999,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_xpurt_b2,xpurt,4321.296541666667,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_xpurt_b3,xpurt,4320.808875,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_xpurt_b4,xpurt,4314.883041666667,7122,7122
-k1a25_bimodal_full,a7k1_bimodal_xpurt_b5,xpurt,4292.635,7122,7122
 k1a25_depth_contended_full,a7k1_depth_contended_vendor_b1,vendor,116.57658333333333,0,2
 k1a25_depth_contended_full,a7k1_depth_contended_vendor_b2,vendor,115.196875,0,2
 k1a25_depth_contended_full,a7k1_depth_contended_vendor_b3,vendor,119.525875,0,2

@@ -18,6 +18,9 @@ SRC["perception_heavy"] = (f"{A}/arb/out", "a7k1a26", "vendor", "xpurt", "paired
 for f in ("saturation", "depth_contended", "bimodal"): SRC[f] = (A30, "a30k1", "vendor", "codegen", "pairs from A30 rotated 3-arm blocks")
 SENS = {f: (f"k1a25_{f}_full", (f"{A}/arb/out", "a7k1", "vendor", "xpurt", "paired A7 arbiter runs (k1a25 sensitivity)"))
         for f in ("saturation", "perception_heavy", "bimodal", "depth_contended")}
+# Invalid cells (coordinator 2026-11-30): binary never passed the K1 golden gate (session stopped at the gate on a fetch
+# loss), superseded by k1a26.  Runs stay on disk; no pairing, no ratio, not in runs_a7k1.csv.
+INVALID = {"k1a25_bimodal_full": "invalid: ungated superseded binary (xpurtcp_k1a25_bimodal_full never passed the K1 golden gate; superseded by k1a26_bimodal_full); runs kept on disk, not paired"}
 def ok(d, n):
     if d.startswith(A): return os.path.exists(f"{A}/arb/done/{n}")
     try: return "rc=0" in open(f"{d}/{n}/{n}.stdout").read()
@@ -31,6 +34,7 @@ cols = "platform,family,config,solve_status,ratio,ci_lo,ci_hi,a_ros_med,a_xpurt_
 sel = json.load(open(f"{A}/results/a17_k1_selection.json"))
 def cell(f, c, src, runs):
     D, P, va_, xa_, lab = src
+    if c in INVALID: return dict(platform="K1", family=f, config="full", solve_status="", note=INVALID[c])
     sp = f"{K}/xpurt/data/toplevel/vsros_k1/networks_{c}.json"; S = json.load(open(sp)); V, X = [], []; hangs = tried = 0
     for d in sorted(glob.glob(f"{D}/{P}_{f}_{va_}_b*")):
         n = os.path.basename(d); tried += 1
