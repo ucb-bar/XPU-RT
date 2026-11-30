@@ -1,0 +1,55 @@
+"""Ahead-of-time memctn inputs: traffic prediction (memctn_traffic) and the MemModel fields it fills."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import memctn as MC  # noqa: E402
+import memctn_traffic as T  # noqa: E402
+
+KIB, MIB = 1024, 1024 * 1024
+HW = {"bw_gbps": {"X": {"dram_read": 8.0, "dram_write": 8.0, "l2_read": 16.0}},
+      "mu_unit": {"X": 0.02}, "mu_unit_l2": {"X": 0.01}}
+
+
+def test_conv_traffic_rereads():
+    conv = "N=1;IC=64;IH=40;IW=40;OC=128;OH=40;OW=40;KH=3;KW=3"
+    I, Wt, O = 64 * 40 * 40, 128 * 64 * 9 + 4 * 128, 128 * 40 * 40
+    big_l2 = T.predict_traffic("conv2d_s8", conv, l1=64 * KIB, l2_eff=2 * MIB, oc_tile=16, rfo=1.0)
+    assert big_l2.R == Wt + I + O and big_l2.W == O
+    assert big_l2.Q == Wt + I * 8 + 2 * O                   # input > L1/2: re-streamed per 16-channel block
+    small_l2 = T.predict_traffic("conv2d_s8", conv, l1=64 * KIB, l2_eff=64 * KIB, oc_tile=16, rfo=1.0)
+    assert small_l2.R == Wt + I * 8 + O                      # ... and from DRAM when it overflows the L2 share
+
+
+def test_elementwise_and_unknown():
+    t = T.predict_traffic("silu_s8", "n=1000", l1=64 * KIB, l2_eff=MIB, rfo=0.0)
+    assert (t.R, t.W, t.Q) == (1000, 1000, 2000)
+    assert not T.predict_traffic("mystery", "x=1", 1, 1).known
+
+
+def test_group_demand_fractions():
+    tr = T.Traffic(R=8e6, W=0.0, Q=16e6, known=True)         # 1 ms of DRAM, 1 ms of L2 at the solo bandwidths
+    gd = T.group_demand(tr, 4.0, HW, "X")
+    assert abs(gd.f_dram - 0.25) < 1e-9 and abs(gd.f_l2 - 0.25) < 1e-9
+    assert abs(gd.mu - (0.02 * 0.25 + 0.01 * 0.25)) < 1e-12
+    capped = T.group_demand(T.Traffic(16e6, 0, 64e6, True), 1.0, HW, "X")
+    assert capped.f_dram == 1.0 and capped.f_l2 == 0.0
+
+
+def _params(**extra):
+    p = {"kappa": 50.0, "rho": {"X": 0.5, "A": 0.5}, "pi": {"n": {"X": 1.0}}, "mu": {"n": {"X4": 0.1}},
+         "bytes": {"n": [1.0, 2.0]}}
+    p.update(extra)
+    return p
+
+
+def test_memmodel_aot_fields_and_fallback():
+    old = MC.MemModel(_params())
+    d0 = old.demand("n", 1, "X", (5,), 2.0)
+    assert d0.p == 1.0 and d0.mu == 0.1 and d0.clusters == frozenset({1})
+    new = MC.MemModel(_params(bytes_k={"n": {"X": [3.0, 4.0]}}, bytes_w_k={"n": {"X": [0.0, 2.0]}},
+                              pi_w={"X": 0.5, "A": 0.5}, mu_g={"n": {"X": [0.3, 0.4]}},
+                              l2_mb_k={"n": {"X": [0.0, 6.0]}}, cpu_cluster={"5": 7}))
+    d1 = new.demand("n", 1, "X", (5,), 2.0)
+    assert d1.p == (4.0 + 0.5 * 2.0) / 2.0 and d1.mu == 0.4 and d1.q == 3.0 and d1.clusters == frozenset({7})
+    assert new.demand("other", 0, "X", (0,), 1.0).p == 0.0   # unknown model: no pressure
