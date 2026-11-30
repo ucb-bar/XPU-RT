@@ -151,8 +151,8 @@ class MemModel:
 
     def tail(self, model: str, kind: str) -> float:
         """Tail allowance: a high quantile of measured / predicted duration (run-to-run variation the mean model
-        leaves out); 1 when not calibrated."""
-        return float(self.P.get("tail", {}).get(model, {}).get(kind, 1.0))
+        leaves out); "tail_default" (else 1) when not calibrated for this model and kind."""
+        return float(self.P.get("tail", {}).get(model, {}).get(kind, self.P.get("tail_default", 1.0)))
 
     def slowdown(self, v: Demand, others) -> float:
         return self.slowdown_at(v, self.load(v, others))

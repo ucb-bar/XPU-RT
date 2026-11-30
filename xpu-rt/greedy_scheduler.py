@@ -44,6 +44,8 @@ schedulers ship as siblings under `xpu-rt/`.
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from workload import Workload
@@ -244,7 +246,7 @@ def _nonperiodic_lane_demand(workload, machine_combinations) -> list[float]:
 def _earliest_start_for(
     workload, op_idx, combo_idx, t, alpha, scheduled,
     combination_available_time, machines, machine_combinations,
-    transfer_times,
+    transfer_times, dur_eff=None,
 ):
     """Compute the earliest completion time for placing op_idx on combo_idx
     given the current schedule state. Returns (earliest_start, duration).
@@ -264,9 +266,12 @@ def _earliest_start_for(
     for pred in op.predecessors:
         pred_idx = op_idx_of[id(pred)]
         pred_combo_idx = int(np.argmax(alpha[pred_idx, :]))
-        pred_dur = workload.operations[pred_idx].get_duration_for_combination(
-            pred_combo_idx, machine_combinations, machines
-        )
+        if dur_eff is not None:
+            pred_dur = dur_eff[pred_idx]          # contention-stretched duration it was committed with
+        else:
+            pred_dur = workload.operations[pred_idx].get_duration_for_combination(
+                pred_combo_idx, machine_combinations, machines
+            )
         pred_end = t[pred_idx] + pred_dur
         pred_combo = machine_combinations[pred_combo_idx]
         cand_combo = machine_combinations[combo_idx]
@@ -331,6 +336,22 @@ def _schedule_loop(workload, mode: str,
     combination_available_time = np.zeros(num_combinations)
     scheduled = [False] * num_operations
 
+    # Shared-memory contention (memctn, xpu-rt/memctn_sched.py), as in the decoder family: with XPURT_MEMCTN
+    # (or workload.memctn_params) every probed placement is stretched through the load of the dispatches
+    # already committed (Ledger.stretch), ranked by its stretched completion plus mem_lambda x the extra time
+    # it would add to them (Ledger.harm), and committed with its stretched duration, which its successors
+    # then wait for. Off (no parameter file): every line below runs exactly as before.
+    ledger = mem = dur_eff = None
+    mem_lambda = 0.0
+    if getattr(workload, "memctn_params", None) or os.environ.get("XPURT_MEMCTN"):
+        from schedule_decoder import DecoderContext
+        from memctn_sched import Ledger
+        _ctx = DecoderContext(workload)
+        if _ctx.mem is not None:
+            mem = _ctx.mem
+            ledger = Ledger(mem)
+            mem_lambda = _ctx.mem_lambda
+            dur_eff = np.zeros(num_operations)
 
     while not all(scheduled):
         # Best non-periodic candidate (always preferred under greedy_periodic).
@@ -377,9 +398,17 @@ def _schedule_loop(workload, mode: str,
                 earliest_start, duration = _earliest_start_for(
                     workload, i, combo_idx, t, alpha, scheduled,
                     combination_available_time, machines, machine_combinations,
-                    transfer_times,
+                    transfer_times, dur_eff,
                 )
-                completion_time = earliest_start + duration
+                if ledger is not None and np.isfinite(duration):
+                    dem = mem.dem[i][combo_idx]
+                    duration = ledger.stretch(dem, earliest_start, duration)
+                    # ranked by completion + harm; the deadline tests below keep the true completion
+                    completion_time = earliest_start + duration
+                    rank_completion = completion_time + mem_lambda * ledger.harm(dem, earliest_start, duration)
+                else:
+                    completion_time = earliest_start + duration
+                    rank_completion = completion_time
 
                 if reserved:
                     deadline = alap.get(i, float("inf"))
@@ -392,18 +421,18 @@ def _schedule_loop(workload, mode: str,
                     too_slow = duration > max_slowdown * min_dur[i]
                     misses = completion_time > deadline + _EPS
                     key = (1 if (misses or too_slow) else 0,
-                           lane_demand[combo_idx], completion_time)
+                           lane_demand[combo_idx], rank_completion)
                     if op_best_key is None or key < op_best_key:
                         op_best_key = key
-                        op_best = (completion_time, combo_idx, earliest_start)
+                        op_best = (rank_completion, combo_idx, earliest_start)
                     continue
 
                 # Window-miss candidates still compete by completion
                 # time — same as the original greedy behavior. A
                 # downstream validator surfaces any final miss.
                 if is_periodic:
-                    if completion_time < best_p_completion:
-                        best_p_completion = completion_time
+                    if rank_completion < best_p_completion:
+                        best_p_completion = rank_completion
                         best_p_op = i
                         best_p_combo = combo_idx
                         best_p_start = earliest_start
@@ -411,8 +440,8 @@ def _schedule_loop(workload, mode: str,
                                           if op.max_end_t is not None
                                           else float("inf"))
                 else:
-                    if completion_time < best_np_completion:
-                        best_np_completion = completion_time
+                    if rank_completion < best_np_completion:
+                        best_np_completion = rank_completion
                         best_np_op = i
                         best_np_combo = combo_idx
                         best_np_start = earliest_start
@@ -494,6 +523,12 @@ def _schedule_loop(workload, mode: str,
         duration = workload.operations[chosen_op].get_duration_for_combination(
             chosen_combo, machine_combinations, machines
         )
+        if ledger is not None:
+            dem = mem.dem[chosen_op][chosen_combo]
+            if np.isfinite(duration):
+                duration = ledger.stretch(dem, chosen_start, duration)
+            ledger.commit(dem, chosen_start, chosen_start + duration)
+            dur_eff[chosen_op] = duration
         op_end = chosen_start + duration
 
         combination_available_time[chosen_combo] = op_end

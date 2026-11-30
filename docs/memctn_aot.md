@@ -127,3 +127,40 @@ C2 at the declared rates is infeasible for every solver (DA-V2 dropped), as on t
 - An op can count on `--l2-share` (default 0.5) of its L2.
 - `hardware.memory.oc_tile` output channels per pass over the input (default 16, per kind); per-kernel tiling is
   not modelled.
+
+## Using the model in the solvers
+
+**Retime ranking for any portfolio** (`--solver auto --rank retime [--candidates ...]`, `xpu-rt/retime_rank.py`).
+Each candidate's table is re-timed with the walker's semantics (memctn_sched.retime: per-core order, time-gated
+roots, work-conserving chains, shedding) under the memctn file if `XPURT_MEMCTN` is set (its tail allowances), or
+contention-free with every dispatch at `--rank-stress` (default 1.2) x its planned duration; candidates rank by
+(missed-or-dropped instances, worst lateness / window), then by the planned figures. `--candidates` takes any
+solvers, with `cpsat:cold` / `cpsat:warmbest` as variants; a candidate that fails (e.g. CP-SAT UNKNOWN at its cap)
+is left out instead of aborting the run.
+
+- Dima's stack A declared (memctn v2 file): the planned figures cannot separate the candidates (0 window misses,
+  985.43 ms each); re-timed, heft_edf 4, greedy / greedy_reserved / CP-SAT warm-best 28, heft 32, CP-SAT cold 40
+  missed-or-dropped instances -> heft_edf, the solver that predicts 0 % on 5 of 6 stacks.
+- ModelBlaster 3-model workload (no memctn file, stress 1.2): selects heft (re-timed 4); on the board heft misses
+  81 / 21 / 0 (2 runs), the same band as greedy, heft_edf and CP-SAT warm-best (76-82). The re-timer ranks CP-SAT
+  cold second (22) although it is the worst table on the board (97-98): memctn_sched.retime models the k3ir mm
+  walker (shedding, per-core order by planned start), not ModelBlaster's walker. For ModelBlaster tables the
+  ranking should replay with `xpu-rt/walker_sim.py` (validated against that walker) instead.
+
+**Contention-aware greedy list schedulers** (`greedy`, `greedy_periodic`, `greedy_reserved` with `XPURT_MEMCTN`):
+the decoder family's Ledger in `_schedule_loop`. Each probed placement is stretched through the committed load,
+ranked by stretched completion + `mem_lambda` x harm, and committed with its stretched duration (successors wait
+for it). Without a memctn file the schedules are byte-identical to before. Dima's stacks, memctn v2 file, re-timed
+missed-or-dropped % of the worst node (same for all three greedy variants unless noted):
+
+| stack | memctn off | memctn on | solve time |
+|---|---|---|---|
+| A declared | loco 12 | **0** | 2.3 -> 2.5 s |
+| B declared | loco 10 | **loco 2** | 2.1 -> 2.5 s |
+| C2 declared (infeasible) | da2 100, loco 32 | da2 100, loco 42-44, viplanner 40-60 | 2 -> 2.5 s |
+| A reduced | 0 | 0 | |
+| B reduced | loco 2 | **0** | |
+| C2 reduced | loco 4 | loco 4 | |
+
+Contention-aware greedy matches heft_edf on A and B; on the infeasible C2 declared it shifts misses onto
+ViPlanner. Predictions with Dima's board-fitted file, not board runs.
