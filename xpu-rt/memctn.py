@@ -66,6 +66,15 @@ class MemModel:
         self.pi_w = {k: float(params.get("pi_w", {}).get(k, 0.0)) for k in KINDS}
         self.lam_l2 = {k: float(params.get("lam_l2", {}).get(k, 0.0)) for k in KINDS}
         self.cluster_size = int(params.get("cluster_size", 4))
+        # Ahead-of-time parameter files (scripts/memctn_aot_params.py) carry, per model, kind and group: predicted
+        # DRAM read / write MB ("bytes_k" / "bytes_w_k"), L2 operand MB ("l2_mb_k", q = MB / T in GB/s) and the
+        # group's own sensitivity ("mu_g"), plus an explicit cpu -> L2 cluster map ("cpu_cluster"). Each is used
+        # where present; otherwise the per-model fields above apply, bit for bit as before.
+        self.bytes_k = params.get("bytes_k", {})
+        self.bytes_w_k = params.get("bytes_w_k", {})
+        self.l2_mb_k = params.get("l2_mb_k", {})
+        self.mu_g = params.get("mu_g", {})
+        self.cpu_cluster = {int(c): int(v) for c, v in params.get("cpu_cluster", {}).items()}
         self.smax = float(params.get("smax", 3.0))       # cap on the instantaneous slowdown (extrapolation guard)
         self._knee = 0.8 * self.kappa
         self._phi_knee = self._knee / (1 - self._knee / self.kappa)
@@ -76,20 +85,39 @@ class MemModel:
         return cls(json.load(open(path)))
 
     # --- demand ---------------------------------------------------------------------------------------------
+    @staticmethod
+    def _per_kind(table: dict, model: str, kind: str, group: int):
+        lst = table.get(model, {}).get(kind)
+        return float(lst[group]) if lst is not None and group < len(lst) and lst[group] is not None else None
+
+    def cluster_of(self, cpu: int) -> int:
+        return self.cpu_cluster.get(cpu, cpu // self.cluster_size)
+
     def demand(self, model: str, group: int, kind: str, cpus, t_iso: float) -> Demand:
         cpus = tuple(cpus)
         w = len(cpus)
-        b = self.bytes.get(model)
-        mb = float(b[group]) if b is not None and group < len(b) else 0.0
+        mb = self._per_kind(self.bytes_k, model, kind, group)
+        if mb is None:
+            b = self.bytes.get(model)
+            mb = float(b[group]) if b is not None and group < len(b) else 0.0
         pi = float(self.pi.get(model, {}).get(kind, 0.0))
         p = pi * mb / t_iso if t_iso > 0 else 0.0          # MB / ms = GB/s
-        bw = self.bytes_w.get(model)
-        if bw is not None and group < len(bw) and t_iso > 0:   # writes weigh by their own share (source kind)
-            p += self.pi_w[kind] * float(bw[group]) / t_iso
-        mu = float(self.mu.get(model, {}).get(f"{kind}{width_bucket(w)}", 0.0))
-        g2 = self.gmacs.get(model)
-        q = (1000.0 * float(g2[group]) / t_iso) if (g2 is not None and group < len(g2) and t_iso > 0) else 0.0
-        return Demand(p=p, mu=mu, kind=kind, clusters=frozenset(c // self.cluster_size for c in cpus), q=q)
+        wmb = self._per_kind(self.bytes_w_k, model, kind, group)
+        if wmb is None:
+            bw = self.bytes_w.get(model)
+            wmb = float(bw[group]) if bw is not None and group < len(bw) else None
+        if wmb is not None and t_iso > 0:                  # writes weigh by their own share (source kind)
+            p += self.pi_w[kind] * wmb / t_iso
+        mu = self._per_kind(self.mu_g, model, kind, group)
+        if mu is None:
+            mu = float(self.mu.get(model, {}).get(f"{kind}{width_bucket(w)}", 0.0))
+        l2 = self._per_kind(self.l2_mb_k, model, kind, group)
+        if l2 is not None:
+            q = l2 / t_iso if t_iso > 0 else 0.0           # MB / ms = GB/s of operand traffic through the L2
+        else:
+            g2 = self.gmacs.get(model)
+            q = (1000.0 * float(g2[group]) / t_iso) if (g2 is not None and group < len(g2) and t_iso > 0) else 0.0
+        return Demand(p=p, mu=mu, kind=kind, clusters=frozenset(self.cluster_of(c) for c in cpus), q=q)
 
     # --- interaction ----------------------------------------------------------------------------------------
     def coupling(self, v: Demand, a: Demand) -> float:
