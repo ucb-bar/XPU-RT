@@ -1,0 +1,153 @@
+{
+ "mlp_control": {
+  "runtime": "ep",
+  "precision": "fp32",
+  "median_ms": 0.170064,
+  "metric": "held-out mean rel-L2 / pooled rel-L2 (1600)",
+  "value": [
+   2.512149512984631e-06,
+   3.0724801773030885e-07
+  ],
+  "source": "K1 board outputs"
+ },
+ "mlp_control_sa": {
+  "runtime": "cpu",
+  "precision": "fp32",
+  "median_ms": 0.072,
+  "metric": "held-out mean rel-L2 / pooled rel-L2 (1600)",
+  "value": [
+   6.40695443733222e-08,
+   7.291603565437988e-08
+  ],
+  "source": "K1 board outputs"
+ },
+ "mlp_control_sd": {
+  "runtime": "ep",
+  "precision": "fp32",
+  "median_ms": 0.170606,
+  "metric": "held-out mean rel-L2 / pooled rel-L2 (1600)",
+  "value": [
+   2.512149512984631e-06,
+   3.0724801773030885e-07
+  ],
+  "source": "K1 board outputs"
+ },
+ "mlp_control_sf": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 0.293419,
+  "metric": "held-out mean rel-L2 / pooled rel-L2 (1600)",
+  "value": [
+   0.0007336677978710986,
+   0.0006974065481140608
+  ],
+  "source": "K1 board outputs"
+ },
+ "dronet": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 2.422561,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0021224295287124877,
+  "source": "K1 board outputs"
+ },
+ "dronet_sb": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 1.0183,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0023620728777315136,
+  "source": "K1 board outputs"
+ },
+ "dronet_sc": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 1.150613,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0024183171429138536,
+  "source": "K1 board outputs"
+ },
+ "dronet_sd": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 1.742994,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0020947171299198902,
+  "source": "K1 board outputs"
+ },
+ "dronet_se": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 2.476604,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0021224295287124877,
+  "source": "K1 board outputs"
+ },
+ "dronet_sf": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 2.79546,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0022246739197094643,
+  "source": "K1 board outputs"
+ },
+ "dronet_sg": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 3.726469,
+  "metric": "pooled rel-L2 (200 IDSIA val)",
+  "value": 0.0020971450772015706,
+  "source": "K1 board outputs"
+ },
+ "yolov8_nano": {
+  "runtime": "ep",
+  "precision": "qdq_s8",
+  "median_ms": 10.344692,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 16.2,
+  "source": "K1 EP board outputs"
+ },
+ "yolov8_nano_sc": {
+  "runtime": "ep",
+  "precision": "qdq_s8",
+  "median_ms": 7.920568,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 12.06,
+  "source": "K1 EP board outputs"
+ },
+ "yolov8_nano_se": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 37.948604,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 20.92,
+  "source": "K3 EP board outputs (inherited)"
+ },
+ "yolov8_nano_sf": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 50.746519,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 24.44,
+  "source": "K3 EP board outputs (inherited)"
+ },
+ "yolov8_nano_sh": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 96.249668,
+  "metric": "COCO mAP@0.5:0.95 (500)",
+  "value": 31.62,
+  "source": "K3 EP board outputs (inherited)"
+ },
+ "fastdepth": {
+  "runtime": "ep",
+  "precision": "fp16",
+  "median_ms": 104.140698,
+  "metric": "NYU val654 d1 (rel)",
+  "value": [
+   0.7835863631576482,
+   0.19525837078121533
+  ],
+  "source": "K3 board outputs (inherited)"
+ }
+}

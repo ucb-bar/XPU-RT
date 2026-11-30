@@ -1,0 +1,136 @@
+{"model": "mlp_control", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 4e919f", "status": "ok", "median_ms": 0.191627, "p10_ms": 0.187877, "p90_ms": 0.207502}
+{"model": "mlp_control", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 4e919f", "status": "ok", "median_ms": 0.170064, "p10_ms": 0.164793, "p90_ms": 0.186543}
+{"model": "mlp_control", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 4e919f", "status": "ok", "median_ms": 0.212439, "p10_ms": 0.208793, "p90_ms": 0.225835}
+{"model": "mlp_control", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 4e919f", "status": "ok", "median_ms": 0.165585, "p10_ms": 0.163085, "p90_ms": 0.185752}
+{"model": "mlp_control", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 4e919f", "status": "ok", "median_ms": 0.649505, "p10_ms": 0.640464, "p90_ms": 0.701506}
+{"model": "mlp_control", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 4e919f", "status": "ok", "median_ms": 0.173418, "p10_ms": 0.169293, "p90_ms": 0.196627}
+{"model": "mlp_control", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 4e919f", "status": "ok", "median_ms": 0.643984, "p10_ms": 0.639171, "p90_ms": 0.692214}
+{"model": "mlp_control", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "mlp_control_sa", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job bbf6cc", "status": "ok", "median_ms": 0.072, "p10_ms": 0.070376, "p90_ms": 0.074668}
+{"model": "mlp_control_sa", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job bbf6cc", "status": "ok", "median_ms": 0.107022, "p10_ms": 0.102709, "p90_ms": 0.125001}
+{"model": "mlp_control_sa", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job bbf6cc", "status": "ok", "median_ms": 0.079126, "p10_ms": 0.077417, "p90_ms": 0.080626}
+{"model": "mlp_control_sa", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job bbf6cc", "status": "ok", "median_ms": 0.115751, "p10_ms": 0.112293, "p90_ms": 0.136543}
+{"model": "mlp_control_sa", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job bbf6cc", "status": "ok", "median_ms": 0.206564, "p10_ms": 0.20521, "p90_ms": 0.212168}
+{"model": "mlp_control_sa", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job bbf6cc", "status": "ok", "median_ms": 0.133543, "p10_ms": 0.132209, "p90_ms": 0.143667}
+{"model": "mlp_control_sa", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job bbf6cc", "status": "ok", "median_ms": 0.208522, "p10_ms": 0.205627, "p90_ms": 0.212419}
+{"model": "mlp_control_sa", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "mlp_control_sd", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 3d83d7", "status": "ok", "median_ms": 0.194918, "p10_ms": 0.192335, "p90_ms": 0.200126}
+{"model": "mlp_control_sd", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 3d83d7", "status": "ok", "median_ms": 0.170606, "p10_ms": 0.168918, "p90_ms": 0.192376}
+{"model": "mlp_control_sd", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 3d83d7", "status": "ok", "median_ms": 0.192481, "p10_ms": 0.189751, "p90_ms": 0.19621}
+{"model": "mlp_control_sd", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 3d83d7", "status": "ok", "median_ms": 0.163001, "p10_ms": 0.156377, "p90_ms": 0.195043}
+{"model": "mlp_control_sd", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 3d83d7", "status": "ok", "median_ms": 0.644505, "p10_ms": 0.63663, "p90_ms": 0.67588}
+{"model": "mlp_control_sd", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 3d83d7", "status": "ok", "median_ms": 0.171147, "p10_ms": 0.168126, "p90_ms": 0.17796}
+{"model": "mlp_control_sd", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 3d83d7", "status": "ok", "median_ms": 0.639443, "p10_ms": 0.631505, "p90_ms": 0.675631}
+{"model": "mlp_control_sd", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "mlp_control_sf", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job e314e5", "status": "ok", "median_ms": 0.557025, "p10_ms": 0.541921, "p90_ms": 0.609005}
+{"model": "mlp_control_sf", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job e314e5", "status": "ok", "median_ms": 0.5049, "p10_ms": 0.492254, "p90_ms": 0.559254}
+{"model": "mlp_control_sf", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job e314e5", "status": "ok", "median_ms": 0.511213, "p10_ms": 0.494796, "p90_ms": 0.564338}
+{"model": "mlp_control_sf", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job e314e5", "status": "ok", "median_ms": 0.293419, "p10_ms": 0.279878, "p90_ms": 0.342003}
+{"model": "mlp_control_sf", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job e314e5", "status": "ok", "median_ms": 1.599013, "p10_ms": 1.571804, "p90_ms": 1.692555}
+{"model": "mlp_control_sf", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job e314e5", "status": "ok", "median_ms": 0.202815, "p10_ms": 0.198794, "p90_ms": 0.207918}
+{"model": "mlp_control_sf", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job e314e5", "status": "ok", "median_ms": 1.62695, "p10_ms": 1.593888, "p90_ms": 1.705847}
+{"model": "mlp_control_sf", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "dronet", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 9e460d", "status": "ok", "median_ms": 8.77607, "p10_ms": 8.73182, "p90_ms": 8.834738}
+{"model": "dronet", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 9e460d", "status": "ok", "median_ms": 4.203076, "p10_ms": 4.148784, "p90_ms": 4.270118}
+{"model": "dronet", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 9e460d", "status": "ok", "median_ms": 8.92303, "p10_ms": 8.870446, "p90_ms": 9.028489}
+{"model": "dronet", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 9e460d", "status": "ok", "median_ms": 2.422561, "p10_ms": 2.332019, "p90_ms": 2.491979}
+{"model": "dronet", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 9e460d", "status": "ok", "median_ms": 32.855119, "p10_ms": 32.802847, "p90_ms": 33.070391}
+{"model": "dronet", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 9e460d", "status": "ok", "median_ms": 1.438574, "p10_ms": 1.40697, "p90_ms": 1.49372}
+{"model": "dronet", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 9e460d", "status": "ok", "median_ms": 28.703982, "p10_ms": 28.671314, "p90_ms": 28.77019}
+{"model": "dronet", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "dronet_sb", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 445123", "status": "ok", "median_ms": 3.016107, "p10_ms": 2.934232, "p90_ms": 3.305651}
+{"model": "dronet_sb", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 445123", "status": "ok", "median_ms": 1.763847, "p10_ms": 1.739181, "p90_ms": 1.86414}
+{"model": "dronet_sb", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 445123", "status": "ok", "median_ms": 3.451986, "p10_ms": 3.336069, "p90_ms": 3.489778}
+{"model": "dronet_sb", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 445123", "status": "ok", "median_ms": 1.0183, "p10_ms": 0.981716, "p90_ms": 1.0648}
+{"model": "dronet_sb", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 445123", "status": "ok", "median_ms": 10.382334, "p10_ms": 10.348708, "p90_ms": 10.423042}
+{"model": "dronet_sb", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 445123", "status": "FAILED A7C status=FAILED Non-zero status code returned while running SpineSubgraph_10600501020926505368_1 node. Name:'SpaceMITE"}
+{"model": "dronet_sb", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 445123", "status": "ok", "median_ms": 9.283179, "p10_ms": 9.243783, "p90_ms": 9.334576}
+{"model": "dronet_sb", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "dronet_sc", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job b10603", "status": "ok", "median_ms": 3.707759, "p10_ms": 3.580529, "p90_ms": 3.799281}
+{"model": "dronet_sc", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job b10603", "status": "ok", "median_ms": 2.024725, "p10_ms": 1.940016, "p90_ms": 2.532229}
+{"model": "dronet_sc", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job b10603", "status": "ok", "median_ms": 3.634613, "p10_ms": 3.550321, "p90_ms": 3.770989}
+{"model": "dronet_sc", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job b10603", "status": "ok", "median_ms": 1.150613, "p10_ms": 1.132843, "p90_ms": 1.271094}
+{"model": "dronet_sc", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job b10603", "status": "ok", "median_ms": 13.643047, "p10_ms": 13.604694, "p90_ms": 13.79607}
+{"model": "dronet_sc", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job b10603", "status": "FAILED A7C status=FAILED Non-zero status code returned while running SpineSubgraph_7840907645202293049_1 node. Name:'SpaceMITEx"}
+{"model": "dronet_sc", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job b10603", "status": "ok", "median_ms": 12.053973, "p10_ms": 12.024722, "p90_ms": 12.142098}
+{"model": "dronet_sc", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "dronet_sd", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 201eb1", "status": "ok", "median_ms": 5.829422, "p10_ms": 5.68488, "p90_ms": 6.407094}
+{"model": "dronet_sd", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 201eb1", "status": "ok", "median_ms": 2.813086, "p10_ms": 2.731939, "p90_ms": 2.84469}
+{"model": "dronet_sd", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 201eb1", "status": "ok", "median_ms": 6.336051, "p10_ms": 6.03159, "p90_ms": 6.482845}
+{"model": "dronet_sd", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 201eb1", "status": "ok", "median_ms": 1.742994, "p10_ms": 1.644764, "p90_ms": 1.873265}
+{"model": "dronet_sd", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 201eb1", "status": "ok", "median_ms": 20.497418, "p10_ms": 20.342082, "p90_ms": 21.17034}
+{"model": "dronet_sd", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 201eb1", "status": "FAILED A7C status=FAILED Non-zero status code returned while running SpineSubgraph_9470167766795798972_1 node. Name:'SpaceMITEx"}
+{"model": "dronet_sd", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 201eb1", "status": "ok", "median_ms": 18.004959, "p10_ms": 17.96473, "p90_ms": 18.081064}
+{"model": "dronet_sd", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "dronet_se", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 45c084", "status": "ok", "median_ms": 9.045761, "p10_ms": 8.991574, "p90_ms": 9.0927}
+{"model": "dronet_se", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 45c084", "status": "ok", "median_ms": 4.221785, "p10_ms": 4.192576, "p90_ms": 4.328618}
+{"model": "dronet_se", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 45c084", "status": "ok", "median_ms": 9.188012, "p10_ms": 8.835739, "p90_ms": 9.564245}
+{"model": "dronet_se", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 45c084", "status": "ok", "median_ms": 2.476604, "p10_ms": 2.385061, "p90_ms": 2.494604}
+{"model": "dronet_se", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 45c084", "status": "ok", "median_ms": 32.899624, "p10_ms": 32.864477, "p90_ms": 33.04077}
+{"model": "dronet_se", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 45c084", "status": "ok", "median_ms": 1.474262, "p10_ms": 1.435137, "p90_ms": 1.576471}
+{"model": "dronet_se", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 45c084", "status": "ok", "median_ms": 28.940529, "p10_ms": 28.680069, "p90_ms": 29.029738}
+{"model": "dronet_se", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "dronet_sf", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job cc244e", "status": "ok", "median_ms": 9.82104, "p10_ms": 9.758788, "p90_ms": 10.278835}
+{"model": "dronet_sf", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job cc244e", "status": "ok", "median_ms": 4.730914, "p10_ms": 4.687788, "p90_ms": 4.894874}
+{"model": "dronet_sf", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job cc244e", "status": "ok", "median_ms": 10.812734, "p10_ms": 10.382793, "p90_ms": 11.095175}
+{"model": "dronet_sf", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job cc244e", "status": "ok", "median_ms": 2.79546, "p10_ms": 2.704023, "p90_ms": 2.904066}
+{"model": "dronet_sf", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job cc244e", "status": "ok", "median_ms": 37.939521, "p10_ms": 37.90477, "p90_ms": 38.004646}
+{"model": "dronet_sf", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job cc244e", "status": "FAILED A7C status=FAILED Non-zero status code returned while running SpineSubgraph_12221929899764401603_1 node. Name:'SpaceMITE"}
+{"model": "dronet_sf", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job cc244e", "status": "ok", "median_ms": 32.396142, "p10_ms": 32.327183, "p90_ms": 32.56706}
+{"model": "dronet_sf", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "dronet_sg", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 1be277", "status": "ok", "median_ms": 14.808394, "p10_ms": 14.568287, "p90_ms": 16.201009}
+{"model": "dronet_sg", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 1be277", "status": "ok", "median_ms": 5.97732, "p10_ms": 5.938883, "p90_ms": 6.106426}
+{"model": "dronet_sg", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 1be277", "status": "ok", "median_ms": 16.770494, "p10_ms": 15.457669, "p90_ms": 17.034933}
+{"model": "dronet_sg", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 1be277", "status": "ok", "median_ms": 3.726469, "p10_ms": 3.653697, "p90_ms": 4.009075}
+{"model": "dronet_sg", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 1be277", "status": "ok", "median_ms": 47.670562, "p10_ms": 47.361892, "p90_ms": 47.85273}
+{"model": "dronet_sg", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 1be277", "status": "FAILED A7C status=FAILED Non-zero status code returned while running SpineSubgraph_8134125051597970602_1 node. Name:'SpaceMITEx"}
+{"model": "dronet_sg", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 1be277", "status": "ok", "median_ms": 40.747463, "p10_ms": 40.718712, "p90_ms": 40.801922}
+{"model": "dronet_sg", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "yolov8_nano", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 72b6bc", "status": "ok", "median_ms": 181.303803, "p10_ms": 160.980174, "p90_ms": 182.027184}
+{"model": "yolov8_nano", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 72b6bc", "status": "ok", "median_ms": 52.614169, "p10_ms": 52.049143, "p90_ms": 53.200444}
+{"model": "yolov8_nano", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 72b6bc", "status": "ok", "median_ms": 183.98398, "p10_ms": 170.041632, "p90_ms": 184.845463}
+{"model": "yolov8_nano", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 72b6bc", "status": "ok", "median_ms": 28.858263, "p10_ms": 28.326488, "p90_ms": 29.263703}
+{"model": "yolov8_nano", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 72b6bc", "status": "ok", "median_ms": 391.266484, "p10_ms": 384.280161, "p90_ms": 403.49899}
+{"model": "yolov8_nano", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 72b6bc", "status": "ok", "median_ms": 10.344692, "p10_ms": 10.269921, "p90_ms": 10.651715}
+{"model": "yolov8_nano", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 72b6bc", "status": "ok", "median_ms": 384.129537, "p10_ms": 383.806563, "p90_ms": 384.394555}
+{"model": "yolov8_nano", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "yolov8_nano_sc", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 1ba723", "status": "ok", "median_ms": 103.220862, "p10_ms": 97.101622, "p90_ms": 108.019549}
+{"model": "yolov8_nano_sc", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 1ba723", "status": "ok", "median_ms": 34.633589, "p10_ms": 34.229627, "p90_ms": 34.780257}
+{"model": "yolov8_nano_sc", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 1ba723", "status": "ok", "median_ms": 108.120553, "p10_ms": 92.545293, "p90_ms": 112.05367}
+{"model": "yolov8_nano_sc", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 1ba723", "status": "ok", "median_ms": 18.358366, "p10_ms": 18.171615, "p90_ms": 18.829829}
+{"model": "yolov8_nano_sc", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 1ba723", "status": "ok", "median_ms": 258.085246, "p10_ms": 253.497855, "p90_ms": 261.035916}
+{"model": "yolov8_nano_sc", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 1ba723", "status": "ok", "median_ms": 7.920568, "p10_ms": 7.893568, "p90_ms": 7.996902}
+{"model": "yolov8_nano_sc", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 1ba723", "status": "ok", "median_ms": 267.493093, "p10_ms": 267.339359, "p90_ms": 267.721068}
+{"model": "yolov8_nano_sc", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "yolov8_nano_se", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 24518d", "status": "ok", "median_ms": 190.384389, "p10_ms": 189.729445, "p90_ms": 191.024291}
+{"model": "yolov8_nano_se", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 24518d", "status": "ok", "median_ms": 68.351639, "p10_ms": 67.956052, "p90_ms": 68.63735}
+{"model": "yolov8_nano_se", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 24518d", "status": "ok", "median_ms": 189.710224, "p10_ms": 189.314867, "p90_ms": 191.136424}
+{"model": "yolov8_nano_se", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 24518d", "status": "ok", "median_ms": 37.948604, "p10_ms": 37.488288, "p90_ms": 38.54788}
+{"model": "yolov8_nano_se", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 24518d", "status": "ok", "median_ms": 453.990816, "p10_ms": 453.427253, "p90_ms": 457.622908}
+{"model": "yolov8_nano_se", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 24518d", "status": "ok", "median_ms": 12.295067, "p10_ms": 12.223941, "p90_ms": 12.684571}
+{"model": "yolov8_nano_se", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 24518d", "status": "ok", "median_ms": 513.67517, "p10_ms": 513.072731, "p90_ms": 515.21495}
+{"model": "yolov8_nano_se", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "yolov8_nano_sf", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job a9f74c", "status": "ok", "median_ms": 264.878037, "p10_ms": 260.994334, "p90_ms": 268.822323}
+{"model": "yolov8_nano_sf", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job a9f74c", "status": "ok", "median_ms": 92.050513, "p10_ms": 91.683864, "p90_ms": 96.411156}
+{"model": "yolov8_nano_sf", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job a9f74c", "status": "ok", "median_ms": 267.787075, "p10_ms": 267.050486, "p90_ms": 274.494968}
+{"model": "yolov8_nano_sf", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job a9f74c", "status": "ok", "median_ms": 50.746519, "p10_ms": 50.197952, "p90_ms": 51.070377}
+{"model": "yolov8_nano_sf", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job a9f74c", "status": "ok", "median_ms": 604.558608, "p10_ms": 602.536332, "p90_ms": 606.138338}
+{"model": "yolov8_nano_sf", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job a9f74c", "status": "ok", "median_ms": 15.242784, "p10_ms": 15.170679, "p90_ms": 15.664393}
+{"model": "yolov8_nano_sf", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job a9f74c", "status": "ok", "median_ms": 602.113115, "p10_ms": 601.691458, "p90_ms": 603.69957}
+{"model": "yolov8_nano_sf", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "yolov8_nano_sh", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 984594", "status": "ok", "median_ms": 502.527084, "p10_ms": 501.430491, "p90_ms": 503.963934}
+{"model": "yolov8_nano_sh", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 984594", "status": "ok", "median_ms": 172.26226, "p10_ms": 171.381461, "p90_ms": 173.16056}
+{"model": "yolov8_nano_sh", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 984594", "status": "ok", "median_ms": 508.823618, "p10_ms": 508.416842, "p90_ms": 509.938453}
+{"model": "yolov8_nano_sh", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 984594", "status": "ok", "median_ms": 96.249668, "p10_ms": 95.609724, "p90_ms": 96.603858}
+{"model": "yolov8_nano_sh", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 984594", "status": "ok", "median_ms": 983.60259, "p10_ms": 982.326431, "p90_ms": 985.161811}
+{"model": "yolov8_nano_sh", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 984594", "status": "ok", "median_ms": 27.865241, "p10_ms": 27.585926, "p90_ms": 28.010014}
+{"model": "yolov8_nano_sh", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 984594", "status": "ok", "median_ms": 1154.841715, "p10_ms": 1154.06426, "p90_ms": 1157.559516}
+{"model": "yolov8_nano_sh", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}
+{"model": "fastdepth", "variant": "fp32", "rt": "cpu", "board": "k1", "source": "arbiter job 59e9e8", "status": "ok", "median_ms": 720.058358, "p10_ms": 719.758522, "p90_ms": 722.743245}
+{"model": "fastdepth", "variant": "fp32", "rt": "ep", "board": "k1", "source": "arbiter job 59e9e8", "status": "ok", "median_ms": 282.425448, "p10_ms": 280.412743, "p90_ms": 286.28388}
+{"model": "fastdepth", "variant": "fp16", "rt": "cpu", "board": "k1", "source": "arbiter job 59e9e8", "status": "ok", "median_ms": 734.885881, "p10_ms": 734.201233, "p90_ms": 738.870497}
+{"model": "fastdepth", "variant": "fp16", "rt": "ep", "board": "k1", "source": "arbiter job 59e9e8", "status": "ok", "median_ms": 104.140698, "p10_ms": 103.737548, "p90_ms": 105.269313}
+{"model": "fastdepth", "variant": "qdq_s8", "rt": "cpu", "board": "k1", "source": "arbiter job 59e9e8", "status": "ok", "median_ms": 1578.248981, "p10_ms": 1575.315415, "p90_ms": 1581.689498}
+{"model": "fastdepth", "variant": "qdq_s8", "rt": "ep", "board": "k1", "source": "arbiter job 59e9e8", "status": "ok", "median_ms": 50.159743, "p10_ms": 49.48257, "p90_ms": 51.81826}
+{"model": "fastdepth", "variant": "qdq_u8", "rt": "cpu", "board": "k1", "source": "arbiter job 59e9e8", "status": "ok", "median_ms": 1276.269437, "p10_ms": 1268.076346, "p90_ms": 1288.916681}
+{"model": "fastdepth", "variant": "qdq_u8", "rt": "ep", "board": "k1", "status": "FAILED terminate called after throwing an instance of 'std::invalid_argument'"}

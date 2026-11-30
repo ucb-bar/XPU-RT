@@ -1,0 +1,2 @@
+yolov8_nano_sh A11MAP {"build": "raw_yolov8_nano_sh_qdq_s8.ep.k1", "mAP50_95": 0.3049605214846855, "mAP50": 0.43703108634190646, "mAP_small": 0.09163123768311475, "mAP_medium": 0.3106323300149516, "mAP_large": 0.5127635567468649, "n_det": 76004, "n_img": 500}
+K1SH_DONE

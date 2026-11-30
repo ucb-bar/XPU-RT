@@ -10,7 +10,7 @@ import json, os, subprocess, sys
 import numpy as np
 B = sys.argv[1]; A = "/scratch2/dima/vsros_sweep/a7_riscv"
 lat = {}
-for l in open(f"{A}/results/bench_{B.lower()}_a15.jsonl"):
+for l in open(os.environ.get("BENCH", f"{A}/results/bench_{B.lower()}_a15.jsonl")):
     r = json.loads(l)
     if r["status"] == "ok": lat[(r["model"], r["variant"], r["rt"])] = r["median_ms"]
 def coco(path):
@@ -65,7 +65,7 @@ for m in NETS:
             if r["latency_ms"] is None and r["passed"] == "": r.update(passed=False, source="build fails on this board")
             rows.append(r)
 import csv
-with open(f"{A}/results/a17_{B.lower()}_vendor.csv", "w") as f:
+with open(os.environ.get("TABOUT", f"{A}/results/a17_{B.lower()}_vendor.csv"), "w") as f:
     w = csv.DictWriter(f, list(rows[0].keys())); w.writeheader(); w.writerows(rows)
 sel = {}
 for m in NETS:
@@ -76,5 +76,5 @@ for m in NETS:
         sel[m] = dict(runtime=rt, precision=v, median_ms=b["latency_ms"], metric=b["metric"], value=b["value"], source=b["source"])
     else:
         sel[m] = None
-json.dump(sel, open(f"{A}/results/a17_{B.lower()}_selection.json", "w"), indent=1)
+json.dump(sel, open(os.environ.get("SELOUT", f"{A}/results/a17_{B.lower()}_selection.json"), "w"), indent=1)
 for m, s in sel.items(): print(m, (s["precision"], s["runtime"], round(s["median_ms"], 3), s["value"]) if s else "DROPPED")

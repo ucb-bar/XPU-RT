@@ -1,0 +1,54 @@
+a7k1_3net_xpurt_b1 ok
+a7k1_3net_xpurt_b2 ok
+a7k1_3net_vendor_b2 ok
+a7k1_3net_vendor_b3 ok
+a7k1_3net_xpurt_b3 ok
+a7k1_3net_xpurt_b4 ok
+a7k1_3net_vendor_b4 ok
+a7k1_3net_vendor_b5 ok
+a7k1_3net_xpurt_b5 ok
+a7k1_saturation_vendor_b1 ok
+a7k1_saturation_xpurt_b1 ok
+a7k1_saturation_xpurt_b2 ok
+a7k1_saturation_vendor_b2 ok
+a7k1_saturation_vendor_b3 FAILED dor_b3.trace.txt --board k1 > /root/dima_vsros_a7_k1/run/a7k1_saturation_vendor_b3.stdout 2>&1 gzip: /root/dima_vsros_a7_k1/run/a7k1_saturation_vendor_b3.trace.txt: No such file or directory FETCH_FAILED a7k1_saturation_vendor_b3.trace.txt ### arbiter job d4e1c7 failed exit=4 at 2026-11-30 09:48:14 
+a7k1_saturation_vendor_b3_r2 ok
+a7k1_saturation_xpurt_b3 ok
+a7k1_saturation_xpurt_b4 ok
+a7k1_saturation_vendor_b4 ok
+a7k1_saturation_vendor_b5 ok
+a7k1_saturation_xpurt_b5 ok
+a7k1_perception_heavy_vendor_b1 ok
+a7k1_perception_heavy_xpurt_b1 ok
+a7k1_perception_heavy_xpurt_b2 ok
+a7k1_perception_heavy_vendor_b2 ok
+a7k1_perception_heavy_vendor_b3 ok
+a7k1_perception_heavy_xpurt_b3 ok
+a7k1_perception_heavy_xpurt_b4 ok
+a7k1_perception_heavy_vendor_b4 ok
+a7k1_perception_heavy_vendor_b5 ok
+a7k1_perception_heavy_xpurt_b5 ok
+a7k1_tight_loop_hot_vendor_b1 FAILED .txt --board k1 > /root/dima_vsros_a7_k1/run/a7k1_tight_loop_hot_vendor_b1.stdout 2>&1 gzip: /root/dima_vsros_a7_k1/run/a7k1_tight_loop_hot_vendor_b1.trace.txt: No such file or directory FETCH_FAILED a7k1_tight_loop_hot_vendor_b1.trace.txt ### arbiter job 03e137 failed exit=4 at 2026-11-30 09:59:40 
+a7k1_tight_loop_hot_vendor_b1_r2 ok
+a7k1_tight_loop_hot_xpurt_b1 ok
+a7k1_tight_loop_hot_xpurt_b2 ok
+a7k1_tight_loop_hot_vendor_b2 FAILED .txt --board k1 > /root/dima_vsros_a7_k1/run/a7k1_tight_loop_hot_vendor_b2.stdout 2>&1 gzip: /root/dima_vsros_a7_k1/run/a7k1_tight_loop_hot_vendor_b2.trace.txt: No such file or directory FETCH_FAILED a7k1_tight_loop_hot_vendor_b2.trace.txt ### arbiter job 19c14e failed exit=4 at 2026-11-30 10:02:21 
+a7k1_tight_loop_hot_vendor_b2_r2 FAILED ard k1 > /root/dima_vsros_a7_k1/run/a7k1_tight_loop_hot_vendor_b2_r2.stdout 2>&1 gzip: /root/dima_vsros_a7_k1/run/a7k1_tight_loop_hot_vendor_b2_r2.trace.txt: No such file or directory FETCH_FAILED a7k1_tight_loop_hot_vendor_b2_r2.trace.txt ### arbiter job f6b69b failed exit=4 at 2026-11-30 10:04:32 
+a7k1_tight_loop_hot_vendor_b2_r3 FAILED ard k1 > /root/dima_vsros_a7_k1/run/a7k1_tight_loop_hot_vendor_b2_r3.stdout 2>&1 gzip: /root/dima_vsros_a7_k1/run/a7k1_tight_loop_hot_vendor_b2_r3.trace.txt: No such file or directory FETCH_FAILED a7k1_tight_loop_hot_vendor_b2_r3.trace.txt ### arbiter job f5a8cc failed exit=4 at 2026-11-30 10:06:43 
+a7k1_tight_loop_hot_vendor_b3 ok
+a7k1_tight_loop_hot_xpurt_b3 ok
+a7k1_tight_loop_hot_xpurt_b4 ok
+a7k1_tight_loop_hot_vendor_b4 ok
+a7k1_tight_loop_hot_vendor_b5 ok
+a7k1_tight_loop_hot_xpurt_b5 ok
+a7k1_scale_ladder_vendor_b1 ok
+a7k1_scale_ladder_xpurt_b1 ok
+a7k1_scale_ladder_xpurt_b2 ok
+a7k1_scale_ladder_vendor_b2 ok
+a7k1_scale_ladder_vendor_b3 ok
+a7k1_scale_ladder_xpurt_b3 ok
+a7k1_scale_ladder_xpurt_b4 ok
+a7k1_scale_ladder_vendor_b4 ok
+a7k1_scale_ladder_vendor_b5 ok
+a7k1_scale_ladder_xpurt_b5 ok
+A7ARB_DONE 3net,saturation,perception_heavy,tight_loop_hot,scale_ladder
