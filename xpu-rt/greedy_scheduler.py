@@ -353,6 +353,9 @@ def _schedule_loop(workload, mode: str,
             mem_lambda = _ctx.mem_lambda
             dur_eff = np.zeros(num_operations)
 
+    def placed(p):                        # producer-aware reads: where and until when producer p ran
+        return (int(np.argmax(alpha[p])), t[p] + dur_eff[p]) if scheduled[p] else None
+
     while not all(scheduled):
         # Best non-periodic candidate (always preferred under greedy_periodic).
         best_np_op = best_np_combo = None
@@ -401,7 +404,7 @@ def _schedule_loop(workload, mode: str,
                     transfer_times, dur_eff,
                 )
                 if ledger is not None and np.isfinite(duration):
-                    dem = mem.dem[i][combo_idx]
+                    dem = mem.demand_at(i, combo_idx, earliest_start, placed, ledger)
                     duration = ledger.stretch(dem, earliest_start, duration)
                     # ranked by completion + harm; the deadline tests below keep the true completion
                     completion_time = earliest_start + duration
@@ -524,7 +527,7 @@ def _schedule_loop(workload, mode: str,
             chosen_combo, machine_combinations, machines
         )
         if ledger is not None:
-            dem = mem.dem[chosen_op][chosen_combo]
+            dem = mem.demand_at(chosen_op, chosen_combo, chosen_start, placed, ledger)
             if np.isfinite(duration):
                 duration = ledger.stretch(dem, chosen_start, duration)
             ledger.commit(dem, chosen_start, chosen_start + duration)

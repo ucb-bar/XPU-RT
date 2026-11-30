@@ -41,7 +41,15 @@ def build(spec: dict, hwdoc: dict, traffic: str = "real", l2_share: float = 0.5,
            "lam_l2": P["lam_l2"] if traffic == "real" else {k: 0.0 for k in kinds},
            "pi_w": P["pi_w"], "smax": 5.0,
            "pi": {}, "mu": {}, "bytes": {}, "bytes_k": {}, "bytes_w_k": {}, "l2_mb_k": {}, "mu_g": {},
-           "nodes": {}, "_demand": {}}
+           "nodes": {}, "_demand": {},
+           # producer-aware reads (memctn.MemModel.demand(local=...)): what moving input reads to the L2 needs
+           "in_mb_k": {}, "f_k": {},
+           "mu_unit": P["mu_unit"], "mu_unit_l2": P.get("mu_unit_l2", P["mu_unit"]),
+           "bw_gbps": {k: {"dram_read": v["dram_read"], "l2_read": v["l2_read"]} for k, v in P["bw_gbps"].items()},
+           "l2_mb_cluster": {str(d["cluster"]): d["l2_bytes"] / 1e6 for d in topo["domains"]},
+           "l2_share": l2_share}
+    if traffic == "compulsory":
+        out["in_mb_k"] = {}          # the baseline stays producer-blind
     for net in spec["networks"]:
         out["nodes"][net] = net
         out["pi"][net] = {k: 1.0 for k in kinds}
@@ -53,6 +61,7 @@ def build(spec: dict, hwdoc: dict, traffic: str = "real", l2_share: float = 0.5,
             n = max(rows) + 1
             K = topo["kinds"][kind]
             R, W, Q, MU, summ = [0.0] * n, [0.0] * n, [0.0] * n, [0.0] * n, []
+            IN, FK = [0.0] * n, [[0.0, 0.0] for _ in range(n)]
             for did, (op, shape, t_ms) in rows.items():
                 tr = T.predict_traffic(op, shape, K["l1d_bytes"], K["l2_bytes"] * l2_share,
                                        oc_tile.get(kind, 16), rfo)
@@ -63,12 +72,18 @@ def build(spec: dict, hwdoc: dict, traffic: str = "real", l2_share: float = 0.5,
                 if traffic == "compulsory":
                     gd.mu = P["mu_unit"][kind] * gd.f_dram
                 R[did], W[did], Q[did], MU[did] = gd.R_mb, gd.W_mb, gd.Q_mb, gd.mu
+                _t = T.op_tensors(op, shape)
+                IN[did] = (_t[0] / 1e6) if _t else 0.0          # activation input: written by the producers
+                FK[did] = [gd.f_dram, gd.f_l2]
                 summ.append((did, op, round(t_ms, 4), round(gd.R_mb, 4), round(gd.W_mb, 4), round(gd.Q_mb, 4),
                              round(gd.f_dram, 4), round(gd.f_l2, 4), round(gd.mu, 6), gd.known))
             out["bytes_k"].setdefault(net, {})[kind] = R
             out["bytes_w_k"].setdefault(net, {})[kind] = W
             out["l2_mb_k"].setdefault(net, {})[kind] = Q
             out["mu_g"].setdefault(net, {})[kind] = MU
+            if traffic == "real":
+                out["in_mb_k"].setdefault(net, {})[kind] = IN
+            out["f_k"].setdefault(net, {})[kind] = FK
             med = statistics.median(MU) if MU else 0.0
             out["mu"].setdefault(net, {}).update({f"{kind}4": med, f"{kind}8": med})
             out["bytes"].setdefault(net, R)

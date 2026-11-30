@@ -319,6 +319,9 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
 
     order = _priority_order(ctx, priority)
 
+    def placed(p):                        # producer-aware reads: where and until when producer p ran
+        return (chosen[p], t[p] + deff[p]) if chosen[p] >= 0 else None
+
     for i in order:
         pred_ready = 0.0
         for p in ctx.pred[i]:
@@ -342,7 +345,7 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
             start = _earliest_slot(ctx, busy, c, floor, d, insertion)
             harm = 0.0
             if ledger is not None:
-                d, start, harm = _mem_place(ctx, ledger, busy, i, c, start, d, insertion, lam)
+                d, start, harm = _mem_place(ctx, ledger, busy, i, c, start, d, insertion, lam, placed)
             if l2 is not None and l2["large"][i] and l2["combo_cluster"][c] is not None:
                 k = 1 + sum(1 for (a1, b1) in l2_busy.get(l2["combo_cluster"][c], ())
                             if a1 < start + d - _EPS and b1 > start + _EPS)
@@ -373,7 +376,7 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
         if l2 is not None and l2["large"][i] and l2["combo_cluster"][c] is not None and np.isfinite(d):
             l2_busy.setdefault(l2["combo_cluster"][c], []).append((start, start + d))
         if ledger is not None and np.isfinite(d) and d > 0:
-            ledger.commit(ctx.mem.dem[i][c], start, start + d)
+            ledger.commit(ctx.mem.demand_at(i, c, start, placed, ledger), start, start + d)
         if np.isfinite(d) and d > 0:
             _commit(ctx, busy, c, start, start + d)
             if chain_rel is not None:
@@ -382,13 +385,13 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
     return t, alpha, dict(rel=rel, deff=deff)
 
 
-def _mem_place(ctx, ledger, busy, i, c, start, d0, insertion, lam):
+def _mem_place(ctx, ledger, busy, i, c, start, d0, insertion, lam, placed=None):
     """Contention-aware placement of op i on combination c from its earliest slot `start`: the duration is
     integrated through the committed load (re-slotted if it no longer fits the gap, at most 3 times), and the
     harm to the committed dispatches is returned. A time-released root (no predecessor) may also start at the
     end of a committed dispatch it would hurt, if that is better by finish + lam * harm (phase alignment: the
     walker gates roots at their table start, so a delayed root start is enforced at run time)."""
-    dem = ctx.mem.dem[i][c]
+    dem = (ctx.mem.demand_at(i, c, start, placed, ledger) if placed is not None else ctx.mem.dem[i][c])
     if dem is None:
         return d0, start, 0.0
 

@@ -40,7 +40,20 @@ def kind_of_cpu(params: dict, cpu: int) -> str:
     return best[1]
 
 
-def run_predictions(run: Path, M: MC.MemModel, params: dict, T_iso: dict) -> dict:
+def _real_producers(table, tr, idx, memo):
+    """Trace entries that produced entry idx's input, looking through zero-cost (view) entries."""
+    if idx in memo:
+        return memo[idx]
+    out = []
+    for d in table[idx].deps:
+        if table[d].net != table[idx].net or table[d].inst != table[idx].inst:
+            continue
+        out += _real_producers(table, tr, d, memo) if tr[d]["zero"] else [d]
+    memo[idx] = out
+    return out
+
+
+def run_predictions(run: Path, M: MC.MemModel, params: dict, T_iso: dict, producer_aware: bool = True) -> dict:
     """{(net, did, hart): [(measured ms, predicted slowdown)]} for one run."""
     table = W.load_table(next(run.glob("scheduled_*.json")))
     tr = W.read_trace(next(run.glob("*_trace.csv")), table)
@@ -66,6 +79,34 @@ def run_predictions(run: Path, M: MC.MemModel, params: dict, T_iso: dict) -> dic
             continue
         d = M.demand(e.net, e.ir_did, kind, (cpu,), Ti)
         items.append((t["s"], t["f"], d, e, cpu))
+    if producer_aware and M.producer_aware:
+        # Producer-aware reads: an input is local if its producer ran on one of this op's L2 clusters and less
+        # than that cluster's L2 share streamed through it between the producer's end and this op's start.
+        from memctn_sched import Ledger
+        led = Ledger(type("_MC", (), {"model": M})())
+        for s0, f0, d0, _e, _c in items:
+            led.commit(d0, s0, f0)
+        memo: dict = {}
+        adj = []
+        for s0, f0, d0, e, cpu in items:
+            prods = _real_producers(table, tr, e.idx, memo)
+            loc = 0.0
+            if prods:
+                hit = 0
+                for p in prods:
+                    pc = tr[p]["ran_on"]
+                    shared = d0.clusters & frozenset({M.cluster_of(pc)})
+                    if not shared:
+                        continue
+                    cap = M.l2_share * min(M.l2_mb_cluster.get(k, 0.0) for k in shared)
+                    if cap > 0 and led.streamed_mb(shared, tr[p]["f"], s0) > cap:
+                        continue
+                    hit += 1
+                loc = hit / len(prods)
+            kind = kind_of_cpu(params, cpu)
+            d1 = M.demand(e.net, e.ir_did, kind, (cpu,), T_iso[(e.net, e.ir_did, kind)], local=loc) if loc else d0
+            adj.append((s0, f0, d1, e, cpu))
+        items = adj
     items.sort(key=lambda x: x[0])
     starts = [x[0] for x in items]
     maxlen = max((x[1] - x[0] for x in items), default=0.0)
@@ -97,14 +138,14 @@ def iso_times(spec: dict) -> dict:
     return out
 
 
-def compare(params_path: Path, base: list[Path], test: list[Path], T_iso: dict) -> dict:
+def compare(params_path: Path, base: list[Path], test: list[Path], T_iso: dict, producer_aware: bool = True) -> dict:
     params = json.loads(params_path.read_text())
     M = MC.MemModel(params)
 
     def merged(runs):
         acc = defaultdict(list)
         for r in runs:
-            for k, v in run_predictions(r, M, params, T_iso).items():
+            for k, v in run_predictions(r, M, params, T_iso, producer_aware).items():
                 acc[k] += v
         return acc
     B, X = merged(base), merged(test)
