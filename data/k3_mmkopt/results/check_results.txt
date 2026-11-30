@@ -1,0 +1,7 @@
+--check (every IME/RVV op of one record against the reference kernels), merged k3-mm-kernopt binary, board 2026-11-27:
+loco (ddpm, 5 steps, hoist on)  X100 0-3: check_mismatches=0   A100 8-11: check_mismatches=0
+vipl                            A100 8-15: 0                    X100 0-7: 0
+clip                            A100 8-15: 0                    X100 0-7: 0
+da2                             X100 0-7: 0                     A100 8-15: 0
+svla (chunk, 5 steps)           X100 0-7: 0
+(logs: /root/dima_k3_mmkopt/logs/v2_*.out, v3_*.out; local logs/v2.log, logs/v3.log)

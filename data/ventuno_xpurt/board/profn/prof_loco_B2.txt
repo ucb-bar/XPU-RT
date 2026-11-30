@@ -1,0 +1,10 @@
+MMTABLE 1
+# group profile loco (loco@B) on B2
+hyper_ms 0.000000 epochs 6 warm 1 dur_s 0.000
+nodes 1
+node loco loco 0.000000 0.000000
+jobs 1 entries 1
+e 0 0 0 0 0 0 926 0.000000 1.000000 1.000000 0.000000 0.000000 0 2 0 1 1 0 1
+lists 2
+l 0 1 0
+l 1 1 0

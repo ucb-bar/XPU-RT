@@ -1,0 +1,12 @@
+byte-identity (walker dumps vs walker dumps / standalone first record):
+loco {'new walker X4 == old walker (k3-mm-runtime) X4': True, 'new walker X4 == new standalone X4': True, 'new walker X4 == k3-kernopt2 standalone X4': True, 'new standalone A4 == k3-kernopt2 standalone A4': True, 'new standalone X4 == k3-kernopt2 standalone X4 (all records)': True, 'new walker alt == old walker alt': True}
+vipl {'new walker X4 == old walker (k3-mm-runtime) X4': True, 'new walker X4 == new standalone X4': True, 'new walker X4 == k3-kernopt2 standalone X4': True, 'new standalone A4 == k3-kernopt2 standalone A4': True, 'new standalone X4 == k3-kernopt2 standalone X4 (all records)': True, 'new walker alt == old walker alt': True}
+clip {'new walker X4 == old walker (k3-mm-runtime) X4': True, 'new walker X4 == new standalone X4': True, 'new walker X4 == k3-kernopt2 standalone X4': True, 'new standalone A4 == k3-kernopt2 standalone A4': True, 'new standalone X4 == k3-kernopt2 standalone X4 (all records)': True, 'new walker alt == old walker alt': True}
+da2 {'new walker X4 == old walker (k3-mm-runtime) X4': True, 'new walker X4 == new standalone X4': True, 'new walker X4 == k3-kernopt2 standalone X4': True, 'new standalone A4 == k3-kernopt2 standalone A4': True, 'new standalone X4 == k3-kernopt2 standalone X4 (all records)': True, 'new walker alt == old walker alt': True}
+svla {'new walker X4 == old walker (k3-mm-runtime) X4': True, 'new walker X4 == new standalone X4': True, 'new walker X4 == k3-kernopt2 standalone X4': True, 'new standalone A4 == k3-kernopt2 standalone A4': True, 'new standalone X4 == k3-kernopt2 standalone X4 (all records)': True, 'new walker alt == old walker alt': True}
+alt (groups alternating X4/A4): max abs err / max |output| vs standalone X4 and A4; X4 vs A4
+loco alt-X 0.0000 alt-A 0.0160 X-A 0.0160
+vipl alt-X 0.0000 alt-A 0.0000 X-A 0.0000
+clip alt-X 0.0098 alt-A 0.0287 X-A 0.0269
+da2 alt-X 0.0339 alt-A 0.0379 X-A 0.0412
+svla alt-X 0.0222 alt-A 0.0101 X-A 0.0189

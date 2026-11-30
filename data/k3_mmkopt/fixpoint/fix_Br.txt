@@ -1,0 +1,9 @@
+round 1: max_rel_change=0.4784   -> heft             misses=0    converged makespan=997.61 ms  all-ops=997.61 ms  core-ms=4414.675  hand-offs=6
+round 2: max_rel_change=0.2176   -> heft_edf         misses=0    converged makespan=998.40 ms  all-ops=998.40 ms  core-ms=4537.848  hand-offs=8
+round 3: max_rel_change=0.0683   -> heft_edf         misses=0    converged makespan=998.60 ms  all-ops=998.60 ms  core-ms=4535.150  hand-offs=10
+round 4: max_rel_change=0.0520   -> heft_edf         misses=0    converged makespan=998.56 ms  all-ops=998.56 ms  core-ms=4537.286  hand-offs=10
+round 5: max_rel_change=0.0295   -> heft_edf         misses=0    converged makespan=998.55 ms  all-ops=998.55 ms  core-ms=4540.029  hand-offs=10
+round 6: max_rel_change=0.0190   -> heft_edf         misses=0    converged makespan=998.55 ms  all-ops=998.55 ms  core-ms=4542.549  hand-offs=10
+converged at round 6
+residual max(g/f)-1 = 0.0932
+final: rounds=6 table=board/up/tabs/w_int_Br.txt

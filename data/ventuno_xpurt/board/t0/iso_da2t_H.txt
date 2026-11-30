@@ -1,0 +1,8 @@
+MMTABLE 1
+hyper_ms 0.000000 epochs 10 warm 2 dur_s 0.000
+nodes 1
+node da2t da2t 0.000000 0.000000
+jobs 1 entries 1
+e 0 0 0 0 0 0 4 0.000000 1.000000 1.000000 0.000000 0.000000 0 1 16 1 0 1
+lists 1
+l 16 1 0

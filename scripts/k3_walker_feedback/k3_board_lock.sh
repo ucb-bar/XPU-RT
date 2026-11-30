@@ -25,7 +25,7 @@ k3_lock_acquire() {
     local log; log="$(mktemp)"
     ssh -o BatchMode=yes "${K3_HOST}" "exec 9>/tmp/k3_board.lock; flock -n 9 || { echo BOARD_LOCK_BUSY; exit 3; };
         echo \"IN USE: ${note} since \$(date). Lock: flock /tmp/k3_board.lock\" > /tmp/K3_IN_USE;
-        echo BOARD_LOCK_OK; while sleep 30; do :; done" >"${log}" 2>&1 &
+        echo BOARD_LOCK_OK; while sleep 30 9>&-; do :; done" >"${log}" 2>&1 &
     _K3_HOLDER_PID=$!
     trap k3_lock_release EXIT
     local i
@@ -42,9 +42,11 @@ k3_lock_acquire() {
 k3_lock_release() {
     [[ -n "${_K3_HOLDER_PID}" ]] && kill "${_K3_HOLDER_PID}" 2>/dev/null
     # Killing the local ssh does not always end the remote shell, so end it
-    # explicitly; its inherited lock fd closes with it.
+    # explicitly; its inherited lock fd closes with it. "9[>]" matches the
+    # holder's command line but not this one, which would otherwise kill itself
+    # before removing the notice.
     ssh -o BatchMode=yes "${K3_HOST}" \
-        'pkill -u "$(id -un)" -f "exec 9>/tmp/k3_board.lock"; rm -f /tmp/K3_IN_USE' 2>/dev/null
+        'pkill -u "$(id -un)" -f "exec 9[>]/tmp/k3_board.lock"; rm -f /tmp/K3_IN_USE' 2>/dev/null
     _K3_HOLDER_PID=""
     flock -u 8 2>/dev/null
     echo "[$(date +%T)] locks released"

@@ -1,0 +1,10 @@
+round 1: max_rel_change=0.5663   -> heft_edf         misses=0    converged makespan=999.14 ms  all-ops=999.14 ms  core-ms=7203.585  hand-offs=11
+round 2: max_rel_change=0.1499   -> heft_edf         misses=0    converged makespan=999.23 ms  all-ops=999.23 ms  core-ms=7277.965  hand-offs=11
+round 3: max_rel_change=0.0588   -> heft_edf         misses=0    converged makespan=999.26 ms  all-ops=999.26 ms  core-ms=7281.779  hand-offs=11
+round 4: max_rel_change=0.0312   -> heft_edf         misses=0    converged makespan=999.27 ms  all-ops=999.27 ms  core-ms=7188.380  hand-offs=11
+round 5: max_rel_change=0.0323   -> heft_edf         misses=0    converged makespan=999.28 ms  all-ops=999.28 ms  core-ms=7213.711  hand-offs=11
+round 6: max_rel_change=0.0205   -> heft_edf         misses=0    converged makespan=999.29 ms  all-ops=999.29 ms  core-ms=7163.135  hand-offs=11
+round 7: max_rel_change=0.0142   -> heft_edf         misses=0    converged makespan=999.29 ms  all-ops=999.29 ms  core-ms=7163.050  hand-offs=11
+converged at round 7
+residual max(g/f)-1 = 0.0827
+final: rounds=7 table=board/up/tabs/w_int_C2r.txt

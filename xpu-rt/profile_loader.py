@@ -600,8 +600,12 @@ def _penalise_unsupported(combo_times: list) -> None:
     if not real:
         return
     best_real = min(real)
-    penalty = best_real + min(COMBO_PENALTY_CAP_MS,
-                              COMBO_PENALTY_MULT * (best_real or 1.0))
+    # The bounded penalty is still a choice a list scheduler takes when the deadline is loose (VENTUNO stack B:
+    # a SmolVLA group landed on an A78 with no SmolVLA implementation at best + 100 ms, inside the 1000 ms window).
+    # XPURT_UNSUPPORTED_PENALTY_MS raises the cap for workloads where some kinds lack an implementation.
+    cap = float(os.environ.get("XPURT_UNSUPPORTED_PENALTY_MS", COMBO_PENALTY_CAP_MS))
+    penalty = best_real + min(cap, COMBO_PENALTY_MULT * (best_real or 1.0)) if cap <= COMBO_PENALTY_CAP_MS \
+        else best_real + cap
     for ci, v in enumerate(combo_times):
         if v is None:
             combo_times[ci] = penalty
