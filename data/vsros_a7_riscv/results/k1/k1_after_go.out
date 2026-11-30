@@ -1,0 +1,22 @@
+a7k1_depth_contended_vendor_b1 ok
+a7k1_depth_contended_xpurt_b1 ok
+a7k1_depth_contended_xpurt_b2 ok
+a7k1_depth_contended_vendor_b2 ok
+a7k1_depth_contended_vendor_b3 ok
+a7k1_depth_contended_xpurt_b3 ok
+a7k1_depth_contended_xpurt_b4 ok
+a7k1_depth_contended_vendor_b4 ok
+a7k1_depth_contended_vendor_b5 ok
+a7k1_depth_contended_xpurt_b5 ok
+a7k1_bimodal_vendor_b1 ok
+a7k1_bimodal_xpurt_b1 ok
+a7k1_bimodal_xpurt_b2 ok
+a7k1_bimodal_vendor_b2 ok
+a7k1_bimodal_vendor_b3 ok
+a7k1_bimodal_xpurt_b3 ok
+a7k1_bimodal_xpurt_b4 ok
+a7k1_bimodal_vendor_b4 ok
+a7k1_bimodal_vendor_b5 ok
+a7k1_bimodal_xpurt_b5 ok
+A7ARB_DONE depth_contended,bimodal
+K1_AFTER_GO_DONE

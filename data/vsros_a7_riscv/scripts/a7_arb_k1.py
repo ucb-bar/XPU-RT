@@ -17,15 +17,15 @@ def wait(j):
     while True:
         r = subprocess.run([ARB, "wait", j], capture_output=True, text=True)
         if r.returncode != 75: return r.stdout
-CELL = {"3net": "k1a24_3net_full", "control_mix": "k1a24_control_mix_full", "saturation": "k1a25_saturation_full",
-        "perception_heavy": "k1a25_perception_heavy_full", "bimodal": "k1a25_bimodal_full", "depth_contended": "k1a25_depth_contended_full",
+CELL = {"3net": "k1a24_3net_full", "control_mix": "k1a24_control_mix_full", "saturation": "k1a26_saturation_full",
+        "perception_heavy": "k1a26_perception_heavy_full", "bimodal": "k1a26_bimodal_full", "depth_contended": "k1a26_depth_contended_full",
         "tight_loop_hot": "k1a8_tight_loop_hot_full", "scale_ladder": "k1a8_scale_ladder_full"}
-ap = argparse.ArgumentParser(); ap.add_argument("--cells", required=True); ap.add_argument("--blocks", default="1-5"); a = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument("--cells", required=True); ap.add_argument("--blocks", default="1-5"); ap.add_argument("--tag", default="a7k1"); a = ap.parse_args()
 b0, b1 = (int(x) for x in a.blocks.split("-"))
 for c in a.cells.split(","):
     for b in range(b0, b1 + 1):
         for kind in (("vendor", "xpurt") if b % 2 else ("xpurt", "vendor")):
-            n0 = f"a7k1_{c}_{kind}_b{b}"
+            n0 = f"{a.tag}_{c}_{kind}_b{b}"
             for k in range(1, 4):
                 n = n0 if k == 1 else f"{n0}_r{k}"
                 if os.path.exists(f"{A}/arb/done/{n}"): break
