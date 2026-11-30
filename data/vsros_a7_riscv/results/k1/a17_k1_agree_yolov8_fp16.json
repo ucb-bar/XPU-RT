@@ -1,0 +1,31 @@
+{
+ "n_images": 16,
+ "note": "K1 EP fp16 outputs stored as float16 for transfer; COCO val2017 first 16 of the 500",
+ "res": {
+  "yolov8_nano": {
+   "k1_ep_fp16_vs_fp32": 0.000719661293965483,
+   "host_fp16_vs_fp32": 0.0004530698651378927,
+   "k1_ep_fp16_vs_host_fp16": 0.0006742115433427786
+  },
+  "yolov8_nano_sc": {
+   "k1_ep_fp16_vs_fp32": 0.0007463381318996034,
+   "host_fp16_vs_fp32": 0.0005299300162193682,
+   "k1_ep_fp16_vs_host_fp16": 0.0006345376812384366
+  },
+  "yolov8_nano_se": {
+   "k1_ep_fp16_vs_fp32": 0.0006711885901479237,
+   "host_fp16_vs_fp32": 0.00047482880122224014,
+   "k1_ep_fp16_vs_host_fp16": 0.0006058336787634668
+  },
+  "yolov8_nano_sf": {
+   "k1_ep_fp16_vs_fp32": 0.0006730503801509594,
+   "host_fp16_vs_fp32": 0.0004596928297192858,
+   "k1_ep_fp16_vs_host_fp16": 0.0006221846543967394
+  },
+  "yolov8_nano_sh": {
+   "k1_ep_fp16_vs_fp32": 0.00069698573014224,
+   "host_fp16_vs_fp32": 0.00045369777936870545,
+   "k1_ep_fp16_vs_host_fp16": 0.0006034109976046156
+  }
+ }
+}

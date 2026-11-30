@@ -21,6 +21,12 @@ def coco(path):
             d[(m, b)] = j["mAP50_95"] * 100
     return d
 cep = coco(f"{A}/a17/coco/map_ep.out"); chost = coco(f"{A}/a15/coco/map.out")
+if B == "K1":   # K1 EP outputs scored on garden (k1_coco.py): build names raw_<m>_<v>.ep.k1
+    k1 = {}
+    for fn in (f"{A}/logs/k1_coco.out", f"{A}/logs/k1_coco_rest.out"):
+        if os.path.exists(fn):
+            for (m, b), val in coco(fn).items(): k1[(m, b.replace(".k1", ""))] = val
+    cep_k3 = cep; cep = {**{k: v for k, v in cep_k3.items() if k[1] == "fp16.ep"}, **k1}   # fp16 EP: inherited from the K3 EP
 score_cache = {}
 def score(net, path):
     if path not in score_cache:
@@ -38,7 +44,8 @@ for m in NETS:
                 fp = chost.get((m, "fp32"))
                 r.update(metric="COCO mAP@0.5:0.95 (500)", bar=f">= {fp - 1.0:.2f} (fp32 {fp:.2f} - 1.0)")
                 if rt == "ep" and (m, f"{v}.ep") in cep:
-                    val = cep[(m, f"{v}.ep")]; r.update(value=round(val, 2), passed=val >= fp - 1.0, source="K3 EP board outputs")
+                    val = cep[(m, f"{v}.ep")]; r.update(value=round(val, 2), passed=val >= fp - 1.0,
+                                                     source=("K1 EP board outputs" if (B == "K1" and v != "fp16") else "K3 EP board outputs" + (" (inherited)" if B == "K1" else "")))
                 elif rt == "cpu" and (m, v) in chost:
                     val = chost[(m, v)]; r.update(value=round(val, 2), passed=val >= fp - 1.0, source="host ORT CPU EP (same graph)")
             else:
