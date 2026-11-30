@@ -836,10 +836,16 @@ def schedule_iree_networks(
                             try:
                                 t_, al_ = f(w)
                                 o, ms, _ = _ev(c, t_, al_, True)
-                                cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_)))
-                            except Exception:
+                                cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_), f.__name__))
+                            except Exception as _x:
+                                print(f"  cpsat warm-best picker {f.__name__}: failed ({_x})", flush=True)
                                 continue
                         cands.sort(key=lambda x: x[0])
+                        # log only: the ranking of the six constructive pickers (key = any missed periodic window, missed windows, objective makespan)
+                        for _k, _, _n in cands:
+                            print(f"  cpsat warm-best picker {_n}: has_misses={_k[0]} missed_windows={_k[1]} objective_makespan={_k[2]}", flush=True)
+                        if cands:
+                            print(f"  cpsat warm-best hint = {cands[0][2]}", flush=True)
                         return cands[0][1] if cands else None
 
                     def _greedy_fn(_w, _cp=_cp):
