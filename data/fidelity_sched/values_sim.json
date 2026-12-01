@@ -1,0 +1,361 @@
+{
+ "_doc": "Mode-local degradation at the declared operating point (costs/operating_point.json: detector frame 40 ms, filter + MPC\n20 ms, planner 80 ms, full fidelity c16_int8 + 30 ADMM iterations): in one state mode only (cruise / approach: target\ngate < 2 m / decoy: >= 2 gate-like candidates in the last frame), the detector runs at a lower width or the MPC at fewer\niterations; everywhere else full fidelity. Success of each run vs the full-fidelity run on the same paired episodes gives\n  stake  D[t][m]    = succ_full - succ(t at its lowest level in mode m)\n  value  v[t][m][l] = (succ(t at level l in m) - succ(lowest)) / D, clipped to [0, 1], made monotone (running max)\n  weight w[t][m]    = D[t][m] / p_m  (success at stake per unit time spent in mode m; p_m = mode time fractions)\nLevels: det widths c4/c8/c12/c16 (= w 0.25..1.0 of c_max 16); MPC 2..30 step 2 (measured at 2,4,6,10,16,30,\ninterpolated linearly in between). Full-fidelity success 0.807, 400 paired episodes. Tasks whose lowest level has no resolvable stake (paired 95 % CI of the success drop includes 0) get a flat curve and zero weight: here MPC iterations 2-30 in every mode.",
+ "modes": {
+  "cruise": {
+   "prob": 0.3434314109385014,
+   "weight": {
+    "det": 0.3858,
+    "mpc": 0.0
+   }
+  },
+  "approach": {
+   "prob": 0.33933093413710597,
+   "weight": {
+    "det": 0.2947,
+    "mpc": 0.0
+   }
+  },
+  "decoy": {
+   "prob": 0.31723765537608417,
+   "weight": {
+    "det": 0.0,
+    "mpc": 0.0
+   }
+  }
+ },
+ "values": {
+  "det": {
+   "cruise": [
+    0.0,
+    0.6038,
+    0.9623,
+    1.0
+   ],
+   "approach": [
+    0.0,
+    0.4,
+    0.85,
+    1.0
+   ],
+   "decoy": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "mpc": {
+   "cruise": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "approach": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "decoy": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ },
+ "raw": {
+  "det|cruise": {
+   "levels": [
+    "c4_int8",
+    "c8_int8",
+    "c12_int8",
+    "c16_int8"
+   ],
+   "success": [
+    0.675,
+    0.755,
+    0.8025,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.63,
+     0.7200624999999999
+    ],
+    [
+     0.7125,
+     0.8
+    ],
+    [
+     0.7625,
+     0.8375625
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": 0.13249999999999995,
+   "stake_ci": [
+    0.08500000000000008,
+    0.17499999999999993
+   ]
+  },
+  "mpc|cruise": {
+   "levels": [
+    2,
+    4,
+    6,
+    10,
+    16,
+    30
+   ],
+   "success": [
+    0.81,
+    0.8125,
+    0.815,
+    0.82,
+    0.8075,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.77,
+     0.8475
+    ],
+    [
+     0.7725,
+     0.8475
+    ],
+    [
+     0.775,
+     0.8525
+    ],
+    [
+     0.7825,
+     0.8550625
+    ],
+    [
+     0.7699375,
+     0.845
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": -0.0025000000000000577,
+   "stake_ci": [
+    -0.025000000000000022,
+    0.020000000000000018
+   ]
+  },
+  "det|approach": {
+   "levels": [
+    "c4_int8",
+    "c8_int8",
+    "c12_int8",
+    "c16_int8"
+   ],
+   "success": [
+    0.7075,
+    0.7475,
+    0.7925,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.6625,
+     0.7525
+    ],
+    [
+     0.705,
+     0.7875624999999999
+    ],
+    [
+     0.755,
+     0.8325
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": 0.09999999999999998,
+   "stake_ci": [
+    0.06743750000000001,
+    0.13249999999999995
+   ]
+  },
+  "mpc|approach": {
+   "levels": [
+    2,
+    4,
+    6,
+    10,
+    16,
+    30
+   ],
+   "success": [
+    0.81,
+    0.7975,
+    0.81,
+    0.8075,
+    0.8075,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.77,
+     0.8475
+    ],
+    [
+     0.7575,
+     0.835
+    ],
+    [
+     0.7725,
+     0.8475
+    ],
+    [
+     0.77,
+     0.845
+    ],
+    [
+     0.7675,
+     0.845
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": -0.0025000000000000577,
+   "stake_ci": [
+    -0.019999999999999907,
+    0.015000000000000013
+   ]
+  },
+  "det|decoy": {
+   "levels": [
+    "c4_int8",
+    "c8_int8",
+    "c12_int8",
+    "c16_int8"
+   ],
+   "success": [
+    0.7825,
+    0.785,
+    0.8025,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.7399375,
+     0.825
+    ],
+    [
+     0.745,
+     0.825
+    ],
+    [
+     0.7625,
+     0.84
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": 0.025000000000000022,
+   "stake_ci": [
+    0.0,
+    0.05249999999999999
+   ]
+  },
+  "mpc|decoy": {
+   "levels": [
+    2,
+    4,
+    6,
+    10,
+    16,
+    30
+   ],
+   "success": [
+    0.81,
+    0.805,
+    0.8,
+    0.805,
+    0.8075,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.7725,
+     0.8475
+    ],
+    [
+     0.7675,
+     0.8425
+    ],
+    [
+     0.76,
+     0.8375
+    ],
+    [
+     0.765,
+     0.8425
+    ],
+    [
+     0.7675,
+     0.845
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": -0.0025000000000000577,
+   "stake_ci": [
+    -0.015062500000000008,
+    0.010000000000000009
+   ]
+  }
+ }
+}

@@ -1,0 +1,229 @@
+{
+ "_doc": "Mode-local degradation at the declared operating point (costs/operating_point.json: detector frame 40 ms, filter + MPC\n20 ms, planner 80 ms, full fidelity c16_int8 + 30 ADMM iterations): in one state mode only (cruise / approach: target\ngate < 2 m / decoy: >= 2 gate-like candidates in the last frame), the detector runs at a lower width or the MPC at fewer\niterations; everywhere else full fidelity. Success of each run vs the full-fidelity run on the same paired episodes gives\n  stake  D[t][m]    = succ_full - succ(t at its lowest level in mode m)\n  value  v[t][m][l] = (succ(t at level l in m) - succ(lowest)) / D, clipped to [0, 1], made monotone (running max)\n  weight w[t][m]    = D[t][m] / p_m  (success at stake per unit time spent in mode m; p_m = mode time fractions)\nLevels: det widths c4/c8/c12/c16 (= w 0.25..1.0 of c_max 16); MPC 2..30 step 2 (measured at 2,4,6,10,16,30,\ninterpolated linearly in between). Full-fidelity success 0.807, 400 paired episodes.",
+ "modes": {
+  "acquired": {
+   "prob": 0.6477250282838941,
+   "weight": {
+    "det": 0.3165,
+    "mpc": 0.0
+   }
+  },
+  "searching": {
+   "prob": 0.35227497317362577,
+   "weight": {
+    "det": 2.1858,
+    "mpc": 0.0
+   }
+  }
+ },
+ "values": {
+  "det": {
+   "acquired": [
+    0.0,
+    0.8171,
+    0.9756,
+    1.0
+   ],
+   "searching": [
+    0.0,
+    0.724,
+    0.9416,
+    1.0
+   ]
+  },
+  "mpc": {
+   "acquired": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "searching": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ },
+ "raw": {
+  "det|acquired": {
+   "levels": [
+    "c4_int8",
+    "c8_int8",
+    "c12_int8",
+    "c16_int8"
+   ],
+   "success": [
+    0.6025,
+    0.77,
+    0.8025,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.555,
+     0.65
+    ],
+    [
+     0.7325,
+     0.815
+    ],
+    [
+     0.7625,
+     0.8425
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": 0.20499999999999996
+  },
+  "mpc|acquired": {
+   "levels": [
+    2,
+    4,
+    6,
+    10,
+    16,
+    30
+   ],
+   "success": [
+    0.7925,
+    0.795,
+    0.8025,
+    0.805,
+    0.8125,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.7525,
+     0.83
+    ],
+    [
+     0.755,
+     0.835
+    ],
+    [
+     0.765,
+     0.84
+    ],
+    [
+     0.765,
+     0.8425
+    ],
+    [
+     0.775,
+     0.8475625
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": 0.015000000000000013
+  },
+  "det|searching": {
+   "levels": [
+    "c4_int8",
+    "c8_int8",
+    "c12_int8",
+    "c16_int8"
+   ],
+   "success": [
+    0.0375,
+    0.595,
+    0.7625,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.02,
+     0.0575
+    ],
+    [
+     0.5475,
+     0.6475
+    ],
+    [
+     0.7225,
+     0.8025
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": 0.77
+  },
+  "mpc|searching": {
+   "levels": [
+    2,
+    4,
+    6,
+    10,
+    16,
+    30
+   ],
+   "success": [
+    0.8175,
+    0.82,
+    0.8175,
+    0.815,
+    0.8075,
+    0.8075
+   ],
+   "success_ci": [
+    [
+     0.78,
+     0.855
+    ],
+    [
+     0.7824375,
+     0.8575
+    ],
+    [
+     0.7799375000000001,
+     0.855
+    ],
+    [
+     0.775,
+     0.8525
+    ],
+    [
+     0.7699375,
+     0.845
+    ],
+    [
+     0.7675,
+     0.845
+    ]
+   ],
+   "stake": -0.010000000000000009
+  }
+ }
+}
