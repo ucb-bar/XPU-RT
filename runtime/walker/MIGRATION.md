@@ -41,6 +41,18 @@ build with a new label, and the old results stay the record of the walker they r
      no release tick. So every presented K1 XPU-RT cell needs a rerun: the primary rows (k1a26 / k1a41 families, ~10
      cells x 3 seeds), the shard cells (A34), and the k1a41 per-dispatch-impl cells (MMTABLE 3 impl replaces
      `--impl-backends`).
+   - Board A/B (2026-12-01, k1a27 3net / control_mix / tight_loop_hot builds, static walker vs this route, 3 + 3
+     interleaved, then again with one warm epoch): outputs identical in every run, 0 order violations, per-master-hart
+     order identical on the measured epoch (one hart differs on control_mix: 5 run-ahead skips of the static walker),
+     makespan within 0.02-0.05 ms. Open: more deadline misses with the canonical walker (3net 7 vs 0, control_mix 15
+     vs 2-3, tight_loop_hot 7-8 vs 6, the same count in every run). Single-hart dispatches cost the same; gang dispatches
+     take 2.2-2.3x longer in total. Ruled out: wake latency (100 us / 1 ms spins change nothing) and run-ahead (5 skips).
+     Found: hart 0 leads 57 gang entries per epoch, all of them dispatches that call a pool-parallel kernel
+     (parallel_conv2d_s8_pc_sharded: forks only when `pool != NULL && N == 1 && threads > 1`), but the canonical
+     walker counts only 18 forks per epoch there (also under qemu), so about two thirds of the gang dispatches run
+     single-threaded on the master. Next: count, per dispatch, the pool the kernel sees (shim instrumentation; the
+     garden cross toolchain used for these builds was removed on 2026-12-01, rebuild needs the SpacemiT toolchain from
+     scripts/setup_spacemit_toolchain.sh), then fix the codegen executor's pool binding.
    - Next: generate the driver from the build (ingest emits the model glue next to the table) instead of reading
      symbols from objects; per-dispatch impls (k1a41: rvv / ime tables) as the MMTABLE 3 impl field.
 5. **FireSim / Chipyard (Zephyr).** The executor is `exec/codegen` with the generated models. Steps:
