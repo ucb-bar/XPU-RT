@@ -30,27 +30,19 @@ build with a new label, and the old results stay the record of the walker they r
    - Gate: A/B against the vsros-a9-ventuno binary on one A9 cell (teams, team-dyn, HTP proxy lane).
    - Branches to merge: ventuno-xpurt is already in main (e108f141); vsros-a9-ventuno (htp worker sleep change
      23f800a1 is a timing change: keep it out of the A/B or label it).
-4. **K1.** Two choices, decided with Dima (logged as a [?]):
-   - (a) the plan interpreter on K1: `make` a K1 target (rvv kernels, no IME; the K1 placement is mb_placement's plain
-     pin). This needs a K1 back end of the interpreter (RVV kernels tuned for the X60, VLEN 256); the K1 results then
-     come from those kernels, not the
-     codegen kernels.
-   - (b) the codegen executor on Linux: build the K1 codegen models with `exec/codegen` +
-     `xw_mbpool_shim.c` (ingest emits the per-model dispatch tables and the bind glue instead of the static program;
-     the table comes from the XPU-RT schedule, e.g. a `sched_to_table` for codegen dispatch graphs).
-   - Route (a) probe (K1 board, 2026-12-01, arbiter job 3ee54f): the K3 build of the plan interpreter on K1's X60
-     cores with the X100 kernels (`--backend x100 --check`) is not correct as is. Two faults: SIGBUS (misaligned
-     access) in the im2col kernel on both clusters, and SIGILL in the IME int8 linear on cores 4-7 (no IME there). Only
-     mlp_control_sf on cores 0-3 passed (0 check mismatches). Route (a) needs a K1 back end of the interpreter:
-     alignment-safe RVV, with IME only on cluster 0.
+4. **K1: route (b), the codegen executor with K1's own kernels** (Dima, 2026-12-01, Q483). K1's IME has different
+   properties from the K3's, so K1 kernels are optimised separately; route (a), the plan interpreter with K3-style
+   kernels on K1, is dropped. (The probe that preceded the decision, arbiter job 3ee54f: the K3 build's X100 kernels on
+   K1 hit SIGBUS (misaligned access) in im2col on both clusters and SIGILL in the IME linear on cores 4-7.)
    - Route (b) is built: tools/xw_codegen_ingest.py turns a K1 static-walker build's schedule table and program into an
-     MMTABLE, and tools/xw_codegen_main.py generates the driver that links that build's per-model objects with the
-     codegen executor and the pool shim. Under qemu-riscv64 the k1a27 3net cell gives outputs identical to its static
-     walker binary, with the same per-master-hart order and 0 order violations; see the board A/B in DESIGN.md.
-   - Either way the K1 walker semantics change: strict order instead of run-ahead, the legacy interpreter walker's root gating, no release
-     tick, and cyclic epochs if used. So every presented K1 cell needs a rerun: the primary rows (k1a26 / k1a41
-     families, ~10 cells x 3 seeds), the shard cells (A34), and the k1a41 per-dispatch-impl cells (MMTABLE 3 impl
-     replaces `--impl-backends`).
+     MMTABLE (per-worker order, gang harts, gates, same-epoch wait edges, zero-cost entries on a no-op unit), and
+     tools/xw_codegen_main.py generates the driver that links that build's per-model objects with the codegen executor
+     and the pool shim. The K1 walker semantics change from the static walker: strict order instead of run-ahead, and
+     no release tick. So every presented K1 XPU-RT cell needs a rerun: the primary rows (k1a26 / k1a41 families, ~10
+     cells x 3 seeds), the shard cells (A34), and the k1a41 per-dispatch-impl cells (MMTABLE 3 impl replaces
+     `--impl-backends`).
+   - Next: generate the driver from the build (ingest emits the model glue next to the table) instead of reading
+     symbols from objects; per-dispatch impls (k1a41: rvv / ime tables) as the MMTABLE 3 impl field.
 5. **FireSim / Chipyard (Zephyr).** The executor is `exec/codegen` with the generated models. Steps:
    - ingest: emit per-model `DISPATCH_FNS` tables + bind glue and an MMTABLE (one-shot: `epochs 1` with gates over the
      horizon, as today) compiled with `xw_table.py to-c`;
@@ -120,7 +112,6 @@ Provenance that records old names (Fig 5.10 binaries and md5s, tracker rows, not
 
 ## Open items for Dima (logged in TODO_gaps)
 
-- K1 route: a plan-interpreter K1 back end (a) or the codegen executor (b).
 - Whether FireSim keeps one-shot or moves to static-cyclic (warm + measured epochs, as K3 / VENTUNO).
 - Late vs lost wake check on Zephyr hardware (lane tables showed safety timeouts with the need met under qemu
   TCG: delayed wakes under priority preemption are expected; confirm on FireSim).
