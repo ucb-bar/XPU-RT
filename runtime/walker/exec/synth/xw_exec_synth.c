@@ -9,12 +9,12 @@ static uint64_t lcg(uint64_t x, int n)
     for (int k = 0; k < n; k++) x = x * 6364136223846793005ull + 1442695040888963407ull;
     return x;
 }
-typedef struct { xw_synth_model *m; int u; } synth_ctx;
+typedef struct { xw_synth_model *m; int u; uint64_t *out; } synth_ctx;
 static void synth_range(void *c_, int64_t i0, int64_t i1, int wid)
 {
     (void)wid;
     synth_ctx *c = c_;
-    for (int64_t i = i0; i < i1; i++) c->m->out[i] = lcg((uint64_t)c->u * 1000003u + (uint64_t)i, c->m->work);
+    for (int64_t i = i0; i < i1; i++) c->out[i] = lcg((uint64_t)c->u * 1000003u + (uint64_t)i, c->m->work);
 }
 
 void xw_synth_init(xw_synth *s) { memset(s, 0, sizeof *s); }
@@ -50,11 +50,12 @@ static void sy_run(void *ctx, const xw_call *c)
     xw_synth *s = ctx;
     xw_synth_model *m = &s->m[c->model];
     for (int u = c->u0; u < c->u1; u++) {
-        synth_ctx sc = {m, u};
-        memset(m->out, 0, sizeof m->out);
+        /* per-call buffer: independent units of one model may run concurrently on different harts */
+        uint64_t out[64] = {0};
+        synth_ctx sc = {m, u, out};
         xw_team_parallel(c->team, 64, 1, synth_range, &sc);
         long bad = 0;
-        for (int i = 0; i < 64; i++) bad += m->out[i] != lcg((uint64_t)u * 1000003u + (uint64_t)i, m->work);
+        for (int i = 0; i < 64; i++) bad += out[i] != lcg((uint64_t)u * 1000003u + (uint64_t)i, m->work);
         if (bad) atomic_fetch_add(&m->bad, bad);
         atomic_fetch_add(&m->units_run, 1);
         xw_breath();

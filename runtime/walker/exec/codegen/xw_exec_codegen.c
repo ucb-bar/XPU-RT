@@ -38,19 +38,28 @@ static void cg_run(void *ctx, const xw_call *c)
 {
     const xw_codegen *g = ctx;
     const xw_cg_model *m = &g->m[c->model];
-    if (m->bind) m->bind(m->state, c->team, c);
-    if (c->u0 == 0 && m->job_begin) m->job_begin(m->state, c);
+    _Alignas(16) unsigned char copy[256];
+    void *st = m->state;
+    if (m->state_size > 0 && m->state_size <= sizeof copy) {
+        memcpy(copy, m->state, m->state_size);
+        st = copy;
+    }
+    if (m->bind) m->bind(st, c->team, c);
+    if (c->u0 == 0 && m->job_begin) m->job_begin(st, c);
     const xw_cg_fn *fn = m->fns[c->impl];
     for (int u = c->u0; u < c->u1; u++) {
 #if defined(__riscv)
         if (m->fence) __asm__ volatile("fence rw,rw" ::: "memory");
 #endif
-        fn[u](m->state);
+        fn[u](st);
 #if defined(__riscv)
         if (m->fence) __asm__ volatile("fence rw,rw" ::: "memory");
 #endif
         xw_breath();
     }
+    if (m->job_end && c->u0 < (m->job_units ? m->job_units : m->n_units) &&
+        c->u1 >= (m->job_units ? m->job_units : m->n_units))
+        m->job_end(st, c);
 }
 
 void xw_codegen_exec(xw_codegen *cg, xw_exec *ex)

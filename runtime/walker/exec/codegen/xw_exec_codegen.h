@@ -20,14 +20,20 @@ typedef void (*xw_cg_fn)(void *state);
 
 typedef struct {
     const char *name;                   /* table model name; MODEL@K variants are separate entries */
-    int n_units;                        /* MODEL_<M>_OP_COUNT */
+    int n_units;                        /* MODEL_<M>_OP_COUNT (+1 when the table has zero-cost entries: a no-op unit) */
+    int job_units;                      /* units of one job (job_end after unit job_units - 1); 0 = n_units */
     int n_impls;
     const xw_cg_fn *fns[XW_CG_MAXIMPL]; /* fns[impl][unit]: the DISPATCH_FNS table of each implementation */
     void *state;                        /* &model_<m>_state */
+    size_t state_size;                  /* > 0: every dispatch runs on its own copy of the state (as the generated
+                                           walkers do: concurrent dispatches of one model get their own pool and
+                                           buf_set); 0: the shared state is passed */
     /* before a range: st->pool = pool (an xw_team, cast to modelblaster_pool_t), st->buf_set = inst % n_buf_sets */
     void (*bind)(void *state, void *pool, const xw_call *c);
     /* optional: called once per job before its first unit (input staging; FireSim: nothing) */
     void (*job_begin)(void *state, const xw_call *c);
+    /* optional: called after the job's last unit ran (u1 == n_units): output checks (instance 0 vs the golden) */
+    void (*job_end)(void *state, const xw_call *c);
     uint32_t kinds;                     /* bit k: hart kind k may run it (0 = every non-accelerator kind) */
     int fence;                          /* 1: fence rw,rw around every dispatch (K1 static walker) */
 } xw_cg_model;

@@ -21,12 +21,15 @@ RT      := $(MB)/runtime
 XW      := $(abspath .)
 ifneq ($(wildcard $(MB)/interp/core/mb_interp.h),)
 ID      := $(MB)/interp
-IINC    := -I $(ID)/core -I $(ID)/backends/ref -I $(ID)/backends/k3
+IINC    := -I $(ID)/core -I $(ID)/backends/ref -I $(ID)/backends/k3 -I $(ID)/backends/neon -I $(ID)/backends/htp \
+           -I $(ID)/backends/ort
 CORE    := $(ID)/core/mb_interp.c $(ID)/core/rowinv.c
 HDR     := $(ID)/core/mb_interp.h
 LEGACY  := $(ID)/core/mb_interp_mm.c
 REFD    := $(ID)/backends/ref
 K3D     := $(ID)/backends/k3
+VQD     := $(ID)/backends/htp
+ORTD    := $(ID)/backends/ort
 OLDMB   :=
 else
 ID      := $(MB)/harness_k3ir
@@ -36,6 +39,8 @@ HDR     := $(ID)/src/k3ir.h
 LEGACY  := $(ID)/src/k3mm.c
 REFD    := $(ID)/src
 K3D     := $(ID)/src
+VQD     := $(ID)/src
+ORTD    := $(ID)/src
 OLDMB   := -DXW_INTERP_OLD_MB
 endif
 # static int8 path (k3-kern-m5 and later): reference everywhere, optimised kernels on the IME builds
@@ -122,14 +127,45 @@ ORT_INC ?= /home/arduino/vq/vsros/a7/rt/inc_ort
 ORT_LIB ?= /home/arduino/vq/vsros/a7/rt/lib
 ORT ?= $(if $(wildcard $(ORT_INC)/onnxruntime_c_api.h),1,0)
 ifeq ($(ORT),1)
-VQORT := -DXK_ORT -I$(ORT_INC) $(ID)/src/xk_ort.c -L$(ORT_LIB) -l:libonnxruntime.so.1 -Wl,-rpath,$(ORT_LIB)
+VQORT := -DXK_ORT -I$(ORT_INC) $(ORTD)/xk_ort.c -L$(ORT_LIB) -l:libonnxruntime.so.1 -Wl,-rpath,$(ORT_LIB)
 endif
 ventuno: build/xw_interp_vq
 	$(call alias,vq)
 build/xw_interp_vq: $(DEPS) $(NEOND)
 	mkdir -p build/o_vq && $(VQNEONCC) $(COMMON) $(VQFLAGS) -mcpu=cortex-a78 -c $(NEOND) -o build/o_vq/kern_neon.o
-	gcc $(COMMON) $(VQFLAGS) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(ID)/src/xk_qnn.c $(ADAPT) $(XWSRC) \
+	gcc $(COMMON) $(VQFLAGS) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) \
 	  $(RT)/mb_placement.c build/o_vq/kern_neon.o $(VQORT) -lm -lpthread -ldl
+
+# the interpreter's legacy walker on the K3, same sources and kernels (the board A/B reference)
+legacy_k3: build/legacy_k3
+build/legacy_k3: build/xw_interp_k3
+	$(CROSS)gcc $(COMMON) -march=rv64gcv_zicbop_zicboz -mabi=lp64d -static -DMODELBLASTER_PLATFORM_LINUX \
+	  -DMODELBLASTER_AI_CPUS=\"8-15\" -o $@ $(CORE) $(S8REF) $(S8K3) $(K3D)/kern_opt.c $(LEGACY) $(RT)/mb_placement.c \
+	  build/o_k3/*.o -lm -lpthread
+
+# VENTUNO Q A9 walker, board-native (gcc 13): NEON CPU kinds + own-kernel htp (HX: staged harness_hexagon host side,
+# sdkinc, DSP skel) and aocl (AO: harness_adreno with build/libaocl.a) kinds + QNN contexts. The staged htp sources use
+# the old interpreter names through compat/k3ir.h; their kind table is renamed with -D. VQA9_WALKER selects the
+# canonical walker (default) or the interpreter's legacy walker (legacy_vqa9).
+HX ?= ../htp
+AO ?= ../aocl/harness_adreno
+# the staged tree's htp host sources (the A9 pass-3 tree has no htp_fuse16.c; later trees add q8 / tf / dav4 / fd)
+HXX := $(foreach f,htp_rt htp_kern htp_fuse16 mbhtp_stub htp_q8 htp_tf htp_dav4 htp_fd,$(if $(wildcard $(HX)/$(f).c),$(f),))
+VQA9F := -march=armv8.2-a+dotprod+fp16 -DMODELBLASTER_PLATFORM_LINUX -DXK_HTP -DXK_AOCL -DXK_QNN -I$(QNN_INC) -I$(HX)/sdkinc \
+         -I$(HX) -I$(AO)/src -I $(ID)/compat
+VQA9L := $(RT)/mb_placement.c build/o_a9/*.o $(AO)/build/libaocl.a -L/home/arduino/vq/syslink -lcdsprpc -lOpenCL -lm -lpthread -ldl
+build/o_a9/.done: $(NEOND)
+	mkdir -p build/o_a9 && gcc $(COMMON) -march=armv8.2-a+dotprod+fp16 -mcpu=cortex-a78 -DMODELBLASTER_PLATFORM_LINUX -c $(NEOND) -o build/o_a9/kern_neon.o
+	for f in $(HXX); do gcc $(COMMON) -Dk3_kind_names=htp_k3_kind_names \
+	  -Dmbpi_kind_names=htp_k3_kind_names -I$(HX)/sdkinc -I$(HX) -I $(ID)/compat -c $(HX)/$$f.c -o build/o_a9/$$f.o || exit 1; done
+	touch $@
+ventuno_a9: build/xw_interp_vqa9
+	$(call alias,vqa9)
+build/xw_interp_vqa9: $(DEPS) build/o_a9/.done
+	gcc $(COMMON) $(VQA9F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) $(VQA9L)
+legacy_vqa9: build/legacy_vqa9
+build/legacy_vqa9: $(DEPS) build/o_a9/.done
+	gcc $(COMMON) $(VQA9F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(LEGACY) $(VQA9L)
 
 xwsynth: build/xwsynth_host
 build/xwsynth_host: $(XWSRC) $(XW)/exec/synth/xw_exec_synth.c $(XW)/exec/synth/xw_synth_main.c $(XW)/include/xw.h
@@ -138,4 +174,4 @@ build/xwsynth_host: $(XWSRC) $(XW)/exec/synth/xw_exec_synth.c $(XW)/exec/synth/x
 
 clean:
 	rm -rf build
-.PHONY: host ref k3 spike spike_ime spike_ref arm ventuno xwsynth clean
+.PHONY: host ref k3 spike spike_ime spike_ref arm ventuno ventuno_a9 legacy_k3 legacy_vqa9 xwsynth clean

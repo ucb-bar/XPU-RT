@@ -10,7 +10,6 @@
 typedef struct {
     const char *name;
     int nunits, work;
-    uint64_t out[64];
     _Atomic long bad;
     _Atomic long units_run;
 } xw_synth_model;
