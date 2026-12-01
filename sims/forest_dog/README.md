@@ -39,6 +39,7 @@ model, for the CyberDog 2, and it has no steering input.
 | `jobs/chain_test.txt` | the held-out job list: test trails 31000-31063, people off and on, two reps | viplanner_forest study's trail set |
 | `harness/vip_board.py` | board client and board-backed perception, planner and YOLO wrappers (`--board`) | new |
 | `board/` | export and QAIRT build of the board networks, the board server `vqserve`, arbiter session scripts, checks | new |
+| `walker/` | the board networks under the XPU-RT scheduler and the canonical walker: kit, jobs, tables, plots, results | new |
 | `tools/` | data fetch, job runner with a hang watchdog, GPU-free wait, host idle guard, video pickle to mp4 | new / adapted |
 
 ## Setup
@@ -122,6 +123,48 @@ as long as its three networks one after another: 64.8 ms per step in the `vipC_s
 tabulates a GPU run next to a board run. We ran one episode per arm on trail 10001 with people.
 `vipC_stu` succeeds in 87.8 s on both, with a median applied board delay of 69.4 ms. `vipCY_stu` succeeds in 100.0 s
 on the GPU and in 100.5 s with the board in the loop, halted for 0.5 s on both.
+
+## Through the XPU-RT walker
+
+`walker/` runs the four board networks under the XPU-RT scheduler and the canonical walker (`runtime/walker`) on the
+same board. Each network is one whole QNN context on the HTP (the walker's `qrun` unit), fed the same held-out camera
+frame every period, so this run measures timing; the closed loop stays with `--board`. ViPlanner instance k waits for
+CLIPSeg and Depth Anything V2 instance k, as in the closed loop.
+
+The walker's isolated profile on the HTP is 42.9 ms for CLIPSeg, 24.5 ms for Depth Anything V2, 5.3 ms for ViPlanner and
+1.2 ms for YOLOv8n, so the four networks keep the HTP busy for 73.9 ms of every 100 ms frame. Three tables run on it,
+each for 200 frames, three times, interleaved:
+
+- **baseline**: one HTP lane per network, with every job released with the frame. The HTP decides the order, as with
+  four independent processes calling QNN.
+- **xpurt**: the XPU-RT schedule with every deadline at the 100 ms frame period (`walker/results/forest_dog_vq.json`).
+- **xpurt_y10**: the same with a 10 ms deadline on YOLOv8n, the person detector of the safety layer.
+
+| table | YOLOv8n median / max | ViPlanner planned / median / p99 | missed deadlines |
+|---|---|---|---|
+| baseline | 2.1 / 43.2 ms | - / 71.3 / 72.8 ms | 0 |
+| xpurt | 75.8 / 78.3 ms | 72.7 / 74.3 / 76.3 ms | 0 |
+| xpurt_y10 | 1.9 / 2.9 ms | 73.9 / 75.6 / 77.8 ms | 0 |
+
+Times are from the frame's release to the end of the job, over 594 measured frames per table. With either XPU-RT
+table, every frame runs in the planned order and ends within 2 ms of the plan at the median. The default schedule
+minimises the frame's makespan and puts YOLOv8n last, 75.8 ms after the frame. With the 10 ms deadline, the scheduler
+moves it first, and the planner ends 1.3 ms later. In the baseline, the HTP usually runs YOLOv8n first, but the order
+of CLIPSeg and Depth Anything V2 changes from frame to frame. YOLOv8n also ended after 10 ms in 2 of 594 frames.
+`walker/results/gantt_all.png` draws planned against measured execution for three frames of each table, and
+`walker/results/response.png` the response time of every network.
+
+To rerun it, set the walker section of `env.example.sh`, stage the contexts once with a `--board` session
+(`board/stage_ctx.sh` runs in it), and run:
+
+```sh
+W=$XPU_ROOT/sims/forest_dog/walker
+$W/kit.sh                      # kit: walker sources, inputs, models file, profiling tables
+$W/submit.sh prof              # board: build the walker, profile each network; wait with $ARBITER wait ID
+$W/plan.sh                     # profile tree, specs, XPU-RT solves, the three tables
+$W/submit.sh run               # board: 3 tables x 3 runs
+python3 $W/plot.py $VQ_WALKER $W/results
+```
 
 ## Arms
 
