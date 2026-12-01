@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tables of the Zephyr walker test app (4 harts, one kind): random list-scheduled synth tables (the generator of
-ModelBlaster harness_k3ir/tests_mm/test_walker_host.py on harts 0-3), an S8 lane table, a one-shot table and a
+ModelBlaster interp/tests_mm/test_walker_host.py on harts 0-3), an S8 lane table, a one-shot table and a
 codegen table with MMTABLE 3 impl fields.  gen_tables.py OUTDIR"""
 import os
 import random

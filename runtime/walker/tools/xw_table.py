@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Table tools of the XPU-RT canonical walker (runtime/walker).
 
-The text format is MMTABLE 1/2/3 (DESIGN.md "Table format"; the k3ir mm format of ModelBlaster harness_k3ir).
-Python API (a superset of the table half of ModelBlaster harness_k3ir/mm_tools.py, same names and behaviour):
+The text format is MMTABLE 1/2/3 (DESIGN.md "Table format"; the mm format of ModelBlaster's plan interpreter).
+Python API (a superset of the table half of ModelBlaster interp/mm_tools.py, same names and behaviour):
   Entry, order_entries, write_table, read_table, trace_rows, check_trace
 CLI:
   xw_table.py check T.txt                       parse + structural checks (ids, preds, lists, lanes, impl)
@@ -73,7 +73,7 @@ def write_table(path, hyper_ms, epochs, warm, dur_s, nodes, njobs, ents, comment
                 version=None):
     """nodes: list of (name, model, period_ms, deadline_ms); ents: Entry list with ids 0..M-1.
     lanes: {node: boost}: MMTABLE >= 2, those nodes' entries (width 1, CPU harts) go to the lane list 32 + cpu.
-    dc_nodes: nodes whose entries get IMPL 1 (k3ir A43a dc copy; A100 harts only). Any entry with impl != 0 makes the
+    dc_nodes: nodes whose entries get IMPL 1 (plan interpreter A43a dc copy; A100 harts only). Any entry with impl != 0 makes the
     table MMTABLE 3. version forces a version (>= the needed one)."""
     order_entries(ents)
     lanes = lanes or {}

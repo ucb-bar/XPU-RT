@@ -1,6 +1,8 @@
 # XPU-RT canonical walker
 
-One table walker for every board: the k3ir mm walker (ModelBlaster `harness_k3ir/src/k3mm.c`). Its walker core
+One table walker for every board: the mm walker of ModelBlaster's plan interpreter (k3mm, now
+`interp/core/mb_interp_mm.c`). The plan interpreter runs packed IR plans at run time; the codegen executor runs
+generated per-dispatch functions. Its walker core
 is split from the OS and from the models and runs on Linux (K1, K3, VENTUNO, host, Spike) and Zephyr
 (FireSim / Chipyard). Decision: TODO_gaps Q482 (Dima, 2026-12-01). Development only: no Fig 5.10 build uses this
 code before 2026-12-04.
@@ -12,13 +14,15 @@ runtime/walker/
   src/xw_os_linux.c                 OS layer: pthreads, futex, SCHED_FIFO, CLOCK_MONOTONIC
   src/xw_os_zephyr.c                OS layer: k_thread + k_thread_cpu_pin, k_condvar parking lot, k_cycle_get_64
   src/xw_table_text.c               MMTABLE text reader and CSV trace writer (hosted builds only)
-  exec/k3ir/xw_k3ir.c               k3ir executor + `k3ir mm` command (drop-in for k3mm.c)
+  exec/interp/xw_interp.c           plan-interpreter executor + the interpreter's `mm` command (drop-in for k3mm)
+  exec/interp/xw_interp_mb.h        the interpreter API (mbpi_ names; a name map for trees before the ModelBlaster rename)
   exec/codegen/                     codegen executor (per-dispatch generated functions) + modelblaster_pool shim
   exec/synth/                       synthetic executor (tests) + hosted driver
   tools/xw_table.py                 table read / write / check, `to-c` (C array for Zephyr), trace order and gate checks
-  tests/host/test_parity_k3mm.py    canonical vs k3mm with real k3ir models
+  tests/host/test_parity_k3mm.py    canonical vs k3mm with real IR models
   tests/zephyr_app/                 Zephyr app (qemu_riscv64 SMP): compiled-in tables, synth + codegen executors
-  Makefile                          k3ir builds with the canonical walker (host, k3, spike, spike_ime, arm, ventuno)
+  Makefile                          plan-interpreter builds with the canonical walker (build/xw_interp_<target>; host,
+                                    k3, spike, spike_ime, arm, ventuno), old-name symlinks for one release
 ```
 
 ## 1. Audit of the existing walkers
@@ -143,11 +147,15 @@ void xw_breath(void);                                              /* RLIMIT_RTT
 
 Back ends:
 
-- **exec/k3ir** (K3, VENTUNO, host, Spike, and K1 if k3ir's RVV kernels are used there): k3mm.c's model half
-  unchanged (k3ir graphs, ddpm / chunk glue, QNN / htp / aocl / ORT units, synth units), plus the dc16 additions (dc
-  and args lines, MMTABLE 3 copies, `--dc-mix`, `--poison`). It defines `k3mm_main` and the team hooks k3ir.c calls
-  (`k3mm_team_size / _parallel / _static`), so a k3ir binary links `xw_k3ir.c` + the core instead of `k3mm.c` and
-  `k3ir mm` keeps its CLI, files and output lines. No ModelBlaster source change is needed. The dc symbols (`k3_dc`,
+- **exec/interp** (K3, VENTUNO, host, Spike, and K1 if the interpreter's RVV kernels are used there): k3mm's model
+  half unchanged (IR graphs, ddpm / chunk glue, QNN / htp / aocl / ORT units, synth units), plus the dc16 additions (dc
+  and args lines, MMTABLE 3 copies, `--dc-mix`, `--poison`). It defines `mbpi_mm_main` and the team hooks the interpreter
+  calls (`mbpi_team_size / _parallel / _static`), so the binary links `xw_interp.c` + the core instead of the legacy
+  walker and its `mm` command keeps its CLI, files and output lines. It also carries k3-kern-m5's walker changes
+  (6399b9c9: producer-side plane writes off for models that run on both kinds, the MMPW line, cuts next to ops the
+  direct-conv plan skipped open no chain). It builds against the renamed ModelBlaster (branch plan-interp-rename:
+  `interp/`, `mb_interp.h`, `mbpi_` API) and, through `xw_interp_mb.h`, against the trees from before the rename (pin,
+  vsros-a9-k3-dc16, k3-kern-m5); the Makefile detects the layout. No ModelBlaster source change is needed. The dc symbols (`k3_dc`,
   `k3_dc_ops`, `k3_dc_span`) are weak references, so one source builds against the pin (no direct conv; a dc line
   on a real model is refused) and against vsros-a9-k3-dc16 / k3-dconv.
 - **exec/codegen** (FireSim / Chipyard, K1 codegen): a model is a table of ModelBlaster's generated dispatch
@@ -175,8 +183,8 @@ Zephyr: `tools/xw_table.py to-c T.txt --name NAME --out T.c` emits the same tabl
 
 ### 2.5 Zephyr / FireSim model storage (main-session input, 2026-12-01; design, not implemented)
 
-k3ir today freads `.plan / .wblob / .cblob`, makes one `aligned_alloc` per buffer tensor, and repacks weights at run
-time per core kind (vlenb-dependent), one prepared copy per cluster. On Zephyr / FireSim the k3ir executor (if it is
+The plan interpreter today freads `.plan / .wblob / .cblob`, makes one `aligned_alloc` per buffer tensor, and repacks weights at run
+time per core kind (vlenb-dependent), one prepared copy per cluster. On Zephyr / FireSim the plan interpreter (if it is
 used there, and for the codegen executor's generated models) should instead have:
 
 - plan and blobs linked into the image (`.incbin` into a named section, or generated C arrays); no file system;
@@ -186,13 +194,13 @@ used there, and for the codegen executor's generated models) should instead have
   and no second prepared copy; `xw_exec.prepare` becomes a no-op on those targets.
 
 The executor interface already allows this (prepare is optional, run takes model + unit range); the work is in
-pack_ir.py / k3ir's loader (a `k3x_load_graph_mem` that binds pointers into linked blobs and an arena) and is listed
+pack_ir.py / the interpreter's loader (an `mbpi_load_graph_mem` that binds pointers into linked blobs and an arena) and is listed
 in MIGRATION.md.
 
 ### 2.6 Decisions [D] (decide-then-review)
 
 - D1 Core in XPU-RT `runtime/walker/`, executors as XPU-RT sources compiled against a ModelBlaster checkout
-  (`MB=`); no ModelBlaster branch needed, because k3ir.c already isolates the walker behind `k3mm_main` and the team
+  (`MB=`); no ModelBlaster change needed for the walker, because the interpreter already isolates it behind its mm entry and the team
   hooks.
 - D2 Union semantics: e108f141 k3mm (VENTUNO kinds, lanes re-slotted to 32 + h) + dc16 (MMTABLE 3, dc / args lines,
   --dc-mix, --poison). Same flags, defaults, file and line formats as k3mm, so existing scripts (mm_tools.py,
@@ -211,12 +219,13 @@ in MIGRATION.md.
 
 | target | test | result |
 | --- | --- | --- |
-| host x86, pin e108f141 | harness_k3ir/tests_mm/test_walker_host.py (random list-scheduled tables, overload + shed, S8 lanes, A16a 16 + h lists) on canonical and on k3mm built from the same sources | both FAILS: none; same records, same shed counts (156/78/33 dropped); MMSTAT counters within noise |
+| host x86, pin e108f141 | the interpreter's tests_mm/test_walker_host.py (random list-scheduled tables, overload + shed, S8 lanes, A16a 16 + h lists) on canonical and on k3mm built from the same sources | both FAILS: none; same records, same shed counts (156/78/33 dropped); MMSTAT counters within noise |
 | host x86, dc16 | test_walker_host, test_dc_table_host, test_args_host (dronet plan), test_dc_mix_host (canonical vs k3mm as REF: every hand-off at 5 safe cuts byte-equal, flag-off refusals and model lines equal) | all OK on canonical and k3mm |
 | host x86, pin | tests/host/test_parity_k3mm.py: loco (ddpm, 926 units), dronet, mlp, synth; gated 6-epoch table with X team of 2 -> A team of 4 -> X solo job, X team of 4, A solo, S8 lane node, synth team; plus one-shot | 2 rounds: --dump outputs byte-identical, per-walker dispatch order identical, 0 order violations, 0 early releases, all status 0; MMMODEL / UNIT / ROWINV lines identical; gate lag median 0.0-0.1 us both, outliers (up to 1.3 ms) in both on the loaded unpinned host |
-| riscv64 Spike build (no IME), Spike 1.1.1-dev + pk, zvl256b | one-walker gated table (dronet 3 groups, mlp, synth), `--walker-inline 1` | dumps byte-identical to `k3ir run` of the same binary; 0 order violations, 0 early releases (gate lag 0.2-0.4 us); k3mm under pk fails (futex / no clone), as before |
+| riscv64 Spike build (no IME), Spike 1.1.1-dev + pk, zvl256b | one-walker gated table (dronet 3 groups, mlp, synth), `--walker-inline 1` | dumps byte-identical to `run` of the same binary; 0 order violations, 0 early releases (gate lag 0.2-0.4 us); k3mm under pk fails (futex / no clone), as before |
 | riscv64 Spike build under qemu-riscv64 8.1.2 user (rv64gcv, vlen 256) | test_walker_host on canonical and k3mm; test_parity_k3mm (dronet, mlp, synth) | both FAILS: none; parity OK (dumps byte-identical, order identical, 0 violations, 0 early) |
-| riscv64 K3 build (SpacemiT gcc 14.3) | builds against pin and dc16 (dc symbols resolve strongly on dc16); no vector instructions in walker entry / walk / team code | builds; not run (no board time this round) |
+| host x86 + qemu-riscv64 + Spike, ModelBlaster plan-interp-rename 665e89a6 (renamed tree, off k3-kern-m5) | tests_mm walker / dc_table / args / dc_mix (canonical vs the interpreter's legacy walker as REF), parity (lane lists in the 16 + h form, which the m5-line legacy walker reads), qemu walker test, Spike one-walker table | all pass: dumps byte-identical, dispatch order identical, 0 order violations, 0 early releases |
+| riscv64 K3 build (SpacemiT gcc 14.3) | builds against the pin, vsros-a9-k3-dc16, k3-kern-m5 and plan-interp-rename (dc symbols resolve strongly on the k3_dconv-derived trees); no vector instructions in walker entry / walk / team code | builds; not run (no board time this round) |
 | Zephyr 4.2.99 (FireSim's tree), qemu_riscv64/qemu_virt_riscv64/smp, 4 harts, SDK 1.0.0-beta1, qemu-system-riscv64 10.0.2 | tests/zephyr_app: synth static-cyclic (6 epochs), S8 lanes (MMTABLE 2), one-shot, codegen table (MMTABLE 3 impl alternating, toy generated models through the modelblaster_pool shim, teams of 2 and 4), refused bad-impl table; tables compiled in by `xw_table.py to-c` | XW_ZEPHYR_TEST PASS: 0 missing, 0 order violations, 0 early releases on all four tables (also re-checked host-side from XWREC lines), synth bad_items 0, codegen outputs equal to the serial recomputation, pool width = team width on every bind |
 
 Notes: on Zephyr under TCG the lane table shows a few `lost_wake_suspects` (a 2 ms safety timeout that fired with

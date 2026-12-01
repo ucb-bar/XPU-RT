@@ -1,6 +1,6 @@
 /* xw_core.c -- XPU-RT canonical walker core (see xw.h, DESIGN.md).
  *
- * A line-for-line port of the walker half of ModelBlaster harness_k3ir/src/k3mm.c (ModelBlaster e108f141, plus the
+ * A line-for-line port of the walker half of ModelBlaster's plan interpreter (interp/core/mb_interp_mm.c, k3mm.c before the rename; ModelBlaster e108f141, plus the
  * MMTABLE 3 IMPL field of vsros-a9-k3-dc16 d31ce30d): teams, done stamps and wakes, the walk loop, walker threads and
  * the watchdog main loop. OS calls go through xw_os.h, model calls through xw_exec. Differences from k3mm, none of
  * which changes the order or the gating of dispatches:
@@ -552,7 +552,7 @@ static void walker_body(xw_walker *me)
 static void walker_entry(void *arg)
 {
     xw_walker *me = arg;
-    /* placement first, before any frame with vector spill slots (see k3ir.c main_thread) */
+    /* placement first, before any frame with vector spill slots (see the plan interpreter's main_thread, interp/core/mb_interp.c) */
     if (g_pf->accel[g_pf->kind[me->hart]]) {
         const int cpu = g_pf->proxy_cpu[me->hart];
         if (cpu >= 0 && xw_os_pin_self(cpu)) {

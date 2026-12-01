@@ -1,6 +1,6 @@
-/* xw_synth_main.c -- hosted driver of the walker core with the synth executor (no k3ir):
+/* xw_synth_main.c -- hosted driver of the walker core with the synth executor (no plan interpreter):
  *   xwsynth_host MODELS.txt TABLE.txt[,TABLE2.txt...] OUTPREFIX [--platform k3|flat] [--shed 0|1]
- * MODELS.txt: lines `model NAME synth 0 0 NUNITS WORK` (the k3ir models file form). Writes OUTPREFIX.<i>.csv. */
+ * MODELS.txt: lines `model NAME synth 0 0 NUNITS WORK` (the plan interpreter's models file form). Writes OUTPREFIX.<i>.csv. */
 #include "xw.h"
 #include "xw_exec_synth.h"
 

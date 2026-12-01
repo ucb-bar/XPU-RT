@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Parity of the canonical walker (runtime/walker, k3ir built with exec/k3ir/xw_k3ir.c) with k3mm (ModelBlaster
-harness_k3ir/src/k3mm.c), same ModelBlaster sources, real k3ir models on the reference kernels.
+"""Parity of the canonical walker (runtime/walker: the plan interpreter built with exec/interp/xw_interp.c) with the
+interpreter's legacy mm walker (k3mm), same ModelBlaster sources, real IR models on the reference kernels.
 
 For each table (gated static-cyclic multi-model with teams on both kinds, a cross-kind job, an S8 lane node and a
 synthetic node; and a one-shot ungated table) both binaries run the same models file and must give:
@@ -26,6 +26,7 @@ import xw_table as xt  # noqa: E402
 ap = argparse.ArgumentParser()
 ap.add_argument("canon"); ap.add_argument("ref"); ap.add_argument("models"); ap.add_argument("work")
 ap.add_argument("--rounds", type=int, default=2)
+ap.add_argument("--lane16", action="store_true", help="write lane lists as 16 + h (the A16a form; legacy walkers of the vsros-a9-k3 / k3-kern-m5 line read only that)")
 A = ap.parse_args()
 os.makedirs(A.work, exist_ok=True)
 MF = os.path.join(A.models, "models.txt")
@@ -54,7 +55,9 @@ E = xt.Entry
 nu, ul_c = units(A.canon)
 _, ul_r = units(A.ref)
 print("units:", nu)
-if ul_c != ul_r:
+# the per-kind preparations run on different walker threads, so the ROWINV lines of the two kinds may come in either
+# order (in both binaries): compare as sorted lists
+if sorted(ul_c) != sorted(ul_r):
     fails.append("MMMODEL/UNIT lines differ")
 
 # calibration: every model whole, width 1 on hart 0, one-shot
@@ -111,6 +114,11 @@ def gated_table(path, seed_shift=0):
     nodes = ([("loco", "loco", H, H)] if "loco" in nu else []) + [("dronet", "dronet", H / 2, H / 2),
              ("mlp", "mlp", H / 4, H / 4), ("sa", "sa", H / 2, H / 2)]
     xt.write_table(path, H, 6, 1, 0.0, nodes, job, ents, lanes={"mlp": 1})
+    if A.lane16:
+        t = open(path).read().splitlines()
+        t = [f"l {int(l.split()[1]) - 16} " + " ".join(l.split()[2:]) if l.startswith("l ") and int(l.split()[1]) >= 32 else l
+             for l in t]
+        open(path, "w").write("\n".join(t) + "\n")
     return H
 
 

@@ -1,5 +1,10 @@
 # Migration to the canonical walker (after 2026-12-04)
 
+Names (Dima): the **plan interpreter** runs packed ModelBlaster IR plans at run time; the **codegen executor** runs
+generated per-dispatch functions. In this branch the executor is `exec/interp/xw_interp.c` and the binaries are
+`build/xw_interp_<target>`. ModelBlaster's rename is on branch `plan-interp-rename` (below); the Fig 5.10 trees keep
+their old names.
+
 Nothing here runs before the RSS deadline. The Fig 5.10 builds (K1 vsros-k1 / k1a41, K3 vsros-a9-k3 binary
 820a3bc8, VENTUNO vsros-a9-ventuno, FireSim vsros-firesim) stay as they are; every board move below is a new
 build with a new label, and the old results stay the record of the walker they ran.
@@ -7,8 +12,8 @@ build with a new label, and the old results stay the record of the walker they r
 ## Order
 
 1. **Merge the walker** (XPU-RT `canonical-walker` -> main) after review. ModelBlaster needs no change for K3,
-   VENTUNO and host builds (k3ir.c already isolates the walker behind `k3mm_main` and the team hooks). After that,
-   ModelBlaster's `harness_k3ir/src/k3mm.c` is frozen. The harness_k3ir Makefile targets can then build from
+   VENTUNO and host builds (the interpreter already isolates its walker behind its mm entry and the team hooks). After
+   that, the interpreter's legacy mm walker (`interp/core/mb_interp_mm.c`) is frozen. The interpreter's Makefile targets can then build from
    XPU-RT's sources (`XW=` path) or keep building k3mm for reproductions. Delete k3mm.c only after every board has moved.
 2. **K3 (first, lowest risk: same semantics).** Build `make k3 MB=<ModelBlaster at the K3 kernel round's commit>`
    from runtime/walker. Gate: the dc16 host tests, the parity test, then one board A/B per walker build with the same
@@ -19,15 +24,16 @@ build with a new label, and the old results stay the record of the walker they r
    - Branches to merge back into ModelBlaster main first: vsros-a9-k3-dc16 (MMTABLE 3 / dc / args / dc-mix, already
      carried by the canonical executor; the merge brings mm_tools.py `dc_nodes` and the dc kernels), k3-dconv,
      vsros-a9-k3 (board launchers).
-3. **VENTUNO.** `make ventuno` on the board (same QNN / ORT options as harness_k3ir's target). The htp / aocl kinds
+3. **VENTUNO.** `make ventuno` on the board (same QNN / ORT options as the interpreter's target). The htp / aocl kinds
    need HX / AO staging, as in `ventuno_a9`; add a `ventuno_a9` target mirroring ModelBlaster's when the first
    A9-style rebuild is due.
    - Gate: A/B against the vsros-a9-ventuno binary on one A9 cell (teams, team-dyn, HTP proxy lane).
    - Branches to merge: ventuno-xpurt is already in main (e108f141); vsros-a9-ventuno (htp worker sleep change
      23f800a1 is a timing change: keep it out of the A/B or label it).
 4. **K1.** Two choices, decided with Dima (logged as a [?]):
-   - (a) k3ir on K1: `make` a K1 target (rvv kernels, no IME; the K1 placement is mb_placement's plain pin). This
-     needs k3ir RVV kernels tuned for the X60 (VLEN 256); the K1 results then come from k3ir kernels, not the
+   - (a) the plan interpreter on K1: `make` a K1 target (rvv kernels, no IME; the K1 placement is mb_placement's plain
+     pin). This needs a K1 back end of the interpreter (RVV kernels tuned for the X60, VLEN 256); the K1 results then
+     come from those kernels, not the
      codegen kernels.
    - (b) the codegen executor on Linux: build the K1 codegen models with `exec/codegen` +
      `xw_mbpool_shim.c` (ingest emits the per-model dispatch tables and the bind glue instead of the static program;
@@ -49,7 +55,7 @@ build with a new label, and the old results stay the record of the walker they r
      needed. A Gemmini proxy kind is the K3 / VENTUNO HTP pattern if one is wanted later;
    - model storage (main-session input): plan / blobs linked into the image, a static arena from offline liveness
      planning, weights pre-packed offline per target, no run-time prepare (DESIGN.md 2.5). For codegen models this
-     is already the case; for k3ir on Zephyr it needs a `k3x_load_graph_mem` + pack_ir.py arena / pre-pack output.
+     is already the case; for the plan interpreter on Zephyr it needs an `mbpi_load_graph_mem` + pack_ir.py arena / pre-pack output.
    - Gate: Spike / qemu functional run of a real codegen model under the canonical app (outputs equal to today's
      walker), then FireSim on F2 (long runs fan out to F2) for one cell per arm.
    - Reruns: every presented FireSim XPU-RT cell (14 singleton + 9 A28 shard cells). Semantics change for gangs
@@ -75,9 +81,37 @@ build with a new label, and the old results stay the record of the walker they r
 4. vsros-firesim (c10424d5: IRQ guard, composite fixes, OP-V, compact trace) into main, then move its walker-side
    fixes into the canonical Zephyr app as listed in step 5.
 
+## ModelBlaster: the plan-interpreter rename
+
+Done on a local branch, not merged: ModelBlaster `plan-interp-rename` (off k3-kern-m5 4d7779d7, the K3 sweep's
+current source). Old to new paths: `harness_k3ir/` -> `interp/`, `src/k3ir.c` -> `core/mb_interp.c`, `src/k3ir.h` ->
+`core/mb_interp.h`, `src/k3mm.c` -> `core/mb_interp_mm.c`, binary `build/k3ir_<t>` -> `build/mb-interp_<t>`,
+API `k3x_*` / `k3mm_*` / generic `k3_*` -> `mbpi_*`.
+
+- Layout: `core/` (interpreter, legacy mm walker, rowinv), `backends/ref` (reference kernels, the numerics model),
+  `backends/k3` (one K3 back end with both core kinds: X100 and A100 paths chosen at prepare time; kern_opt, kern_attn,
+  kern_f16 + kern_dconv, kern_s8), hooks `backends/neon` and `backends/htp` (the VENTUNO kinds move there when the
+  ventuno line is rebased), `compat/` (old-name header).
+- API: the interpreter's generic types and runtime calls (graph, op, tensor, prep, range_fn, parallel, pool, remote,
+  ref_run, esz, ptr, now_ns, kind_names, cur_team, rowinv, backend), the exported helpers and the walker hooks take the
+  `mbpi_` prefix. The K3 back end's own knobs keep `k3_` (there k3 names the target).
+- One-release compatibility: the old directory name is a symlink to `interp/`, each `build/mb-interp_<t>` gets an
+  old-name symlink, and `compat/` holds the old header with the old names as macros (old-name walker source compiles
+  through it). Deliberately unchanged: machine-read output tokens (the banner, RESULT / MMMODEL / UNIT / OPTIME lines),
+  the board TCM lock files and their environment variable (shared with running old binaries), the profile names
+  mm_tools.py writes into XPU-RT profile trees, the as-deployed `ros2/` and `vsros_a9_board/` records, and `notes/`.
+- Verified on the host against 4d7779d7: run (dronet, mlp), ddpm (loco) and mm `--dump` outputs byte-identical;
+  stdout identical outside timing fields (the two ROWINV lines of the two kinds may swap, as before); tests_mm walker,
+  dc_table, args and dc_mix (renamed vs unrenamed as REF) pass. Host, Spike, spike_ime and K3 cross builds link.
+
+After 2026-12-04: merge plan-interp-rename (or replay it on main after vsros-a9-k3-dc16 / k3-dconv / k3-kern-m5 are
+merged), rebase the ventuno line into `backends/neon` and `backends/htp`, move board kits to the new binary names in
+the same release, drop the compatibility names in the next one, and drop `xw_interp_mb.h`'s old-tree map here.
+Provenance that records old names (Fig 5.10 binaries and md5s, tracker rows, notes) keeps them.
+
 ## Open items for Dima (logged in TODO_gaps)
 
-- K1 route: k3ir kernels on the X60 (a) or the codegen executor (b).
+- K1 route: a plan-interpreter K1 back end (a) or the codegen executor (b).
 - Whether FireSim keeps one-shot or moves to static-cyclic (warm + measured epochs, as K3 / VENTUNO).
 - Late vs lost wake check on Zephyr hardware (lane tables showed safety timeouts with the need met under qemu
   TCG: delayed wakes under priority preemption are expected; confirm on FireSim).

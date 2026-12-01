@@ -1,5 +1,5 @@
 /* xw_exec_synth.h -- synthetic executor of the canonical walker (walker tests on any OS back end).
- * A synth model is k3ir's `model NAME synth 0 0 NUNITS WORK`: each unit is 64 items, item i = WORK LCG steps seeded by
+ * A synth model is the plan interpreter's `model NAME synth 0 0 NUNITS WORK`: each unit is 64 items, item i = WORK LCG steps seeded by
  * (unit, i), split over the entry's team with xw_team_parallel and checked after the fork (bad_items counts wrong
  * items: a lost or duplicated fork slice shows). */
 #ifndef XW_EXEC_SYNTH_H

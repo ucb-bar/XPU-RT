@@ -1,8 +1,8 @@
 /* xw.h -- XPU-RT canonical walker (core API).
  *
  * The walker executes a static XPU-RT table (MMTABLE 1/2/3, see DESIGN.md "Table format"): per-hart ordered lists of
- * entries, each entry a unit range [u0, u1) of one model's job on a set of harts. The core is the k3ir mm walker
- * (ModelBlaster harness_k3ir/src/k3mm.c) with its OS calls moved behind xw_os.h and its model code behind an executor
+ * entries, each entry a unit range [u0, u1) of one model's job on a set of harts. The core is the mm walker of the ModelBlaster plan
+ * interpreter (interp/core/mb_interp_mm.c; k3mm.c in trees before the rename) with its OS calls moved behind xw_os.h and its model code behind an executor
  * (xw_exec). It keeps k3mm's semantics: done stamps (epoch + 1) with waiter masks and per-walker wait words,
  * bounded spin then sleep, time-gated job releases (root entries), fixed teams (lowest hart = master, the others
  * serve its fork-join calls), S8 priority lanes, the per-entry IMPL field, shedding, the stop / watchdog logic, and
@@ -101,7 +101,8 @@ typedef struct xw_call {
 
 /* ---- executor ----------------------------------------------------------------------------------------------------- */
 /* An executor owns the models: it resolves the names a table uses, prepares per-kind copies, and runs unit ranges.
- * Back ends: exec/k3ir (the k3ir IR interpreter: K3, VENTUNO, host, Spike), exec/codegen (per-model generated
+ * Back ends: exec/interp (the plan interpreter: packed IR plans run at run time; K3, VENTUNO,
+ * host, Spike), exec/codegen (per-model generated
  * functions: FireSim / Chipyard bare metal on Zephyr, K1 codegen), exec/synth (synthetic units for tests). */
 typedef struct xw_exec {
     void *ctx;
@@ -111,7 +112,7 @@ typedef struct xw_exec {
     int (*model_for_kind)(void *ctx, int model, char letter);
     /* validate one entry at table load; NULL = fine, else the message the walker dies with */
     const char *(*check_entry)(void *ctx, int model, int kind, int accel, int impl, int u0, int u1);
-    /* a walker thread starts (before prepare): set the thread's default team (k3ir: k3_cur_team = solo) */
+    /* a walker thread starts (before prepare): set the thread's default team (plan interpreter: mbpi_cur_team = solo) */
     void (*thread_init)(void *ctx, xw_team *solo);
     /* prepare every model for `kind` (non-accelerator kinds; called once per used kind, by the first walker of that
      * kind, serialised by the executor) */
@@ -123,7 +124,7 @@ typedef struct xw_exec {
     /* run units [c->u0, c->u1) of model c->model with implementation c->impl on c->team; the kernels split their
      * parallel loops through xw_team_parallel(c->team, ...) */
     void (*run)(void *ctx, const xw_call *c);
-    /* per-table report after the RESULT line (k3ir: SYNTH lines) */
+    /* per-table report after the RESULT line (plan interpreter: SYNTH lines) */
     void (*table_report)(void *ctx);
 } xw_exec;
 
@@ -155,7 +156,7 @@ typedef struct xw_table {
 } xw_table;
 
 typedef struct xw_config {
-    const char *tag;                    /* message prefix ("k3mm" keeps the k3ir mm messages) */
+    const char *tag;                    /* message prefix ("k3mm" keeps the existing mm messages) */
     int fifo;                           /* walkers' SCHED_FIFO level after preparation (0 = default policy) */
     int lane_boost;                     /* S8 lane walkers: fifo + lane_boost (1-9) */
     int shed;                           /* drop a job whose remaining work would miss its deadline */
@@ -175,7 +176,7 @@ void xw_config_default(xw_config *c);
 
 typedef struct xw_hooks {
     void *ctx;
-    /* adjust the set of walker slots (k3ir --kinds forces a walker of a kind no table uses, so it is prepared) */
+    /* adjust the set of walker slots (plan interpreter: --kinds forces a walker of a kind no table uses, so it is prepared) */
     void (*adjust_used)(void *ctx, uint8_t used[XW_MAXW]);
     /* measured window of table t: which 0 = start (t0 + warm H), 1 = end (t0 + epochs H); only when H > 0 */
     void (*window)(void *ctx, int t, int which);
