@@ -236,6 +236,21 @@ def main(inp, outp):
     cmax = model.NewIntVar(0, horizon, "cmax")
     model.AddMaxEquality(cmax, [end[i] for i in targets])
 
+    # A22 (vsros VENTUNO): accelerator arena limit. At most `max` distinct groups (networks whose arenas live in the
+    # device's memory) may have any operation on the listed combinations: u_g = OR(lit of op i in g on combo c).
+    al = m.get("arena_limit")
+    if al:
+        us = []
+        for gi, ops in enumerate(al["groups"]):
+            u = model.NewBoolVar(f"arena_g{gi}")
+            for i in ops:
+                for c in al["combos"]:
+                    b_ = combo_lit[i][c] if c < len(combo_lit[i]) else None
+                    if b_ is not None:
+                        model.AddImplication(b_, u)
+            us.append(u)
+        model.Add(sum(us) <= int(al["max"]))
+
     if "tail" in BOUNDS:
         # cmax is a max over target ends only, so an operation constrains it
         # only through a path to some target. tail[i] is the least work left on

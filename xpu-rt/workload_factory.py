@@ -55,6 +55,7 @@ def aligned_core_blocks(cores: list[str]) -> list[list[str]]:
 def build_machine_combinations(
     machine_core_counts: dict[str, int],
     mode: str = "prefix",
+    shard_kinds=None,
 ) -> tuple[list[str], list[list[str]]]:
     """
     Build the full machines list and the core groups a dispatch may run on.
@@ -81,16 +82,29 @@ def build_machine_combinations(
                       ['CPU_P#1'], ['CPU_P#2'], ['CPU_P#3']]
 
     A group of N cores is timed with the N-core profile (`topo_tag_for_combination`).
+
+    `shard_kinds` (shard mode only; the spec's `scheduler.shard_kinds`): the
+    machine kinds that get multi-core blocks. Every other kind gets its cores
+    as singletons only. None (default) = every kind, as before. FireSim A28:
+    ["CPU_E"], composites on the Saturn rvv harts only (the Gemmini wrappers
+    are serial, so a 2-core Gemmini group would hold an idle core).
     """
     if mode not in MACHINE_COMBINATION_MODES:
         raise ValueError(f"machine_combination_mode must be one of "
                          f"{MACHINE_COMBINATION_MODES}, got {mode!r}")
+    if shard_kinds is not None:
+        unknown = sorted(set(shard_kinds) - set(machine_core_counts))
+        if unknown:
+            raise ValueError(f"shard_kinds names kinds the machine has not: {unknown} "
+                             f"(machines: {sorted(machine_core_counts)})")
     machines = expand_machine_core_counts_to_list(machine_core_counts)
     combinations = []
     for machine_type, count in machine_core_counts.items():
         cores = [f"{machine_type}#{i}" for i in range(count)]
-        if mode == "shard":
+        if mode == "shard" and (shard_kinds is None or machine_type in shard_kinds):
             combinations.extend(aligned_core_blocks(cores))
+        elif mode == "shard":
+            combinations.extend([c] for c in cores)
         elif mode == "singletons":
             combinations.extend([c] for c in cores)
         else:

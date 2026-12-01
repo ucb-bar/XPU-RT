@@ -202,6 +202,10 @@ def load_networks_config(json_path: str) -> tuple[dict, dict]:
         # Which core groups a dispatch may run on: "prefix" (default),
         # "singletons" or "shard"; see workload_factory.build_machine_combinations.
         "machine_combination_mode": str(sched.get("machine_combination_mode", "prefix")),
+        # Shard mode: the machine kinds that get multi-core blocks (others get
+        # singletons only); None = all. XPURT_SHARD_KINDS=CPU_E,... overrides.
+        "shard_kinds": ([str(k).strip().upper() for k in sched["shard_kinds"]]
+                        if sched.get("shard_kinds") is not None else None),
         "enforce_same_processor_combinations": bool(sched.get("enforce_same_processor_combinations", True)),
         "machine_core_counts": machine_core_counts,
         # Optional hand-off (worker wake-up) cost in ms between two different
@@ -316,6 +320,14 @@ def schedule_iree_networks(
 
     machine_core_counts = cfg["machine_core_counts"]
     machine_combination_mode = cfg["machine_combination_mode"]
+    shard_kinds = cfg.get("shard_kinds")
+    if os.environ.get("XPURT_SHARD_KINDS"):
+        shard_kinds = [k.strip().upper() for k in os.environ["XPURT_SHARD_KINDS"].split(",")
+                       if k.strip()]
+    # The spec may only name kinds this machine has (a gempair spec with
+    # shard_kinds [CPU_E] has no CPU_E): keep the ones present.
+    if shard_kinds is not None:
+        shard_kinds = [k for k in shard_kinds if k in machine_core_counts]
     enforce_same_processor_combinations = cfg["enforce_same_processor_combinations"]
     cpu_p_profile_hw = cfg["cpu_p_profile_hw"]
     cpu_e_profile_hw = cfg["cpu_e_profile_hw"]
@@ -360,6 +372,8 @@ def schedule_iree_networks(
     print(f"  restrict_makespan_to_nonperiodic: {effective_restrict_makespan_to_nonperiodic}")
     print(f"  cvxpy_solver (milp only): {cfg['cvxpy_solver']}")
     print(f"  machine_combination_mode: {machine_combination_mode}")
+    if machine_combination_mode == "shard":
+        print(f"  shard_kinds: {'all' if shard_kinds is None else shard_kinds}")
     print(f"  enforce_same_processor_combinations: {enforce_same_processor_combinations}")
 
     # Boards with a capability table (K1, K3): refuse a backend a core kind
@@ -375,7 +389,7 @@ def schedule_iree_networks(
 
     # Build machines list and the core groups (topologies) a dispatch may use
     machines, machine_combinations = build_machine_combinations(
-        machine_core_counts, mode=machine_combination_mode)
+        machine_core_counts, mode=machine_combination_mode, shard_kinds=shard_kinds)
     n_cores = len(machines)
     transfer_times = build_handoff_transfer_times(machines, cfg["handoff_ms"])
     if cfg["handoff_ms"]:
@@ -537,13 +551,21 @@ def schedule_iree_networks(
     _net_ids = sorted(profiled_by_network or {}, key=len, reverse=True)
     from codegen_contract import PRICED_OUT_MS as codegen_contract_priced_out_ms
 
+    # Which profile's module name the contract reads for an op. The contract
+    # only restricts multi-core options, so it must see the backend of the
+    # kind that HAS them: with shard_kinds, that kind's bucket goes first
+    # (FireSim A28: shard_kinds [CPU_E] reads the V256D128_rvv name, not the
+    # Gemmini one that "p" would give on a config with both kinds).
+    _wide = {machine_type_prefix(c[0]) for c in machine_combinations if len(c) > 1}
+    _bucket_order = (("e", "p") if _wide and _wide <= {CPU_E} else ("p", "e"))
+
     def _module_name_of(op):
         name = str(op.operation_name or "")
         for net in _net_ids:
             rest = name[len(net):] if name.startswith(net) else None
             if rest is None or not (rest.startswith("_") or rest[:1].isdigit()):
                 continue
-            for bucket in ("p", "e"):
+            for bucket in _bucket_order:
                 rec = profiled_by_network[net].get(bucket, {}).get(op.operation_id)
                 if rec and rec.get("module_name"):
                     return rec["module_name"], net
@@ -567,6 +589,25 @@ def schedule_iree_networks(
                     n_ops += 1
             print(f"  XPURT_SHARD_ONLY_NETS={sorted(shard_only)}: {n_ops} op(s) of "
                   f"other networks limited to single cores")
+        # PREDECLARE A30 (vsros_sweep K1, XPU-RT over vendor EP): a network may name the core groups it can run on
+        # (networks.<net>.allowed_groups = [[machine, ...], ...]); every other group is priced out with the same
+        # PRICED_OUT value as XPURT_SHARD_ONLY_NETS. Used where the runtime's own threads are pinned (the K1 SpaceMIT
+        # EP keeps one pool on harts 0-3, so its jobs may only take cluster-0 prefix blocks). Absent = unchanged.
+        _allowed = {n: {tuple(g) for g in v["allowed_groups"]} for n, v in networks.items() if v.get("allowed_groups")}
+        if _allowed:
+            combos = workload.get_machine_combinations()
+            n_ops = n_opt = 0
+            for op in workload.operations:
+                net = next((n for n in sorted(networks, key=len, reverse=True)
+                            if str(op.operation_name or "").startswith(n)), None)
+                if net not in _allowed:
+                    continue
+                op.processing_times = list(op.processing_times)
+                for k, c in enumerate(combos):
+                    if tuple(c) not in _allowed[net] and k < len(op.processing_times):
+                        op.processing_times[k] = codegen_contract_priced_out_ms; n_opt += 1
+                n_ops += 1
+            print(f"  allowed_groups: {n_ops} op(s) of {sorted(_allowed)} limited; {n_opt} option(s) priced out")
         if contract is not None:
             st = codegen_contract.apply_to_workload(workload, _module_name_of, contract,
                                                     margin=cfg["width_margin"])
@@ -850,10 +891,16 @@ def schedule_iree_networks(
                             try:
                                 t_, al_ = f(w)
                                 o, ms, _ = _ev(c, t_, al_, True)
-                                cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_)))
-                            except Exception:
+                                cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_), f.__name__))
+                            except Exception as _x:
+                                print(f"  cpsat warm-best picker {f.__name__}: failed ({_x})", flush=True)
                                 continue
                         cands.sort(key=lambda x: x[0])
+                        # log only: the ranking of the six constructive pickers (key = any missed periodic window, missed windows, objective makespan)
+                        for _k, _, _n in cands:
+                            print(f"  cpsat warm-best picker {_n}: has_misses={_k[0]} missed_windows={_k[1]} objective_makespan={_k[2]}", flush=True)
+                        if cands:
+                            print(f"  cpsat warm-best hint = {cands[0][2]}", flush=True)
                         return cands[0][1] if cands else None
 
                     def _greedy_fn(_w, _cp=_cp):
@@ -1343,7 +1390,8 @@ def schedule_iree_networks(
             _out = json.load(f)
         bad = codegen_contract.violations(_out["dispatches"], contract)
         _out.setdefault("metadata", {})["codegen_contract"] = {
-            "path": codegen_contract.contract_path(), "violations": bad}
+            "path": codegen_contract.contract_path(), "violations": bad,
+            "shard_kinds": shard_kinds, "module_name_bucket_order": list(_bucket_order)}
         with open(json_output_path, "w") as f:
             json.dump(_out, f, indent=2)
         if bad:
