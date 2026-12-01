@@ -38,6 +38,15 @@ build with a new label, and the old results stay the record of the walker they r
    - (b) the codegen executor on Linux: build the K1 codegen models with `exec/codegen` +
      `xw_mbpool_shim.c` (ingest emits the per-model dispatch tables and the bind glue instead of the static program;
      the table comes from the XPU-RT schedule, e.g. a `sched_to_table` for codegen dispatch graphs).
+   - Route (a) probe (K1 board, 2026-12-01, arbiter job 3ee54f): the K3 build of the plan interpreter on K1's X60
+     cores with the X100 kernels (`--backend x100 --check`) is not correct as is. Two faults: SIGBUS (misaligned
+     access) in the im2col kernel on both clusters, and SIGILL in the IME int8 linear on cores 4-7 (no IME there). Only
+     mlp_control_sf on cores 0-3 passed (0 check mismatches). Route (a) needs a K1 back end of the interpreter:
+     alignment-safe RVV, with IME only on cluster 0.
+   - Route (b) is built: tools/xw_codegen_ingest.py turns a K1 static-walker build's schedule table and program into an
+     MMTABLE, and tools/xw_codegen_main.py generates the driver that links that build's per-model objects with the
+     codegen executor and the pool shim. Under qemu-riscv64 the k1a27 3net cell gives outputs identical to its static
+     walker binary, with the same per-master-hart order and 0 order violations; see the board A/B in DESIGN.md.
    - Either way the K1 walker semantics change: strict order instead of run-ahead, the legacy interpreter walker's root gating, no release
      tick, and cyclic epochs if used. So every presented K1 cell needs a rerun: the primary rows (k1a26 / k1a41
      families, ~10 cells x 3 seeds), the shard cells (A34), and the k1a41 per-dispatch-impl cells (MMTABLE 3 impl
