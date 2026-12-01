@@ -14,11 +14,11 @@ build with a new label, and the old results stay the record of the walker they r
 1. **Merge the walker** (XPU-RT `canonical-walker` -> main) after review. ModelBlaster needs no change for K3,
    VENTUNO and host builds (the interpreter already isolates its walker behind its mm entry and the team hooks). After
    that, the interpreter's legacy mm walker (`interp/core/mb_interp_mm.c`) is frozen. The interpreter's Makefile targets can then build from
-   XPU-RT's sources (`XW=` path) or keep building k3mm for reproductions. Delete k3mm.c only after every board has moved.
+   XPU-RT's sources (`XW=` path) or keep building the legacy interpreter walker for reproductions. Delete its source only after every board has moved.
 2. **K3 (first, lowest risk: same semantics).** Build `make k3 MB=<ModelBlaster at the K3 kernel round's commit>`
    from runtime/walker. Gate: the dc16 host tests, the parity test, then one board A/B per walker build with the same
    tables and plans, through Sam's arbiter: per-walker dispatch order identical, dumps byte-identical, and gate-lag
-   and per-group duration distributions within noise of the k3mm binary.
+   and per-group duration distributions within noise of the legacy interpreter walker binary.
    - Reruns: none needed for Fig 5.10 if the A/B matches. New K3 cells (Q480 legged reruns, k3-kern-m5, Q481
      static int8) use the canonical build from the start.
    - Branches to merge back into ModelBlaster main first: vsros-a9-k3-dc16 (MMTABLE 3 / dc / args / dc-mix, already
@@ -38,7 +38,7 @@ build with a new label, and the old results stay the record of the walker they r
    - (b) the codegen executor on Linux: build the K1 codegen models with `exec/codegen` +
      `xw_mbpool_shim.c` (ingest emits the per-model dispatch tables and the bind glue instead of the static program;
      the table comes from the XPU-RT schedule, e.g. a `sched_to_table` for codegen dispatch graphs).
-   - Either way the K1 walker semantics change: strict order instead of run-ahead, k3mm root gating, no release
+   - Either way the K1 walker semantics change: strict order instead of run-ahead, the legacy interpreter walker's root gating, no release
      tick, and cyclic epochs if used. So every presented K1 cell needs a rerun: the primary rows (k1a26 / k1a41
      families, ~10 cells x 3 seeds), the shard cells (A34), and the k1a41 per-dispatch-impl cells (MMTABLE 3 impl
      replaces `--impl-backends`).

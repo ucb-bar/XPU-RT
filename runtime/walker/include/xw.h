@@ -2,8 +2,8 @@
  *
  * The walker executes a static XPU-RT table (MMTABLE 1/2/3, see DESIGN.md "Table format"): per-hart ordered lists of
  * entries, each entry a unit range [u0, u1) of one model's job on a set of harts. The core is the mm walker of the ModelBlaster plan
- * interpreter (interp/core/mb_interp_mm.c; k3mm.c in trees before the rename) with its OS calls moved behind xw_os.h and its model code behind an executor
- * (xw_exec). It keeps k3mm's semantics: done stamps (epoch + 1) with waiter masks and per-walker wait words,
+ * interpreter (interp/core/mb_interp_mm.c) with its OS calls moved behind xw_os.h and its model code behind an executor
+ * (xw_exec). It keeps the legacy interpreter walker's semantics: done stamps (epoch + 1) with waiter masks and per-walker wait words,
  * bounded spin then sleep, time-gated job releases (root entries), fixed teams (lowest hart = master, the others
  * serve its fork-join calls), S8 priority lanes, the per-entry IMPL field, shedding, the stop / watchdog logic, and
  * static-cyclic (epochs x hyperperiod) or one-shot (epochs 1) execution.
@@ -68,7 +68,7 @@ int xw_team_size(const xw_team *T);
  * Called by the master of a team entry from inside xw_exec.run. */
 void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void *ctx);
 int xw_team_static(void);
-/* RLIMIT_RTTIME breath (config breath_ns): executors call it at unit boundaries, as k3mm's run_units did */
+/* RLIMIT_RTTIME breath (config breath_ns): executors call it at unit boundaries, as the legacy interpreter walker's run_units did */
 void xw_breath(void);
 /* the calling walker's current team (its width-1 solo team outside team entries); NULL off walker threads */
 xw_team *xw_cur_team(void);
@@ -136,7 +136,7 @@ typedef struct { int entry, role, wid; } xw_item;   /* role 0 master, 1 helper; 
 
 typedef struct {
     int model, kind, team, impl;
-    int64_t start_ns, rem_ns, dl_ns;    /* start_ms / rem_ms / dl_ms * 1e6, as k3mm computed them */
+    int64_t start_ns, rem_ns, dl_ns;    /* start_ms / rem_ms / dl_ms * 1e6, as the legacy interpreter walker computed them */
 } xw_entry_rt;
 
 typedef struct xw_table {
@@ -156,7 +156,7 @@ typedef struct xw_table {
 } xw_table;
 
 typedef struct xw_config {
-    const char *tag;                    /* message prefix ("k3mm" keeps the existing mm messages) */
+    const char *tag;                    /* message prefix ("k3mm" keeps the legacy interpreter walker's message prefix) */
     int fifo;                           /* walkers' SCHED_FIFO level after preparation (0 = default policy) */
     int lane_boost;                     /* S8 lane walkers: fifo + lane_boost (1-9) */
     int shed;                           /* drop a job whose remaining work would miss its deadline */
@@ -194,7 +194,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
 /* ---- hosted helpers (xw_table_text.c; Linux and other hosted builds) --------------------------------------------- */
 /* parse an MMTABLE text file (versions 1-3); NULL on error (message printed) */
 xw_table_desc *xw_table_read_text(const char *path, const char *tag);
-/* write the per-entry trace (k3mm CSV format) */
+/* write the per-entry trace (the legacy interpreter walker's CSV format) */
 int xw_trace_write_csv(const xw_table *T, const char *path, const char *tag);
 /* print the trace as "XWREC <table>,<csv row>" lines (unhosted targets) */
 void xw_trace_print(const xw_table *T, int t);

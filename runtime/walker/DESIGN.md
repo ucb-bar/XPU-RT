@@ -1,8 +1,8 @@
 # XPU-RT canonical walker
 
-One table walker for every board: the mm walker of ModelBlaster's plan interpreter (k3mm, now
-`interp/core/mb_interp_mm.c`). The plan interpreter runs packed IR plans at run time; the codegen executor runs
-generated per-dispatch functions. Its walker core
+One table walker for every board, the successor of the legacy interpreter walker (the mm walker of ModelBlaster's plan
+interpreter, `interp/core/mb_interp_mm.c`). The plan interpreter runs packed IR plans at run time; the codegen executor
+runs generated per-dispatch functions. Its walker core
 is split from the OS and from the models and runs on Linux (K1, K3, VENTUNO, host, Spike) and Zephyr
 (FireSim / Chipyard). Decision: TODO_gaps Q482 (Dima, 2026-12-01). Development only: no Fig 5.10 build uses this
 code before 2026-12-04.
@@ -14,12 +14,12 @@ runtime/walker/
   src/xw_os_linux.c                 OS layer: pthreads, futex, SCHED_FIFO, CLOCK_MONOTONIC
   src/xw_os_zephyr.c                OS layer: k_thread + k_thread_cpu_pin, k_condvar parking lot, k_cycle_get_64
   src/xw_table_text.c               MMTABLE text reader and CSV trace writer (hosted builds only)
-  exec/interp/xw_interp.c           plan-interpreter executor + the interpreter's `mm` command (drop-in for k3mm)
+  exec/interp/xw_interp.c           plan-interpreter executor + the interpreter's `mm` command (drop-in for the legacy interpreter walker)
   exec/interp/xw_interp_mb.h        the interpreter API (mbpi_ names; a name map for trees before the ModelBlaster rename)
   exec/codegen/                     codegen executor (per-dispatch generated functions) + modelblaster_pool shim
   exec/synth/                       synthetic executor (tests) + hosted driver
   tools/xw_table.py                 table read / write / check, `to-c` (C array for Zephyr), trace order and gate checks
-  tests/host/test_parity_k3mm.py    canonical vs k3mm with real IR models
+  tests/host/test_parity_legacy.py    canonical vs the legacy interpreter walker with real IR models
   tests/zephyr_app/                 Zephyr app (qemu_riscv64 SMP): compiled-in tables, synth + codegen executors
   Makefile                          plan-interpreter builds with the canonical walker (build/xw_interp_<target>; host,
                                     k3, spike, spike_ime, arm, ventuno), old-name symlinks for one release
@@ -27,12 +27,12 @@ runtime/walker/
 
 ## 1. Audit of the existing walkers
 
-Sources: k3mm at ModelBlaster e108f141 (XPU-RT main's pin; it carries the VENTUNO kinds) and vsros-a9-k3-dc16
+Sources: the legacy interpreter walker at ModelBlaster e108f141 (XPU-RT main's pin; it carries the VENTUNO kinds) and vsros-a9-k3-dc16
 (d31ce30d, 82e6b46c, e2832c14); K1 = `pipeline/generate_xpurt_main_static.py` (ST) at e108f141 plus the K1 sweep's
 a1ba2350 / 649e14dc; FireSim = `pipeline/generate_xpurt_main.py` (strict generator) on vsros-firesim c10424d5,
 built by /scratch2/dima/vsros_sweep/firesim/scripts/build_xpurt.sh; STACK_MANIFEST.md "Walker-mode audit (A16)".
 
-| feature | K1 static (ST, generated) | K3 k3mm (vsros-a9-k3 / -dc16) | VENTUNO k3mm (e108f141, ventuno-xpurt) | FireSim Zephyr (strict generator) |
+| feature | K1 static (ST, generated) | K3 legacy interpreter walker (vsros-a9-k3 / -dc16) | VENTUNO legacy interpreter walker (e108f141, ventuno-xpurt) | FireSim Zephyr (strict generator) |
 | --- | --- | --- | --- | --- |
 | table | generated C: `xpurt_sched_entry_t TABLE[]` + per-worker `xs_item_t` program (ingest `--static-program-json`) | MMTABLE 1/2 text (dc16: 3), read at start | MMTABLE 1/2 text | generated C `TABLE[]` sorted by start, one-shot unrolled over the horizon |
 | dispatch | dispatch = one IR op group of a codegen model | entry = unit range [u0, u1) of a model's job program (ops + glue) | same + accelerator units (QNN, htp, aocl, ORT) | dispatch = one IR op group |
@@ -49,18 +49,18 @@ built by /scratch2/dima/vsros_sweep/firesim/scripts/build_xpurt.sh; STACK_MANIFE
 Semantic differences that change timing between today's walkers (and so between today's results and a canonical
 rerun):
 
-1. Run-ahead: K1 lets a worker run a later independent item when its head is blocked; k3mm and FireSim keep strict
-   list order. The canonical walker keeps strict order (k3mm).
-2. Wait primitive: K1 waits on reduced prefix edges, k3mm on per-entry stamps with registered waiters (both spin then
+1. Run-ahead: K1 lets a worker run a later independent item when its head is blocked; the legacy interpreter walker and FireSim keep strict
+   list order. The canonical walker keeps strict order, as the legacy interpreter walker does.
+2. Wait primitive: K1 waits on reduced prefix edges, the legacy interpreter walker on per-entry stamps with registered waiters (both spin then
    futex); FireSim blocks on `k_sem` with IRQs masked during kernels, so its wakes can be late by a kernel call.
-3. What is gated: K1 gates graph roots, k3mm the first group of a job (the `root` field), FireSim `dispatch_id 0`.
+3. What is gated: K1 gates graph roots, the legacy interpreter walker the first group of a job (the `root` field), FireSim `dispatch_id 0`.
    For single-root chains these agree; for multi-root graphs FireSim gates fewer dispatches.
-4. Gate wait: sleep-then-spin with 50 us (K1) or 200 us (k3mm) margin vs FireSim's `k_yield` spin.
-5. Instance-order edges: K1 adds sinks(k-1) -> roots(k); k3mm tables carry the same edge as an explicit pred (job k
+4. Gate wait: sleep-then-spin with 50 us (K1) or 200 us (the legacy interpreter walker) margin vs FireSim's `k_yield` spin.
+5. Instance-order edges: K1 adds sinks(k-1) -> roots(k); the legacy interpreter walker's tables carry the same edge as an explicit pred (job k
    after job k-1 of a node, epoch offset 1 across H); FireSim has only data and time_dep edges.
-6. Start: K1 warms each thread and releases at a common tick; k3mm starts tables at t0 = now + 50 ms after a barrier;
+6. Start: K1 warms each thread and releases at a common tick; the legacy interpreter walker starts tables at t0 = now + 50 ms after a barrier;
    FireSim takes run_t0 before creating threads (14-19 us skew between workers).
-7. Gangs: K1 and k3mm use the walker threads themselves at fixed list positions; FireSim uses pool helper threads
+7. Gangs: K1 and the legacy interpreter walker use the walker threads themselves at fixed list positions; FireSim uses pool helper threads
    and hart mutexes granted in arrival order.
 8. Policy: K1 SCHED_OTHER, K3 FIFO 20, VENTUNO FIFO, FireSim one Zephyr priority with IRQs masked.
 9. Clocks: rdtime 24 MHz (K1), CLOCK_MONOTONIC (K3, VENTUNO), mtime 1 MHz with a 100 us tick (FireSim).
@@ -71,7 +71,7 @@ rerun):
 
 ### 2.1 Core (xw_core.c)
 
-A port of the walker half of k3mm.c, kept the same: done stamps (`done[e] = epoch + 1`), waiter masks and
+A port of the legacy interpreter walker, kept the same: done stamps (`done[e] = epoch + 1`), waiter masks and
 per-walker wait words, publish-then-read-mask / register-then-recheck (no lost wakes), bounded spin (20 us
 dependencies and sessions, 200 us forks) then a 2 ms-bounded sleep, teams with sessions (token
 `(ep + 1) * nent + id + 1`) and forks, static or dynamic fork split, root entries gated at
@@ -79,7 +79,7 @@ dependencies and sessions, 200 us forks) then a 2 ms-bounded sleep, teams with s
 flags, the stop flag and the watchdog main loop, S8 lane walkers at `fifo + lane_boost`, walker slots 0-23 (harts,
 16-23 accelerator proxies) and 24-39 (lane walkers of CPU harts 0-15), MMTABLE 1/2/3. Static-cyclic = `epochs` x
 `hyper_ms`; one-shot = `epochs 1` (FireSim's current harness: `hyper_ms` H with gates, or 0 for back to back).
-Changes from k3mm, none of them to dispatch order or gating:
+Changes from the legacy interpreter walker, none of them to dispatch order or gating:
 
 - records are preallocated (masters x epochs) instead of grown with realloc during the walk;
 - the start barriers are an atomic counter + wait32 instead of `pthread_barrier_t`;
@@ -87,7 +87,7 @@ Changes from k3mm, none of them to dispatch order or gating:
 - `inline_single` (Spike + pk, no clone): one walker runs on the calling thread;
 - the gate margin is `max(200 us, xw_os_sleep_slack_ns())`, which is 200 us on Linux and two ticks on Zephyr;
 - the walker core is built without the vector extension on riscv64, so no vector spill slots exist before a
-  walker thread is placed (k3mm got the same from a noinline trampoline; checked: `walker_entry`, `walker_body`,
+  walker thread is placed (the legacy interpreter walker got the same from a noinline trampoline; checked: `walker_entry`, `walker_body`,
   `walk`, `xw_team_parallel` contain no vector instructions in the K3 build).
 
 ### 2.2 OS layer (include/xw_os.h)
@@ -147,7 +147,7 @@ void xw_breath(void);                                              /* RLIMIT_RTT
 
 Back ends:
 
-- **exec/interp** (K3, VENTUNO, host, Spike, and K1 if the interpreter's RVV kernels are used there): k3mm's model
+- **exec/interp** (K3, VENTUNO, host, Spike, and K1 if the interpreter's RVV kernels are used there): the legacy interpreter walker's model
   half unchanged (IR graphs, ddpm / chunk glue, QNN / htp / aocl / ORT units, synth units), plus the dc16 additions (dc
   and args lines, MMTABLE 3 copies, `--dc-mix`, `--poison`). It defines `mbpi_mm_main` and the team hooks the interpreter
   calls (`mbpi_team_size / _parallel / _static`), so the binary links `xw_interp.c` + the core instead of the legacy
@@ -163,11 +163,11 @@ Back ends:
   bind hook (`st->pool = team; st->buf_set = inst % n_buf_sets`). The kernels' `modelblaster_pool_parallelize_1d`
   reaches the entry's team through `xw_mbpool_shim.c`, linked instead of `modelblaster_pool.c`: a pool handle is an
   `xw_team`. Optional `fence rw,rw` per dispatch (K1 ST did this).
-- **exec/synth**: k3mm's synthetic units (64 LCG items per unit, split over the team, checked).
+- **exec/synth**: the legacy interpreter walker's synthetic units (64 LCG items per unit, split over the team, checked).
 
 ### 2.4 Tables
 
-Text (Linux): MMTABLE 1/2/3, k3mm's format, unchanged:
+Text (Linux): MMTABLE 1/2/3, the legacy interpreter walker's format, unchanged:
 
 ```
 MMTABLE 3
@@ -202,28 +202,28 @@ in MIGRATION.md.
 - D1 Core in XPU-RT `runtime/walker/`, executors as XPU-RT sources compiled against a ModelBlaster checkout
   (`MB=`); no ModelBlaster change needed for the walker, because the interpreter already isolates it behind its mm entry and the team
   hooks.
-- D2 Union semantics: e108f141 k3mm (VENTUNO kinds, lanes re-slotted to 32 + h) + dc16 (MMTABLE 3, dc / args lines,
-  --dc-mix, --poison). Same flags, defaults, file and line formats as k3mm, so existing scripts (mm_tools.py,
+- D2 Union semantics: the legacy interpreter walker at e108f141 (VENTUNO kinds, lanes re-slotted to 32 + h) + dc16 (MMTABLE 3, dc / args lines,
+  --dc-mix, --poison). Same flags, defaults, file and line formats as the legacy interpreter walker, so existing scripts (mm_tools.py,
   vq_tools.py, analyze scripts) work unchanged.
-- D3 Strict list order (no K1 run-ahead), k3mm root gating (first group of a job), k3mm margins (200 us). K1 / FireSim
+- D3 Strict list order (no K1 run-ahead), the legacy interpreter walker's root gating (first group of a job) and margins (200 us). K1 / FireSim
   semantics differences are listed in section 1 and become migration reruns, not walker options.
 - D4 Zephyr wait / wake = k_condvar parking lot (not k_futex: needs USERSPACE; not k_sem per entry).
 - D5 Zephyr priority map level L -> `max(0, CONFIG_NUM_PREEMPT_PRIORITIES - 1 - L)` (walkers fifo, lanes fifo + boost,
   watchdog fifo + 10 keep their order).
 - D6 Spike + pk: `--walker-inline 1` runs a one-walker table on the calling thread; multi-walker riscv64 runs are
-  tested under qemu-riscv64 user mode (threads), as k3mm under pk cannot clone.
-- D7 Records preallocated; trace / RESULT / MMSTAT formats identical to k3mm; Zephyr prints the CSV rows as
+  tested under qemu-riscv64 user mode (threads), as the legacy interpreter walker under pk cannot clone.
+- D7 Records preallocated; trace / RESULT / MMSTAT formats identical to the legacy interpreter walker; Zephyr prints the CSV rows as
   `XWREC <table>,<row>` lines.
 
 ## 3. Test results (2026-12-01, garden, no boards)
 
 | target | test | result |
 | --- | --- | --- |
-| host x86, pin e108f141 | the interpreter's tests_mm/test_walker_host.py (random list-scheduled tables, overload + shed, S8 lanes, A16a 16 + h lists) on canonical and on k3mm built from the same sources | both FAILS: none; same records, same shed counts (156/78/33 dropped); MMSTAT counters within noise |
-| host x86, dc16 | test_walker_host, test_dc_table_host, test_args_host (dronet plan), test_dc_mix_host (canonical vs k3mm as REF: every hand-off at 5 safe cuts byte-equal, flag-off refusals and model lines equal) | all OK on canonical and k3mm |
-| host x86, pin | tests/host/test_parity_k3mm.py: loco (ddpm, 926 units), dronet, mlp, synth; gated 6-epoch table with X team of 2 -> A team of 4 -> X solo job, X team of 4, A solo, S8 lane node, synth team; plus one-shot | 2 rounds: --dump outputs byte-identical, per-walker dispatch order identical, 0 order violations, 0 early releases, all status 0; MMMODEL / UNIT / ROWINV lines identical; gate lag median 0.0-0.1 us both, outliers (up to 1.3 ms) in both on the loaded unpinned host |
-| riscv64 Spike build (no IME), Spike 1.1.1-dev + pk, zvl256b | one-walker gated table (dronet 3 groups, mlp, synth), `--walker-inline 1` | dumps byte-identical to `run` of the same binary; 0 order violations, 0 early releases (gate lag 0.2-0.4 us); k3mm under pk fails (futex / no clone), as before |
-| riscv64 Spike build under qemu-riscv64 8.1.2 user (rv64gcv, vlen 256) | test_walker_host on canonical and k3mm; test_parity_k3mm (dronet, mlp, synth) | both FAILS: none; parity OK (dumps byte-identical, order identical, 0 violations, 0 early) |
+| host x86, pin e108f141 | the interpreter's tests_mm/test_walker_host.py (random list-scheduled tables, overload + shed, S8 lanes, A16a 16 + h lists) on canonical and on the legacy interpreter walker built from the same sources | both FAILS: none; same records, same shed counts (156/78/33 dropped); MMSTAT counters within noise |
+| host x86, dc16 | test_walker_host, test_dc_table_host, test_args_host (dronet plan), test_dc_mix_host (canonical vs the legacy interpreter walker as REF: every hand-off at 5 safe cuts byte-equal, flag-off refusals and model lines equal) | all OK on canonical and the legacy interpreter walker |
+| host x86, pin | tests/host/test_parity_legacy.py: loco (ddpm, 926 units), dronet, mlp, synth; gated 6-epoch table with X team of 2 -> A team of 4 -> X solo job, X team of 4, A solo, S8 lane node, synth team; plus one-shot | 2 rounds: --dump outputs byte-identical, per-walker dispatch order identical, 0 order violations, 0 early releases, all status 0; MMMODEL / UNIT / ROWINV lines identical; gate lag median 0.0-0.1 us both, outliers (up to 1.3 ms) in both on the loaded unpinned host |
+| riscv64 Spike build (no IME), Spike 1.1.1-dev + pk, zvl256b | one-walker gated table (dronet 3 groups, mlp, synth), `--walker-inline 1` | dumps byte-identical to `run` of the same binary; 0 order violations, 0 early releases (gate lag 0.2-0.4 us); the legacy interpreter walker under pk fails (futex / no clone), as before |
+| riscv64 Spike build under qemu-riscv64 8.1.2 user (rv64gcv, vlen 256) | test_walker_host on canonical and the legacy interpreter walker; test_parity_legacy (dronet, mlp, synth) | both FAILS: none; parity OK (dumps byte-identical, order identical, 0 violations, 0 early) |
 | host x86 + qemu-riscv64 + Spike, ModelBlaster plan-interp-rename 665e89a6 (renamed tree, off k3-kern-m5) | tests_mm walker / dc_table / args / dc_mix (canonical vs the interpreter's legacy walker as REF), parity (lane lists in the 16 + h form, which the m5-line legacy walker reads), qemu walker test, Spike one-walker table | all pass: dumps byte-identical, dispatch order identical, 0 order violations, 0 early releases |
 | riscv64 K3 build (SpacemiT gcc 14.3) | builds against the pin, vsros-a9-k3-dc16, k3-kern-m5 and plan-interp-rename (dc symbols resolve strongly on the k3_dconv-derived trees); no vector instructions in walker entry / walk / team code | builds; not run (no board time this round) |
 | Zephyr 4.2.99 (FireSim's tree), qemu_riscv64/qemu_virt_riscv64/smp, 4 harts, SDK 1.0.0-beta1, qemu-system-riscv64 10.0.2 | tests/zephyr_app: synth static-cyclic (6 epochs), S8 lanes (MMTABLE 2), one-shot, codegen table (MMTABLE 3 impl alternating, toy generated models through the modelblaster_pool shim, teams of 2 and 4), refused bad-impl table; tables compiled in by `xw_table.py to-c` | XW_ZEPHYR_TEST PASS: 0 missing, 0 order violations, 0 early releases on all four tables (also re-checked host-side from XWREC lines), synth bad_items 0, codegen outputs equal to the serial recomputation, pool width = team width on every bind |

@@ -1,6 +1,6 @@
 /* xw_table_text.c -- MMTABLE text tables and CSV traces (hosted builds).
  *
- * The text format is k3mm's (versions 1-3; DESIGN.md "Table format"): '#' lines are comments, the rest is one
+ * The text format is the legacy interpreter walker's (versions 1-3; DESIGN.md "Table format"): '#' lines are comments, the rest is one
  * whitespace-separated token stream. Unhosted targets (Zephyr) use a C array generated from the same text by
  * tools/xw_table.py to-c and never link this file.
  */

@@ -29,7 +29,7 @@ void xw_os_thread_join(xw_os_thread *t);
 /* pin the calling thread to one CPU (0 = ok); a no-op returning 0 where pinning happened at thread start */
 int xw_os_pin_self(int cpu);
 /* real-time priority of the calling thread: level > 0 = SCHED_FIFO level (higher preempts lower), 0 = the default
- * policy. Returns 0, or an errno-style code (the walker reports it and keeps going, as k3mm did). */
+ * policy. Returns 0, or an errno-style code (the walker reports it and keeps going, as the legacy interpreter walker did). */
 int xw_os_set_rt_prio_self(int level);
 const char *xw_os_strerror(int code);
 /* CPU the calling thread runs on (for the trace), -1 if unknown */

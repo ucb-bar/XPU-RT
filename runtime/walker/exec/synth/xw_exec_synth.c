@@ -1,4 +1,4 @@
-/* xw_exec_synth.c -- synthetic executor (see xw_exec_synth.h); the arithmetic of k3mm.c's synth units */
+/* xw_exec_synth.c -- synthetic executor (see xw_exec_synth.h); the arithmetic of the legacy interpreter walker's synth units */
 #include "xw_exec_synth.h"
 
 #include <stdio.h>

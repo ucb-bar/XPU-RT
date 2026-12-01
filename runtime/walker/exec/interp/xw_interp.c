@@ -5,7 +5,7 @@
  * it provides mbpi_mm_main and the team hooks the interpreter calls (mbpi_team_size / mbpi_team_parallel /
  * mbpi_team_static), with the walker itself in xw_core.c. Against ModelBlaster trees from before the rename the same
  * source builds through xw_interp_mb.h's name map (the Makefile detects the layout).
- * The model half is k3mm.c's (ModelBlaster e108f141: IR graphs, VENTUNO QNN / HTP / Adreno / ORT units, synthetic
+ * The model half is the legacy interpreter walker's (ModelBlaster e108f141: IR graphs, VENTUNO QNN / HTP / Adreno / ORT units, synthetic
  * units) plus the vsros-a9-k3-dc16 additions (d31ce30d dc lines and MMTABLE 3 IMPL, 82e6b46c --dc-mix, e2832c14 args
  * lines, --poison), and k3-kern-m5 6399b9c9 (plane writes off for two-kind models, MMPW, dcskip cuts). The dc additions
  * use symbols that only k3_dconv builds of the interpreter have (k3_dc, k3_dc_ops, k3_dc_span, k3_s8_pw, k3_dc_pw);
@@ -15,7 +15,7 @@
  *   xw_interp_<target> mm --models MODELS.txt --tables T1.txt[,T2.txt...] --out OUTPREFIX [--fifo PRIO] [--shed 0|1]
  *           [--spin-us 20] [--team-spin-us 200] [--grace-s 5] [--optime] [--units] [--platform k3|vq] ...
  *
- * Models file and table format: as k3mm.c (see runtime/walker/DESIGN.md); every k3mm flag is accepted with the same
+ * Models file and table format: as the legacy interpreter walker (see runtime/walker/DESIGN.md); every flag of the legacy interpreter walker is accepted with the same
  * meaning, and the outputs (OUTPREFIX.<i>.csv, .stat0/.stat1, RESULT / MMSTAT / MMMODEL / OPTIME lines, --dump files)
  * have the same format. The old binary names stay valid for one release as symlinks (MIGRATION.md).
  */

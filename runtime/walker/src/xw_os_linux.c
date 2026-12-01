@@ -1,5 +1,5 @@
 /* xw_os_linux.c -- Linux back end of the walker OS layer: pthreads, futex, SCHED_FIFO, CLOCK_MONOTONIC.
- * The calls are the ones k3mm.c made directly (fx_wait / fx_wake / sleep_until / pthread_setschedparam). */
+ * The calls are the ones the legacy interpreter walker made directly (fx_wait / fx_wake / sleep_until / pthread_setschedparam). */
 #define _GNU_SOURCE
 #include "xw_os.h"
 

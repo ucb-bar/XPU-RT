@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Parity of the canonical walker (runtime/walker: the plan interpreter built with exec/interp/xw_interp.c) with the
-interpreter's legacy mm walker (k3mm), same ModelBlaster sources, real IR models on the reference kernels.
+interpreter's legacy mm walker (the legacy interpreter walker), same ModelBlaster sources, real IR models on the reference kernels.
 
 For each table (gated static-cyclic multi-model with teams on both kinds, a cross-kind job, an S8 lane node and a
 synthetic node; and a one-shot ungated table) both binaries run the same models file and must give:
@@ -10,7 +10,7 @@ synthetic node; and a one-shot ungated table) both binaries run the same models 
      before its gate (start >= t0 + epoch H + start_ms), all statuses 0; MMMODEL / UNIT lines identical.
 Gate lag statistics (start - gate) of both are printed for comparison.
 
-  python3 test_parity_k3mm.py CANON_BIN REF_BIN MODELS_DIR WORKDIR [--rounds N]
+  python3 test_parity_legacy.py CANON_BIN REF_BIN MODELS_DIR WORKDIR [--rounds N]
 MODELS_DIR holds models.txt (lines: loco ddpm, dronet run, mlp run, sa synth) and the files it names."""
 import argparse
 import collections

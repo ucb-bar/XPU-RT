@@ -1,8 +1,8 @@
 /* xw_core.c -- XPU-RT canonical walker core (see xw.h, DESIGN.md).
  *
- * A line-for-line port of the walker half of ModelBlaster's plan interpreter (interp/core/mb_interp_mm.c, k3mm.c before the rename; ModelBlaster e108f141, plus the
+ * A line-for-line port of the walker half of ModelBlaster's plan interpreter (interp/core/mb_interp_mm.c; ModelBlaster e108f141, plus the
  * MMTABLE 3 IMPL field of vsros-a9-k3-dc16 d31ce30d): teams, done stamps and wakes, the walk loop, walker threads and
- * the watchdog main loop. OS calls go through xw_os.h, model calls through xw_exec. Differences from k3mm, none of
+ * the watchdog main loop. OS calls go through xw_os.h, model calls through xw_exec. Differences from the legacy interpreter walker, none of
  * which changes the order or the gating of dispatches:
  *   - records are preallocated per walker (masters x epochs) instead of grown with realloc during the walk;
  *   - the start barriers are an atomic counter + wait32 instead of pthread_barrier_t;
@@ -44,7 +44,7 @@ static void plat_defaults(xw_platform *p)
         p->proxy_cpu[h] = -1;
         p->cpu_of_hart[h] = h;
     }
-    /* accelerator proxy harts (k3mm): 16, 17, 19-23 HTP lanes (kind 2, H), 18 GPU (kind 3, G) */
+    /* accelerator proxy harts (the legacy interpreter walker): 16, 17, 19-23 HTP lanes (kind 2, H), 18 GPU (kind 3, G) */
     for (int h = 16; h < XW_MAXH; h++) p->kind[h] = h == 18 ? 3 : 2;
     p->letter[2] = 'H';
     p->letter[3] = 'G';
