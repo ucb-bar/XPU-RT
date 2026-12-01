@@ -1,0 +1,5 @@
+config XW_STACK_SIZE
+	int "Stack size of each walker thread"
+	default 16384
+
+source "Kconfig.zephyr"

@@ -1,0 +1,227 @@
+# XPU-RT canonical walker
+
+One table walker for every board: the k3ir mm walker (ModelBlaster `harness_k3ir/src/k3mm.c`). Its walker core
+is split from the OS and from the models and runs on Linux (K1, K3, VENTUNO, host, Spike) and Zephyr
+(FireSim / Chipyard). Decision: TODO_gaps Q482 (Dima, 2026-12-01). Development only: no Fig 5.10 build uses this
+code before 2026-12-04.
+
+```
+runtime/walker/
+  include/xw.h, include/xw_os.h     core API (tables, teams, executor, platform, run) and OS layer
+  src/xw_core.c                     walker core: teams, done stamps and wakes, walk loop, walker threads, watchdog
+  src/xw_os_linux.c                 OS layer: pthreads, futex, SCHED_FIFO, CLOCK_MONOTONIC
+  src/xw_os_zephyr.c                OS layer: k_thread + k_thread_cpu_pin, k_condvar parking lot, k_cycle_get_64
+  src/xw_table_text.c               MMTABLE text reader and CSV trace writer (hosted builds only)
+  exec/k3ir/xw_k3ir.c               k3ir executor + `k3ir mm` command (drop-in for k3mm.c)
+  exec/codegen/                     codegen executor (per-dispatch generated functions) + modelblaster_pool shim
+  exec/synth/                       synthetic executor (tests) + hosted driver
+  tools/xw_table.py                 table read / write / check, `to-c` (C array for Zephyr), trace order and gate checks
+  tests/host/test_parity_k3mm.py    canonical vs k3mm with real k3ir models
+  tests/zephyr_app/                 Zephyr app (qemu_riscv64 SMP): compiled-in tables, synth + codegen executors
+  Makefile                          k3ir builds with the canonical walker (host, k3, spike, spike_ime, arm, ventuno)
+```
+
+## 1. Audit of the existing walkers
+
+Sources: k3mm at ModelBlaster e108f141 (XPU-RT main's pin; it carries the VENTUNO kinds) and vsros-a9-k3-dc16
+(d31ce30d, 82e6b46c, e2832c14); K1 = `pipeline/generate_xpurt_main_static.py` (ST) at e108f141 plus the K1 sweep's
+a1ba2350 / 649e14dc; FireSim = `pipeline/generate_xpurt_main.py` (strict generator) on vsros-firesim c10424d5,
+built by /scratch2/dima/vsros_sweep/firesim/scripts/build_xpurt.sh; STACK_MANIFEST.md "Walker-mode audit (A16)".
+
+| feature | K1 static (ST, generated) | K3 k3mm (vsros-a9-k3 / -dc16) | VENTUNO k3mm (e108f141, ventuno-xpurt) | FireSim Zephyr (strict generator) |
+| --- | --- | --- | --- | --- |
+| table | generated C: `xpurt_sched_entry_t TABLE[]` + per-worker `xs_item_t` program (ingest `--static-program-json`) | MMTABLE 1/2 text (dc16: 3), read at start | MMTABLE 1/2 text | generated C `TABLE[]` sorted by start, one-shot unrolled over the horizon |
+| dispatch | dispatch = one IR op group of a codegen model | entry = unit range [u0, u1) of a model's job program (ops + glue) | same + accelerator units (QNN, htp, aocl, ORT) | dispatch = one IR op group |
+| deps | producer worker's prefix counter, same-worker edges elided, transitive reduction, instance-order edges (sinks k-1 -> roots k); spin `XPURT_SPIN_US` then futex on own word | done stamp per entry (epoch + 1), waiter mask, own futex word; spin 20 us then futex, 2 ms safety | same | one `k_sem` per entry, take + re-give per dep, `K_FOREVER` |
+| teams | static gangs: master `gang_open` / `gang_close`, helpers `gang_serve` at the same list position | same idea: teams per distinct CPU set, sessions + forks, static contiguous split | same, `--team-dyn` (dynamic split, default on vq) | A28 shard cells: persistent pool helper threads + per-hart pthread mutexes in ascending order |
+| lanes / priority | `XPURT_RT_PRIO` (K1 primary arm: 0 = SCHED_OTHER), S8 lanes in a sensitivity build only | S8 lanes (MMTABLE 2, lane walker at fifo + boost); FIFO 20 via k3_rt_run.sh, RLIMIT_RTTIME breath | same, plus proxy harts 16-23 for HTP / GPU lanes | none; IRQs masked around each kernel (`XPURT_IRQ_GUARD`) |
+| cyclic | epochs x H supported; K1 ran cycles=1 (one-shot in practice) | static-cyclic: epochs (1 warm + measured) x H | static-cyclic (2 epochs) | one-shot |
+| release gating | roots (no data deps) at t0 + cycle H + start; sleep to 50 us before, then spin; rdtime 24 MHz; run-ahead on (`XPURT_SKIP=1`) | roots (`root` field = first group of a job) at t0 + ep H + start; sleep to 200 us before, then spin; interior groups work-conserving; strict list order | same | `dispatch_id == 0` of each instance; spin with `k_yield` on `k_cycle_get_64` (mtime 1 MHz) |
+| per-entry impl | `--impl-backends kind:impl=backend` (a1ba2350, k1a41 only) | dc16: MMTABLE 3 IMPL (0 default, 1 dc copy), `--dc-mix` third copy | MODEL@K per kind (no IMPL field) | `impl` selects the backend |
+| errors | FATAL on missing impl; waits re-arm forever in 2 ms slices | table validation at load (exit 2), unsafe-cut refusal, watchdog: stop at end + grace, `_exit(3)` 10 s later; shedding (`--shed`) | same | hang on a missing dep; HTIF exit 1 on failure (A28) |
+| trace | `MODELBLASTER_XPURT_TRACE` CSV after join (+ binary trace, slice trace) | `OUT.<i>.csv` (entry, epoch, node, inst, group, job, start_ns, end_ns, cpu, status, t0_ns), RESULT / MMSTAT lines, /proc/stat snapshots | same | `MODELBLASTER_XPURT_TRACE` CSV, compact mode for > 5000 entries |
+| Fig 5.10 relied on | static program run for 1 cycle, SCHED_OTHER, run-ahead, warm-up, gangs in shard cells, release tick (k1a27/k1a41 only), per-dispatch impls (k1a41 only, provisional) | A9 / legged: FIFO 20, shed 0, CP-SAT tables, 1 warm + 1 measured epoch, static teams; no lanes in the presented cells | A9 / A10: teams, team-dyn, HTP proxy lanes | per-hart workers, IRQ guard, one-shot, 9 composite-pool shard cells + 14 singletons |
+
+Semantic differences that change timing between today's walkers (and so between today's results and a canonical
+rerun):
+
+1. Run-ahead: K1 lets a worker run a later independent item when its head is blocked; k3mm and FireSim keep strict
+   list order. The canonical walker keeps strict order (k3mm).
+2. Wait primitive: K1 waits on reduced prefix edges, k3mm on per-entry stamps with registered waiters (both spin then
+   futex); FireSim blocks on `k_sem` with IRQs masked during kernels, so its wakes can be late by a kernel call.
+3. What is gated: K1 gates graph roots, k3mm the first group of a job (the `root` field), FireSim `dispatch_id 0`.
+   For single-root chains these agree; for multi-root graphs FireSim gates fewer dispatches.
+4. Gate wait: sleep-then-spin with 50 us (K1) or 200 us (k3mm) margin vs FireSim's `k_yield` spin.
+5. Instance-order edges: K1 adds sinks(k-1) -> roots(k); k3mm tables carry the same edge as an explicit pred (job k
+   after job k-1 of a node, epoch offset 1 across H); FireSim has only data and time_dep edges.
+6. Start: K1 warms each thread and releases at a common tick; k3mm starts tables at t0 = now + 50 ms after a barrier;
+   FireSim takes run_t0 before creating threads (14-19 us skew between workers).
+7. Gangs: K1 and k3mm use the walker threads themselves at fixed list positions; FireSim uses pool helper threads
+   and hart mutexes granted in arrival order.
+8. Policy: K1 SCHED_OTHER, K3 FIFO 20, VENTUNO FIFO, FireSim one Zephyr priority with IRQs masked.
+9. Clocks: rdtime 24 MHz (K1), CLOCK_MONOTONIC (K3, VENTUNO), mtime 1 MHz with a 100 us tick (FireSim).
+10. Epochs: every presented arm ran one measured pass; a canonical cyclic run (warm + measured epochs) adds
+    carry-over between epochs that no one-shot arm measured.
+
+## 2. Design
+
+### 2.1 Core (xw_core.c)
+
+A port of the walker half of k3mm.c, kept the same: done stamps (`done[e] = epoch + 1`), waiter masks and
+per-walker wait words, publish-then-read-mask / register-then-recheck (no lost wakes), bounded spin (20 us
+dependencies and sessions, 200 us forks) then a 2 ms-bounded sleep, teams with sessions (token
+`(ep + 1) * nent + id + 1`) and forks, static or dynamic fork split, root entries gated at
+`t0 + ep * H + start` (sleep to `gate - margin`, spin the rest), interior groups work-conserving, shedding, drop
+flags, the stop flag and the watchdog main loop, S8 lane walkers at `fifo + lane_boost`, walker slots 0-23 (harts,
+16-23 accelerator proxies) and 24-39 (lane walkers of CPU harts 0-15), MMTABLE 1/2/3. Static-cyclic = `epochs` x
+`hyper_ms`; one-shot = `epochs 1` (FireSim's current harness: `hyper_ms` H with gates, or 0 for back to back).
+Changes from k3mm, none of them to dispatch order or gating:
+
+- records are preallocated (masters x epochs) instead of grown with realloc during the walk;
+- the start barriers are an atomic counter + wait32 instead of `pthread_barrier_t`;
+- hart kinds, kind letters, proxy CPUs and placement come from an `xw_platform` (k3, vq, flat);
+- `inline_single` (Spike + pk, no clone): one walker runs on the calling thread;
+- the gate margin is `max(200 us, xw_os_sleep_slack_ns())`, which is 200 us on Linux and two ticks on Zephyr;
+- the walker core is built without the vector extension on riscv64, so no vector spill slots exist before a
+  walker thread is placed (k3mm got the same from a noinline trampoline; checked: `walker_entry`, `walker_body`,
+  `walk`, `xw_team_parallel` contain no vector instructions in the K3 build).
+
+### 2.2 OS layer (include/xw_os.h)
+
+```c
+int     xw_os_thread_start(xw_os_thread *t, void (*fn)(void *), void *arg, size_t stack, int cpu, int slot);
+void    xw_os_thread_join(xw_os_thread *t);
+int     xw_os_pin_self(int cpu);                 /* Linux: pthread_setaffinity_np; Zephyr: pinned at start */
+int     xw_os_set_rt_prio_self(int level);       /* Linux: SCHED_FIFO level; Zephyr: max(0, NUM_PREEMPT - 1 - level) */
+const char *xw_os_strerror(int code);
+int     xw_os_cur_cpu(void);
+int64_t xw_os_now_ns(void);                      /* CLOCK_MONOTONIC | k_cycle_get_64 */
+void    xw_os_sleep_until_ns(int64_t t);         /* clock_nanosleep ABSTIME | k_sleep(K_NSEC(t - now)) */
+void    xw_os_sleep_ns(int64_t ns);
+int64_t xw_os_sleep_slack_ns(void);              /* 0 | 2 ticks */
+int64_t xw_os_thread_cpu_ns(void);
+void    xw_os_relax(void);                       /* nop / pause / yield */
+int     xw_os_wait32(_Atomic uint32_t *w, uint32_t v, int64_t timeout_ns);  /* 0 woken, -1 timeout, 1 not slept */
+void    xw_os_wake32(_Atomic uint32_t *w);       /* wake all */
+void   *xw_os_calloc(size_t n, size_t sz);  void xw_os_free(void *p);  void xw_os_abort(int code);
+```
+
+Atomics are C11 `<stdatomic.h>` on every target (GCC on x86-64, riscv64 with A, aarch64), so they are not wrapped.
+Zephyr back end [D]: wait / wake on a 32-bit word is a parking lot of 64 buckets (`k_mutex` + `k_condvar`, hashed
+by address). `k_futex` needs `CONFIG_USERSPACE` (kernel-object lookup), which the FireSim builds do not enable, and
+one `k_sem` per entry (FireSim today) does not give "sleep while *w == v" semantics on arbitrary words (teams,
+barriers). Threads are `k_thread_create(K_FOREVER)`, `k_thread_cpu_pin`, `k_thread_start`
+(`CONFIG_SCHED_CPU_MASK_PIN_ONLY`, as the FireSim overlay), with static stacks. TLS is `__thread`
+(`CONFIG_THREAD_LOCAL_STORAGE`). Zephyr version: the FireSim flow's ucb-bar Zephyr 4.2.99 (bfd185ff, XPU-RT main's
+zephyr-chipyard-sw pin 04f51b5); that is what the test app is built against.
+
+### 2.3 Executor interface (include/xw.h)
+
+```c
+typedef struct xw_call {
+    int model, kind, impl, u0, u1;               /* units [u0, u1) of the model's job program, MMTABLE 3 impl */
+    int entry, node, inst, group, job, epoch;
+    xw_team *team;                               /* the entry's team, or the walker's solo team */
+} xw_call;
+typedef struct xw_exec {
+    void *ctx;
+    int  (*model_index)(void *ctx, const char *name);              /* NAME, else first NAME@K; -1 */
+    int  (*model_for_kind)(void *ctx, int model, char letter);     /* BASE@letter if present, else model */
+    const char *(*check_entry)(void *ctx, int model, int kind, int accel, int impl, int u0, int u1);
+    void (*thread_init)(void *ctx, xw_team *solo);
+    void (*prepare)(void *ctx, int kind);                          /* once per used non-accelerator kind */
+    int  (*after_prepare)(void *ctx);
+    int  (*cut_unsafe)(void *ctx, int model, int u);
+    void (*run)(void *ctx, const xw_call *c);
+    void (*table_report)(void *ctx);
+} xw_exec;
+int  xw_team_size(const xw_team *T);
+void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void *ctx);  /* fork-join over the team */
+int  xw_team_static(void);
+void xw_breath(void);                                              /* RLIMIT_RTTIME breath at unit boundaries */
+```
+
+Back ends:
+
+- **exec/k3ir** (K3, VENTUNO, host, Spike, and K1 if k3ir's RVV kernels are used there): k3mm.c's model half
+  unchanged (k3ir graphs, ddpm / chunk glue, QNN / htp / aocl / ORT units, synth units), plus the dc16 additions (dc
+  and args lines, MMTABLE 3 copies, `--dc-mix`, `--poison`). It defines `k3mm_main` and the team hooks k3ir.c calls
+  (`k3mm_team_size / _parallel / _static`), so a k3ir binary links `xw_k3ir.c` + the core instead of `k3mm.c` and
+  `k3ir mm` keeps its CLI, files and output lines. No ModelBlaster source change is needed. The dc symbols (`k3_dc`,
+  `k3_dc_ops`, `k3_dc_span`) are weak references, so one source builds against the pin (no direct conv; a dc line
+  on a real model is refused) and against vsros-a9-k3-dc16 / k3-dconv.
+- **exec/codegen** (FireSim / Chipyard, K1 codegen): a model is a table of ModelBlaster's generated dispatch
+  functions per impl (`MODEL_<M>_DISPATCH_FNS_<BS>[]`, `void fn(model_<m>_state_t *)`), a state pointer and a small
+  bind hook (`st->pool = team; st->buf_set = inst % n_buf_sets`). The kernels' `modelblaster_pool_parallelize_1d`
+  reaches the entry's team through `xw_mbpool_shim.c`, linked instead of `modelblaster_pool.c`: a pool handle is an
+  `xw_team`. Optional `fence rw,rw` per dispatch (K1 ST did this).
+- **exec/synth**: k3mm's synthetic units (64 LCG items per unit, split over the team, checked).
+
+### 2.4 Tables
+
+Text (Linux): MMTABLE 1/2/3, k3mm's format, unchanged:
+
+```
+MMTABLE 3
+hyper_ms H epochs E warm W dur_s D
+nodes N        node NAME MODEL PERIOD_MS DEADLINE_MS [LANE]                (LANE: version >= 2)
+jobs J entries M
+e ID NODE INST GROUP JOB U0 U1 START_MS DUR_MS REM_MS REL_MS DL_MS ROOT NCPU CPU... NPRED [PRED EOFF]... [IMPL]
+lists L        l LABEL N ENTRY_ID...     (LABEL = hart, 32 + h = lane list of hart h; version >= 2 also reads 16 + h)
+```
+
+Zephyr: `tools/xw_table.py to-c T.txt --name NAME --out T.c` emits the same table as const arrays and one
+`const xw_table_desc NAME`; `xw_table_bind()` takes either form, so validation is shared. No file I/O on Zephyr.
+
+### 2.5 Zephyr / FireSim model storage (main-session input, 2026-12-01; design, not implemented)
+
+k3ir today freads `.plan / .wblob / .cblob`, makes one `aligned_alloc` per buffer tensor, and repacks weights at run
+time per core kind (vlenb-dependent), one prepared copy per cluster. On Zephyr / FireSim the k3ir executor (if it is
+used there, and for the codegen executor's generated models) should instead have:
+
+- plan and blobs linked into the image (`.incbin` into a named section, or generated C arrays); no file system;
+- one static arena per model with offline liveness planning (pack_ir.py / the codegen tool assigns offsets), instead
+  of per-tensor malloc;
+- weights pre-packed offline per target (one packed blob per core kind / vlenb), so there is no run-time prepare
+  and no second prepared copy; `xw_exec.prepare` becomes a no-op on those targets.
+
+The executor interface already allows this (prepare is optional, run takes model + unit range); the work is in
+pack_ir.py / k3ir's loader (a `k3x_load_graph_mem` that binds pointers into linked blobs and an arena) and is listed
+in MIGRATION.md.
+
+### 2.6 Decisions [D] (decide-then-review)
+
+- D1 Core in XPU-RT `runtime/walker/`, executors as XPU-RT sources compiled against a ModelBlaster checkout
+  (`MB=`); no ModelBlaster branch needed, because k3ir.c already isolates the walker behind `k3mm_main` and the team
+  hooks.
+- D2 Union semantics: e108f141 k3mm (VENTUNO kinds, lanes re-slotted to 32 + h) + dc16 (MMTABLE 3, dc / args lines,
+  --dc-mix, --poison). Same flags, defaults, file and line formats as k3mm, so existing scripts (mm_tools.py,
+  vq_tools.py, analyze scripts) work unchanged.
+- D3 Strict list order (no K1 run-ahead), k3mm root gating (first group of a job), k3mm margins (200 us). K1 / FireSim
+  semantics differences are listed in section 1 and become migration reruns, not walker options.
+- D4 Zephyr wait / wake = k_condvar parking lot (not k_futex: needs USERSPACE; not k_sem per entry).
+- D5 Zephyr priority map level L -> `max(0, CONFIG_NUM_PREEMPT_PRIORITIES - 1 - L)` (walkers fifo, lanes fifo + boost,
+  watchdog fifo + 10 keep their order).
+- D6 Spike + pk: `--walker-inline 1` runs a one-walker table on the calling thread; multi-walker riscv64 runs are
+  tested under qemu-riscv64 user mode (threads), as k3mm under pk cannot clone.
+- D7 Records preallocated; trace / RESULT / MMSTAT formats identical to k3mm; Zephyr prints the CSV rows as
+  `XWREC <table>,<row>` lines.
+
+## 3. Test results (2026-12-01, garden, no boards)
+
+| target | test | result |
+| --- | --- | --- |
+| host x86, pin e108f141 | harness_k3ir/tests_mm/test_walker_host.py (random list-scheduled tables, overload + shed, S8 lanes, A16a 16 + h lists) on canonical and on k3mm built from the same sources | both FAILS: none; same records, same shed counts (156/78/33 dropped); MMSTAT counters within noise |
+| host x86, dc16 | test_walker_host, test_dc_table_host, test_args_host (dronet plan), test_dc_mix_host (canonical vs k3mm as REF: every hand-off at 5 safe cuts byte-equal, flag-off refusals and model lines equal) | all OK on canonical and k3mm |
+| host x86, pin | tests/host/test_parity_k3mm.py: loco (ddpm, 926 units), dronet, mlp, synth; gated 6-epoch table with X team of 2 -> A team of 4 -> X solo job, X team of 4, A solo, S8 lane node, synth team; plus one-shot | 2 rounds: --dump outputs byte-identical, per-walker dispatch order identical, 0 order violations, 0 early releases, all status 0; MMMODEL / UNIT / ROWINV lines identical; gate lag median 0.0-0.1 us both, outliers (up to 1.3 ms) in both on the loaded unpinned host |
+| riscv64 Spike build (no IME), Spike 1.1.1-dev + pk, zvl256b | one-walker gated table (dronet 3 groups, mlp, synth), `--walker-inline 1` | dumps byte-identical to `k3ir run` of the same binary; 0 order violations, 0 early releases (gate lag 0.2-0.4 us); k3mm under pk fails (futex / no clone), as before |
+| riscv64 Spike build under qemu-riscv64 8.1.2 user (rv64gcv, vlen 256) | test_walker_host on canonical and k3mm; test_parity_k3mm (dronet, mlp, synth) | both FAILS: none; parity OK (dumps byte-identical, order identical, 0 violations, 0 early) |
+| riscv64 K3 build (SpacemiT gcc 14.3) | builds against pin and dc16 (dc symbols resolve strongly on dc16); no vector instructions in walker entry / walk / team code | builds; not run (no board time this round) |
+| Zephyr 4.2.99 (FireSim's tree), qemu_riscv64/qemu_virt_riscv64/smp, 4 harts, SDK 1.0.0-beta1, qemu-system-riscv64 10.0.2 | tests/zephyr_app: synth static-cyclic (6 epochs), S8 lanes (MMTABLE 2), one-shot, codegen table (MMTABLE 3 impl alternating, toy generated models through the modelblaster_pool shim, teams of 2 and 4), refused bad-impl table; tables compiled in by `xw_table.py to-c` | XW_ZEPHYR_TEST PASS: 0 missing, 0 order violations, 0 early releases on all four tables (also re-checked host-side from XWREC lines), synth bad_items 0, codegen outputs equal to the serial recomputation, pool width = team width on every bind |
+
+Notes: on Zephyr under TCG the lane table shows a few `lost_wake_suspects` (a 2 ms safety timeout that fired with
+the need met). With priority lanes, the publisher can be preempted by the lane walker on its CPU between the stamp
+and the wake, so the wake arrives late. Order is unaffected, and the counter does not tell late wakes from lost
+ones. Before a board run: confirm with a FireSim or board trace that these are late wakes, not lost ones. The synth
+gate lags on qemu are large because the synthetic work runs slower than its nominal durations under TCG (overload);
+no root was released early.

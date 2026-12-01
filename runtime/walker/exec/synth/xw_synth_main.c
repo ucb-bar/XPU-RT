@@ -1,0 +1,58 @@
+/* xw_synth_main.c -- hosted driver of the walker core with the synth executor (no k3ir):
+ *   xwsynth_host MODELS.txt TABLE.txt[,TABLE2.txt...] OUTPREFIX [--platform k3|flat] [--shed 0|1]
+ * MODELS.txt: lines `model NAME synth 0 0 NUNITS WORK` (the k3ir models file form). Writes OUTPREFIX.<i>.csv. */
+#include "xw.h"
+#include "xw_exec_synth.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *g_out;
+static void done(void *c, int t, const xw_table *T)
+{
+    (void)c;
+    char p[600];
+    snprintf(p, sizeof p, "%s.%d.csv", g_out, t);
+    xw_trace_write_csv(T, p, "xw");
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 4) { fprintf(stderr, "usage: %s MODELS TABLES OUT [--platform k3|flat] [--shed 0|1]\n", argv[0]); return 2; }
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    static xw_synth S;
+    xw_synth_init(&S);
+    FILE *f = fopen(argv[1], "r");
+    if (!f) { perror(argv[1]); return 2; }
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        char nm[32];
+        int a, b, n, w;
+        if (sscanf(line, "model %31s synth %d %d %d %d", nm, &a, &b, &n, &w) == 5) xw_synth_add(&S, strdup(nm), n, w);
+    }
+    fclose(f);
+    g_out = argv[3];
+    xw_platform pf;
+    xw_config cfg;
+    xw_config_default(&cfg);
+    int flat = 0;
+    for (int i = 4; i + 1 < argc; i += 2) {
+        if (!strcmp(argv[i], "--platform")) flat = !strcmp(argv[i + 1], "flat");
+        if (!strcmp(argv[i], "--shed")) cfg.shed = atoi(argv[i + 1]);
+    }
+    if (flat) xw_platform_flat(&pf);
+    else xw_platform_k3(&pf);
+    xw_exec ex;
+    xw_synth_exec(&S, &ex);
+    xw_table *tabs[16];
+    int nt = 0;
+    char buf[4096];
+    snprintf(buf, sizeof buf, "%s", argv[2]);
+    for (char *s = strtok(buf, ","); s && nt < 16; s = strtok(NULL, ",")) {
+        xw_table_desc *d = xw_table_read_text(s, "xw");
+        if (!d || !(tabs[nt++] = xw_table_bind(d, &ex, &pf, &cfg))) return 2;
+    }
+    xw_hooks hk = {.table_done = done};
+    return xw_run(tabs, nt, &ex, &pf, &cfg, &hk);
+}

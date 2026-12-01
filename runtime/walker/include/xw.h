@@ -1,0 +1,204 @@
+/* xw.h -- XPU-RT canonical walker (core API).
+ *
+ * The walker executes a static XPU-RT table (MMTABLE 1/2/3, see DESIGN.md "Table format"): per-hart ordered lists of
+ * entries, each entry a unit range [u0, u1) of one model's job on a set of harts. The core is the k3ir mm walker
+ * (ModelBlaster harness_k3ir/src/k3mm.c) with its OS calls moved behind xw_os.h and its model code behind an executor
+ * (xw_exec). It keeps k3mm's semantics: done stamps (epoch + 1) with waiter masks and per-walker wait words,
+ * bounded spin then sleep, time-gated job releases (root entries), fixed teams (lowest hart = master, the others
+ * serve its fork-join calls), S8 priority lanes, the per-entry IMPL field, shedding, the stop / watchdog logic, and
+ * static-cyclic (epochs x hyperperiod) or one-shot (epochs 1) execution.
+ */
+#ifndef XW_H
+#define XW_H
+
+#include <stdatomic.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define XW_MAXH 24                      /* harts: CPU harts 0 .. XW_NCPUH-1, accelerator proxy harts above */
+#define XW_NCPUH 16                     /* CPU harts that can carry an S8 lane walker */
+#define XW_LANE0 XW_MAXH                /* walker slot of CPU hart h's lane walker: XW_LANE0 + h */
+#define XW_MAXW (XW_LANE0 + XW_NCPUH)   /* walker slots (<= 64: waiter masks are 64-bit) */
+#define XW_LANE_FILE0 32                /* table list label of hart h's lane list: 32 + h */
+#define XW_MAXPRED 6
+#define XW_MAXKIND 8
+
+/* ---- table description: what a text table or a generated C array holds ----------------------------------------- */
+typedef struct {
+    const char *name, *model;           /* node name, model name (resolved through the executor) */
+    double period_ms, deadline_ms;
+    int lane;                           /* MMTABLE >= 2: S8 lane boost (0 = the hart's shared walker) */
+} xw_node_desc;
+
+typedef struct {
+    int id, node, inst, group, job, u0, u1;
+    double start_ms, dur_ms, rem_ms, rel_ms, dl_ms;
+    int root, ncpu, npred, impl;        /* impl: MMTABLE 3 per-entry implementation (0 = default) */
+    int8_t cpus[XW_MAXH];
+    int32_t pred[XW_MAXPRED];
+    int32_t eoff[XW_MAXPRED];           /* epoch offset of each predecessor (1 = previous hyperperiod) */
+} xw_entry_desc;
+
+typedef struct {
+    int label, n;                       /* label: hart h, or XW_LANE_FILE0 + h (lane list); legacy 16 + h (see DESIGN) */
+    const int32_t *ids;
+} xw_list_desc;
+
+typedef struct {
+    const char *path;                   /* source (file name, or the generated array's name) for messages */
+    int version;                        /* MMTABLE 1, 2 or 3 */
+    double hyper_ms, dur_s;             /* hyper_ms 0: no gates (epochs back to back); dur_s > 0: stop at t0 + dur_s */
+    int epochs, warm;                   /* epochs 1 = one-shot */
+    int nnodes, njobs, nent, nlists;
+    const xw_node_desc *nodes;
+    const xw_entry_desc *ent;
+    const xw_list_desc *lists;
+} xw_table_desc;
+
+/* ---- teams --------------------------------------------------------------------------------------------------------- */
+typedef struct xw_team xw_team;
+typedef void (*xw_range_fn)(void *ctx, int64_t u0, int64_t u1, int wid);
+int xw_team_size(const xw_team *T);
+/* fork-join over the team: fn over [0, n) split statically (contiguous, worker w gets [n w / nw, n (w+1) / nw)) or
+ * dynamically (team_dyn: chunks of max(grain, n / 4nw) from a shared counter); returns when every worker is done.
+ * Called by the master of a team entry from inside xw_exec.run. */
+void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void *ctx);
+int xw_team_static(void);
+/* RLIMIT_RTTIME breath (config breath_ns): executors call it at unit boundaries, as k3mm's run_units did */
+void xw_breath(void);
+/* the calling walker's current team (its width-1 solo team outside team entries); NULL off walker threads */
+xw_team *xw_cur_team(void);
+
+/* ---- platform: harts, kinds, placement ----------------------------------------------------------------------------- */
+typedef struct xw_platform {
+    const char *name;
+    int8_t kind[XW_MAXH];               /* kind of hart h */
+    char letter[XW_MAXKIND];            /* MODEL@K suffix letter of each kind */
+    uint8_t accel[XW_MAXKIND];          /* accelerator kind: proxy-hart walkers, width-1 entries, nothing prepared */
+    int16_t proxy_cpu[XW_MAXH];         /* host CPU of an accelerator proxy hart (-1 = not pinned) */
+    /* place the calling CPU-hart walker before any vector frame exists (K3: mb_place_current_thread); NULL: pin to
+     * the CPU with the hart's number */
+    int (*place)(int hart);
+    int cpu_of_hart[XW_MAXH];           /* CPU passed to xw_os_thread_start / pin (default: h) */
+} xw_platform;
+/* K3: harts 0-7 X100 (X), 8-15 A100 (A); VENTUNO Q (vq): 0-3 A78C (B), 4-7 A55 (L); both: 16, 17, 19-23 HTP lanes (H),
+ * 18 GPU (G). flat: every hart kind 0 (letter C), proxies as above. */
+void xw_platform_k3(xw_platform *p);
+void xw_platform_vq(xw_platform *p);
+void xw_platform_flat(xw_platform *p);
+
+/* one dispatch as the executor sees it */
+typedef struct xw_call {
+    int model, kind, impl;              /* resolved model, hart kind, MMTABLE 3 impl */
+    int u0, u1;                         /* unit range [u0, u1) of the model's job program */
+    int entry, node, inst, group, job, epoch;
+    xw_team *team;                      /* the entry's team (the walker's solo team for width-1 entries) */
+} xw_call;
+
+/* ---- executor ----------------------------------------------------------------------------------------------------- */
+/* An executor owns the models: it resolves the names a table uses, prepares per-kind copies, and runs unit ranges.
+ * Back ends: exec/k3ir (the k3ir IR interpreter: K3, VENTUNO, host, Spike), exec/codegen (per-model generated
+ * functions: FireSim / Chipyard bare metal on Zephyr, K1 codegen), exec/synth (synthetic units for tests). */
+typedef struct xw_exec {
+    void *ctx;
+    /* index of model NAME: exactly NAME, else the first NAME@K; -1 if none */
+    int (*model_index)(void *ctx, const char *name);
+    /* the model an entry of kind `letter` runs: BASE@letter if loaded (BASE = model's name without @K), else model */
+    int (*model_for_kind)(void *ctx, int model, char letter);
+    /* validate one entry at table load; NULL = fine, else the message the walker dies with */
+    const char *(*check_entry)(void *ctx, int model, int kind, int accel, int impl, int u0, int u1);
+    /* a walker thread starts (before prepare): set the thread's default team (k3ir: k3_cur_team = solo) */
+    void (*thread_init)(void *ctx, xw_team *solo);
+    /* prepare every model for `kind` (non-accelerator kinds; called once per used kind, by the first walker of that
+     * kind, serialised by the executor) */
+    void (*prepare)(void *ctx, int kind);
+    /* after every walker prepared (main thread): reports; return non-zero to stop */
+    int (*after_prepare)(void *ctx);
+    /* non-zero if a cut before unit u of model m is unsafe (checked for every entry with u0 > 0 before its table) */
+    int (*cut_unsafe)(void *ctx, int model, int u);
+    /* run units [c->u0, c->u1) of model c->model with implementation c->impl on c->team; the kernels split their
+     * parallel loops through xw_team_parallel(c->team, ...) */
+    void (*run)(void *ctx, const xw_call *c);
+    /* per-table report after the RESULT line (k3ir: SYNTH lines) */
+    void (*table_report)(void *ctx);
+} xw_exec;
+
+/* ---- run state --------------------------------------------------------------------------------------------------- */
+typedef struct { int32_t entry, epoch; int64_t st, en; int16_t cpu, status; } xw_rec;   /* status: 0 run, 1 skipped
+                                                                                          (job dropped), 2 dropped
+                                                                                          (shed), 3 stopped */
+typedef struct { int entry, role, wid; } xw_item;   /* role 0 master, 1 helper; wid = index in the entry's cpus */
+
+typedef struct {
+    int model, kind, team, impl;
+    int64_t start_ns, rem_ns, dl_ns;    /* start_ms / rem_ms / dl_ms * 1e6, as k3mm computed them */
+} xw_entry_rt;
+
+typedef struct xw_table {
+    const xw_table_desc *d;
+    int *node_model;                    /* per node */
+    xw_entry_rt *e;                     /* per entry */
+    xw_item *list[XW_MAXW];             /* per walker slot */
+    int nlist[XW_MAXW];
+    int nteams;
+    xw_team *teams;
+    _Atomic uint32_t *done;             /* done[e] = epoch + 1 */
+    _Atomic uint64_t *wmask;            /* walker slots waiting on entry e */
+    _Atomic uint32_t *drop;             /* drop[job] = epoch + 1 */
+    int64_t t0, H;
+    xw_rec *rec[XW_MAXW];               /* per walker slot, preallocated: masters x epochs */
+    int nrec[XW_MAXW], caprec[XW_MAXW];
+} xw_table;
+
+typedef struct xw_config {
+    const char *tag;                    /* message prefix ("k3mm" keeps the k3ir mm messages) */
+    int fifo;                           /* walkers' SCHED_FIFO level after preparation (0 = default policy) */
+    int lane_boost;                     /* S8 lane walkers: fifo + lane_boost (1-9) */
+    int shed;                           /* drop a job whose remaining work would miss its deadline */
+    int team_dyn;                       /* dynamic fork split */
+    int64_t spin_ns;                    /* dependency / session spin before sleeping (20 us) */
+    int64_t team_spin_ns;               /* fork / join spin before sleeping (200 us) */
+    int64_t breath_ns;                  /* RLIMIT_RTTIME breath under fifo (50 ms; 0 = off) */
+    int64_t safety_ns;                  /* wait safety timeout (2 ms) */
+    int64_t gate_margin_ns;             /* release gate: sleep to gate - margin, spin the rest (200 us) */
+    int64_t t0_lead_ns;                 /* t0 = now + lead at each table start (50 ms) */
+    double grace_s;                     /* stop raised at the end of the last epoch + grace (5 s) */
+    int64_t kill_after_ns;              /* watchdog: abort if not drained this long after stop (10 s) */
+    size_t stack_bytes;                 /* walker stacks (64 MiB on Linux) */
+    int inline_single;                  /* one walker and no threads (Spike + pk): run it on the calling thread */
+} xw_config;
+void xw_config_default(xw_config *c);
+
+typedef struct xw_hooks {
+    void *ctx;
+    /* adjust the set of walker slots (k3ir --kinds forces a walker of a kind no table uses, so it is prepared) */
+    void (*adjust_used)(void *ctx, uint8_t used[XW_MAXW]);
+    /* measured window of table t: which 0 = start (t0 + warm H), 1 = end (t0 + epochs H); only when H > 0 */
+    void (*window)(void *ctx, int t, int which);
+    /* table t drained: write its trace (records in T->rec) before the RESULT line */
+    void (*table_done)(void *ctx, int t, const xw_table *T);
+} xw_hooks;
+
+/* build the run state of a description: resolve models, check every entry, build lists and teams. On error: prints
+ * "<tag>: <what> in <path>" and returns NULL. */
+xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg);
+/* run tables in order with one walker per used slot; prints RESULT / MMSTAT lines; returns 0 or an error code */
+int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg,
+           const xw_hooks *hooks);
+
+/* ---- hosted helpers (xw_table_text.c; Linux and other hosted builds) --------------------------------------------- */
+/* parse an MMTABLE text file (versions 1-3); NULL on error (message printed) */
+xw_table_desc *xw_table_read_text(const char *path, const char *tag);
+/* write the per-entry trace (k3mm CSV format) */
+int xw_trace_write_csv(const xw_table *T, const char *path, const char *tag);
+/* print the trace as "XWREC <table>,<csv row>" lines (unhosted targets) */
+void xw_trace_print(const xw_table *T, int t);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
