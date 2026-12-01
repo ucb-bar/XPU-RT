@@ -78,7 +78,6 @@ static void k_step_rev(void *c_, size_t i)  /* impl 1: the same arithmetic, othe
     const size_t j = TOY_N - 1 - i;
     s->x[j] = s->x[j] * 2654435761u + (uint32_t)s->k * 40503u + (uint32_t)j;
 }
-static int g_width_expect;
 #define TOY_FN(K)                                                                                             \
     static void toy_d##K(void *st)                                                                            \
     {                                                                                                         \
@@ -103,8 +102,6 @@ static void toy_bind(void *st, void *pool, const xw_call *c)
     s->buf_set = c->inst % 1;
     /* the pool a kernel sees is the entry's team */
     const unsigned w = modelblaster_pool_get_threads_count((modelblaster_pool_t)pool);
-    const xw_entry_desc *e = NULL;
-    (void)e;
     if ((int)w == xw_team_size(c->team)) s->width_ok++;
     else s->width_bad++;
 }
@@ -126,7 +123,6 @@ int main(void)
 {
     printf("XW_ZEPHYR_TEST start: Zephyr %s, %d CPUs, tick %d Hz, cycle %u Hz\n", KERNEL_VERSION_STRING,
            CONFIG_MP_MAX_NUM_CPUS, CONFIG_SYS_CLOCK_TICKS_PER_SEC, (unsigned)sys_clock_hw_cycles_per_sec());
-    (void)g_width_expect;
     xw_platform pf;
     xw_platform_flat(&pf);
     xw_config cfg;
