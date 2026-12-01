@@ -31,3 +31,15 @@ export YOLO_WEIGHTS=$FD_DATA/yolov8n.pt
 export HF_HOME=$FD_DATA/hf HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1   # CLIPSeg rd64-refined, Depth Anything V2 metric outdoor S
 
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} MKL_NUM_THREADS=${MKL_NUM_THREADS:-4}
+
+# Board in the loop (vipcl.py --board, board/). Defaults are garden's.
+export QAIRT_SDK=${QAIRT_SDK:-/scratch2/dima/misc_sw/qualcomm/qairt/2.45.0.260326}   # QAIRT 2.45 host SDK
+export QNN_IMAGE=${QNN_IMAGE:-qnn-convert}       # QAIRT host tools image, built from board/Dockerfile
+export DOCKER=${DOCKER:-sudo -n docker}          # docker needs sudo on garden
+export VQ_DATA=${VQ_DATA:-$FD_DATA/vq}           # exported networks, calibration inputs, context binaries, job files
+export VQ_REF_RUN=${VQ_REF_RUN:-$FD_DATA/runs/smoke3}   # GPU run of the README command, with videos of both arms
+export ARBITER=${ARBITER:-/scratch2/sam/arbiter/bin/arbiter}   # board arbiter; all board work is queued through it
+export VQ_SOCK=${VQ_SOCK:-/tmp/${USER}_vqloop.sock}             # socket the arbiter job serves the session on
+export VQ_REMOTE=${VQ_REMOTE:-/home/arduino/vq/${USER}_loop}    # working directory on the board
+export VQ_REMOTE_ENV=${VQ_REMOTE_ENV:-/home/arduino/vq/env.sh}  # board-side QAIRT runtime environment
+export VQ_REMOTE_QNN_INC=${VQ_REMOTE_QNN_INC:-/home/arduino/vq/qairt-2.45/include/QNN}   # QNN headers on the board

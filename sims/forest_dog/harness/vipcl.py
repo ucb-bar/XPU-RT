@@ -134,6 +134,10 @@ ap.add_argument("--vip_look", type=float, default=1.0, help="path follower lookA
 ap.add_argument("--vip_dump_dir", default=None, help="dump planner inputs / outputs (npz) every --vip_dump_every s")
 ap.add_argument("--vip_dump_every", type=float, default=2.0)
 ap.add_argument("--vip_dump_envs", default="", help="comma list of envs to dump (default all vip envs)")
+ap.add_argument("--board", default="", help="board in the loop (vip_board.py): command that starts vqserve on the board "
+                "with models clip (prompt set of the arms), da2 (the arms' dhw), vipl, yolo; empty = networks on this GPU")
+ap.add_argument("--board_delay", type=int, default=1, help="1: apply each plan / person detection after the board's measured "
+                "time in sim time: seg, depth and YOLO run concurrently on the board, then the planner; 0: zero delay as on the GPU")
 ap.add_argument("--vip_semfilter", default="vip:*", help="camera semantic_filter")
 ap.add_argument("--vip_inst", type=int, default=0, help="1: render instance_id_segmentation_fast (GT classes from prim paths)")
 ap.add_argument("--vip_probe", default=None, help="debug: dump semantic ids + idToLabels of env 0 at t 0.3 to this npz")
@@ -368,6 +372,11 @@ if VIPA:
     FOL = VF.Follower(N, maxSpeed=V, lookAheadDistance=args.vip_look)
     VSPEC = {i: dict(dict(sem="gt", depth="gt", prompts="p1", dhw=[252, 448], hz=args.vip_hz), **arm_of[i].get("vip", {})) for i in VIP_IDX}
     VSEG, VDEP = {}, {}
+    BRD = None
+    if args.board:      # networks on the VENTUNO Q (vip_board.py); pre/post-processing stays here
+        import vip_board as VB
+        BRD = VB.BoardClient(args.board, log=lambda s: print(s, flush=True))
+        VIPM = VB.BoardVIP(VIPM, BRD)
     for i in VIP_IDX:
         sp_ = VSPEC[i]
         if sp_["sem"] == "clipseg": VSPEC[i]["sem_key"] = ("clipseg", sp_["prompts"])
@@ -375,6 +384,11 @@ if VIPA:
         else: VSPEC[i]["sem_key"] = None
         VSPEC[i]["dep_key"] = ("dav2", tuple(sp_["dhw"])) if sp_["depth"] == "dav2" else None
         sk_, dk_ = VSPEC[i]["sem_key"], VSPEC[i]["dep_key"]
+        if BRD is not None:
+            assert sk_ is None or sk_[0] == "clipseg", "board runs CLIPSeg only"
+            if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VB.BoardClipSeg(BRD, sk_[1], dev=ndev)
+            if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VB.BoardDAV2(BRD, hw=dk_[1], dev=ndev)
+            continue
         if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VP.ClipSegMulti(ndev, sk_[1]) if sk_[0] == "clipseg" else VP.SegformerCS(ndev)
         if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VP.DAV2(ndev, hw=dk_[1])
     VIP_EVERY = {i: max(1, int(round(1.0 / float(VSPEC[i]["hz"]) / args.sim_dt))) for i in VIP_IDX}
@@ -385,7 +399,14 @@ if VIPA:
     if SAFE_IDX:
         import vip_safety as VSF
         GATE = VSF.Gate(SAFE_IDX, {i: arm_of[i]["safety"] for i in SAFE_IDX}, ndev)
+        if BRD is not None:
+            for d_ in list(GATE.dets):
+                w_, sz_ = d_.split("@")
+                GATE.dets[d_] = VB.BoardDetector(BRD, os.environ.get("YOLO_WEIGHTS", "yolov8n.pt") if w_ == "yolov8n" else w_, sz_)
         print(f"[vipcl] safety layer on envs {SAFE_IDX}", flush=True)
+    # board in the loop: per env, results waiting for their release time (sim s): ("plan", path) / ("gate", fn)
+    BPEND = {i: [] for i in VIP_IDX}
+    BLOG = {i: dict(lat_ms=[], ms=dict(seg=0.0, dep=0.0, yolo=0.0, vip=0.0, par=0.0), n=0, concurrent=True) for i in VIP_IDX} if BRD is not None else {}
     VDUMP = [int(x_) for x_ in args.vip_dump_envs.split(",") if x_ != ""] or VIP_IDX
     _vdump_next = {i: 0.0 for i in VIP_IDX}
     def _vt():
@@ -1014,25 +1035,52 @@ for k in range(S - 1):
             RGB_ = camera_rgb()[sel_].to(ndev)
             if RGB_.dtype != torch.uint8: RGB_ = (RGB_.float() * (255.0 if RGB_.float().max() <= 1.5 else 1.0)).clamp(0, 255).to(torch.uint8)
             Cuse = Cgt.clone(); Duse = Dgt.clone()
+            _bl = [dict(seg=0.0, dep=0.0, yolo=0.0, vip=0.0, par=0.0, end_yolo=0.0) for _ in due]      # board ms of this frame, per env
+            if BRD is not None:      # per robot: seg, depth and YOLO all read only the frame -> one concurrent group on the board
+                for j, i in enumerate(due):
+                    who_ = []
+                    if VSPEC[i]["sem_key"] is not None: who_.append(("seg", VSEG[VSPEC[i]["sem_key"]]))
+                    if VSPEC[i]["dep_key"] is not None: who_.append(("dep", VDEP[VSPEC[i]["dep_key"]]))
+                    if GATE is not None and i in GATE.spec: who_.append(("yolo", GATE.dets[GATE.spec[i]["det"]]))
+                    if not who_: continue
+                    res_ = BRD.run_group([o_.request(RGB_[j:j + 1]) for _, o_ in who_])
+                    tb_ = min(r_[2] for r_ in res_)
+                    for (kn_, o_), (outs_, ex_, ts_, te_) in zip(who_, res_):
+                        o_.put(outs_, ex_); _bl[j]["end_" + kn_] = te_ - tb_
+                    _bl[j]["par"] = max(r_[3] for r_ in res_) - tb_
             for sk_, net_ in VSEG.items():
                 jj_ = [j for j, i in enumerate(due) if VSPEC[i]["sem_key"] == sk_]
                 if jj_:
                     t0_ = _vt(); Cuse[jj_] = net_(RGB_[jj_]); dt_ = 1e3 * (_vt() - t0_) / len(jj_)
-                    for j in jj_: VIPLOG[due[j]]["ms"]["seg"] += dt_
+                    bms_ = net_.take_ms() if BRD is not None else [dt_] * len(jj_)
+                    for j, m_ in zip(jj_, bms_):
+                        VIPLOG[due[j]]["ms"]["seg"] += m_
+                        if BRD is not None: _bl[j]["seg"] = m_
             for dk_, net_ in VDEP.items():
                 jj_ = [j for j, i in enumerate(due) if VSPEC[i]["dep_key"] == dk_]
                 if jj_:
                     t0_ = _vt(); Duse[jj_] = net_(RGB_[jj_]); dt_ = 1e3 * (_vt() - t0_) / len(jj_)
+                    if BRD is not None:
+                        for j, m_ in zip(jj_, net_.take_ms()): _bl[j]["dep"] = m_
                     for j in jj_:      # honest per-frame metric scale from the camera height above the ground (A1)
                         if VSPEC[due[j]].get("dscale", "ground") == "ground":
                             _c = cpos_[j].cpu().numpy(); _hc = float(_c[2] - sinfo.ground_z(np.array([_c[0]]), np.array([_c[1]]))[0])
                             _sc = VP.ground_scale(Duse[j].cpu().numpy(), cam_.data.intrinsic_matrices[0].cpu().numpy(), quat_R(cq_[j:j + 1].cpu())[0].numpy(), _hc)
                             Duse[j] = Duse[j] * _sc; VIPLOG[due[j]].setdefault("dscale", []).append(round(_sc, 4)) if len(VIPLOG[due[j]].get("dscale", [])) < 3000 else None
-                    for j in jj_: VIPLOG[due[j]]["ms"]["dep"] += dt_
+                    for j in jj_: VIPLOG[due[j]]["ms"]["dep"] += (_bl[j]["dep"] if BRD is not None else dt_)
             if GATE is not None:      # YOLO persons on the same frame, ranged with the arm's own depth (Duse)
                 jj_ = [j for j, i in enumerate(due) if i in GATE.spec]
-                if jj_:
+                if jj_ and BRD is None:
                     GATE.observe(t, [due[j] for j in jj_], RGB_[jj_], Duse[jj_], cam_.data.intrinsic_matrices[0].cpu().numpy())
+                elif jj_:      # board: detect now (board), apply the observation when the chain up to YOLO has run
+                    _K = cam_.data.intrinsic_matrices[0].cpu().numpy()
+                    for j in jj_:
+                        i = due[j]; s_ = GATE.spec[i]; det_ = GATE.dets[s_["det"]]
+                        bx_ = det_.detect(RGB_[j:j + 1], s_["conf"]); _bl[j]["yolo"] = det_.take_ms()[0]
+                        def _obs(i=i, j=j, bx_=bx_, det_=det_, rgb_=RGB_[j:j + 1].clone(), d_=Duse[j:j + 1].clone(), tf_=t):
+                            det_.prefetched = bx_; GATE.observe(tf_, [i], rgb_, d_, _K)
+                        lat_ = _bl[j]["end_yolo"]      # YOLO's own finish within the concurrent group
+                        BPEND[i].append((t + (lat_ / 1e3 if args.board_delay else 0.0), "gate", _obs))
             Suse = _PAL[Cuse.long()].permute(0, 3, 1, 2)
             if args.vip_probe and not os.path.exists(args.vip_probe):
                 _sg = cam_.data.output["semantic_segmentation"]; _sg = _sg[..., 0] if _sg.dim() == 4 else _sg
@@ -1048,8 +1096,18 @@ for k in range(S - 1):
             t0_ = _vt(); kp_, path_, fear_ = VIPM.plan(Duse[:, None], Suse, gcam_); dt_ = 1e3 * (_vt() - t0_) / len(due)
             pw_ = _qa(cq_[:, None, :].repeat(1, path_.shape[1], 1), path_) + cpos_[:, None, :]
             pwn_ = pw_.cpu().numpy(); kpn_ = kp_.cpu().numpy(); fn_ = fear_.view(-1).cpu().numpy(); gcn_ = gcam_.cpu().numpy()
+            if BRD is not None:
+                for j, m_ in enumerate(VIPM.take_ms()): _bl[j]["vip"] = m_
             for j, i in enumerate(due):
-                vip_path[i] = pwn_[j]; L_ = VIPLOG[i]; L_["n"] += 1; L_["ms"]["vip"] += dt_; L_["fear_max"] = max(L_["fear_max"], float(fn_[j]))
+                if BRD is None:
+                    vip_path[i] = pwn_[j]
+                else:      # the plan reaches the follower after the board's chain time (seg + depth + YOLO + planner)
+                    lat_ = _bl[j]["par"] + _bl[j]["vip"]; B_ = BLOG[i]; B_["n"] += 1      # concurrent group, then planner
+                    for k_ in B_["ms"]: B_["ms"][k_] += _bl[j][k_]
+                    if len(B_["lat_ms"]) < 3000: B_["lat_ms"].append(round(lat_, 2))
+                    BPEND[i].append((t + (lat_ / 1e3 if args.board_delay else 0.0), "plan", pwn_[j]))
+                    dt_ = _bl[j]["vip"]
+                L_ = VIPLOG[i]; L_["n"] += 1; L_["ms"]["vip"] += dt_; L_["fear_max"] = max(L_["fear_max"], float(fn_[j]))
                 if len(L_["plan"]) < 3000:
                     L_["plan"].append((round(t, 2), [round(float(v_), 2) for v_ in gcn_[j]], round(float(fn_[j]), 3),
                                        [[round(float(v_), 2) for v_ in r_[:2]] for r_ in kpn_[j]]))
@@ -1062,6 +1120,12 @@ for k in range(S - 1):
                         path_c=path_[j].cpu().numpy(), goal_cam=gcn_[j], fear=fn_[j], cam_pos=cpos_[j].cpu().numpy(), cam_q=cq_[j].cpu().numpy(),
                         base_p=p[i].cpu().numpy(), base_q=q[i].cpu().numpy(), t=t, K=cam_.data.intrinsic_matrices[i].cpu().numpy(),
                         arm=arm_of[i]["name"], trail_seed=args.trail_seed)
+    if VIPA and BRD is not None:      # release board results whose chain time has elapsed (FIFO per env)
+        for i in VIP_IDX:
+            while BPEND[i] and BPEND[i][0][0] <= t + 1e-9:
+                _, kind_, v_ = BPEND[i].pop(0)
+                if kind_ == "plan": vip_path[i] = v_
+                else: v_()
     if VIPA and k % ctl_every == 0:
         pn_v = p.cpu().numpy(); qn_v = q.cpu().numpy()
         for i in VIP_IDX:
@@ -1273,7 +1337,7 @@ with open(args.out, "a") as fo:
                                  hfov_deg=math.degrees(HFOV), fm=FMCFG if bool(M_FMIMG[i] | M_E2E[i]) else None,
                                  fm_dz=fm_diag[i]["dz"], fm_pdet=fm_diag[i]["pdet"],
                                  e2e=E2E[i].log if i in E2E else None, env=i,
-                                 vip=(dict(VIPLOG[i], unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
+                                 vip=(dict(VIPLOG[i], unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
                                            mae_yaw=fsn_stat[i]["ey"] / max(1, fsn_stat[i]["n"]),
                                            mae_speed=fsn_stat[i]["ev"] / max(1, fsn_stat[i]["n"]),
                                            ms_per_tick=fsn_stat[i]["ms"] / max(1, fsn_stat[i]["n"])) if i in FSN else None))) + "\n")
@@ -1310,6 +1374,8 @@ if vid_envs and args.video_dir:
         pickle.dump(dict(arm=arm_of[i]["name"], rep=rep_of[i], outcome=outcome[i], frames=frames[i], traj=trajs[i], poly=poly,
                          people=[(pp.kind, pp.path, pp.xy, pp.speed, pp.t0, pp.t_go) for pp in people], trail_seed=args.trail_seed),
                     open(os.path.join(args.video_dir, f"vid_s{args.trail_seed}_{arm_of[i]['name']}_r{rep_of[i]}.pkl"), "wb"))
+if VIPA and BRD is not None:
+    BRD.close()
 for pool in dronet_pools.values():
     pool.close()
 print(f"[fgcl] seed {args.trail_seed} N={N} wall {wall:.0f}s sim {(k + 1) * dt:.1f}s", flush=True)

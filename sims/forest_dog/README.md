@@ -37,7 +37,9 @@ model, for the CyberDog 2, and it has no steering input.
 | `go1/` | Go1 in Isaac Lab, skill teachers, the diffusion policy wrapper | diffloco_steer study |
 | `arms/chain.json` | the two arms of the chain study (below) | new |
 | `jobs/chain_test.txt` | the held-out job list: test trails 31000-31063, people off and on, two reps | viplanner_forest study's trail set |
-| `tools/` | data fetch, job runner with a hang watchdog, GPU-free wait, host idle guard | new / adapted |
+| `harness/vip_board.py` | board client and board-backed perception, planner and YOLO wrappers (`--board`) | new |
+| `board/` | export and QAIRT build of the board networks, the board server `vqserve`, arbiter session scripts, checks | new |
+| `tools/` | data fetch, job runner with a hang watchdog, GPU-free wait, host idle guard, video pickle to mp4 | new / adapted |
 
 ## Setup
 
@@ -67,6 +69,59 @@ Each record holds the outcome (success, obstacle, person, off-trail, fall, timeo
 planner log and, for the safety arm, the YOLO log (`vip.safety`). The held-out pass runs the job list with
 `tools/run_jobs.sh jobs/chain_test.txt 3 arms/chain.json $FD_DATA/runs/test`, and
 `harness/analyze.py --vp $FD_DATA/runs/test --out chain.md` writes the tables.
+
+## Board in the loop
+
+`--board CMD` runs CLIPSeg, Depth Anything V2, ViPlanner and YOLOv8n on a VENTUNO Q board (Qualcomm QCS8275, Hexagon
+HTP v75, QAIRT 2.45) instead of the GPU. The simulation and the diffusion locomotion policy stay on the GPU. `CMD` is a
+shell command whose stdin and stdout reach the board server `vqserve` (`board/vqserve.cpp`). This server loads the
+four context binaries once and serves the whole episode. Pre- and post-processing run on the host with the same code as in the GPU
+run (`harness/vip_board.py`), so only the network execution moves to the board.
+
+At every camera step, the harness sends the segmentation, depth and YOLO inputs as one group. `vqserve` holds the
+group until all of it has arrived, then starts each network on its own thread. ViPlanner runs after the group. With
+`--board_delay 1` (the default), the harness applies the board's measured execution times in sim time. The person
+boxes reach the safety layer when YOLO ends on the board, and the plan reaches the path follower when ViPlanner ends.
+The round trip through the link (about 200 ms through garden's tunnel) is logged in `vip.board.link` and not applied.
+
+The board section of `env.example.sh` sets the QAIRT SDK, the container image, the work directory `VQ_DATA` and the
+board paths. A session then takes three steps.
+
+1. Build the contexts. `board/export.py` takes its calibration and evaluation frames from the videos of a GPU run of
+   the command above (`VQ_REF_RUN`, run with `--video_envs 0,1`), so that run comes first.
+
+   ```sh
+   $DOCKER build -t $QNN_IMAGE $XPU_ROOT/sims/forest_dog/board
+   $XPU_ROOT/sims/forest_dog/board/build_all.sh
+   ```
+
+2. Queue a board session. All board work goes through the board arbiter, whose jobs run as another user; `board/`
+   and `$VQ_DATA/models` must therefore be world-readable (`build_all.sh` sets the latter).
+   `board/submit_serve.sh [TIMEOUT_S]` prints the job id. The job stages the contexts, rebuilds `vqserve` when its
+   source changed, and relays one connection on the unix socket `$VQ_SOCK`.
+
+3. When `$ARBITER tail ID` shows `SERVING on`, run the command above with
+   `--board "socat - UNIX-CONNECT:$VQ_SOCK"`. The job ends when the harness disconnects.
+
+Each network uses the precision that keeps its output close to fp32 on 24 held-out frames. The board times are the
+median graph execution per frame, run one network at a time.
+
+| network | precision | accuracy against fp32 | board time |
+|---|---|---|---|
+| CLIPSeg | 8-bit weights, 16-bit activations | 98.8 % of pixels in the same class (8-bit activations: 16.6 %) | 42.7 ms |
+| Depth Anything V2 | fp16 | mean relative depth error 0.025 (8-bit: 0.10) | 24.8 ms |
+| ViPlanner | 8-bit, decoder and outputs 16-bit, activation ranges widened 1.25x | 2.5 cm mean keypoint error | 4.2 ms |
+| YOLOv8n | 8-bit | 22 of 22 person detections | 1.7 ms |
+
+ViPlanner needs two graph changes for the HTP. Its depth mask moves to the host, because the HTP has no quantized
+IsInf. In addition, every Expand becomes a multiplication by ones (`board/fix_expand.py`); quantized, the decoder's
+goal Expand otherwise comes out blind to the goal. The HTP runs one graph at a time, so the concurrent group takes about
+as long as its three networks one after another: 64.8 ms per step in the `vipC_stu` run below.
+
+`board/test_board.py` checks every board network against the host on the held-out frames, and `board/compare.py`
+tabulates a GPU run next to a board run. We ran one episode per arm on trail 10001 with people.
+`vipC_stu` succeeds in 87.8 s on both, with a median applied board delay of 69.4 ms. `vipCY_stu` times out on the GPU
+at progress 0.38, held behind a standing person; with the board in the loop it succeeds in 100.5 s.
 
 ## Arms
 
