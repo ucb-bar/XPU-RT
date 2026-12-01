@@ -120,8 +120,8 @@ as long as its three networks one after another: 64.8 ms per step in the `vipC_s
 
 `board/test_board.py` checks every board network against the host on the held-out frames, and `board/compare.py`
 tabulates a GPU run next to a board run. We ran one episode per arm on trail 10001 with people.
-`vipC_stu` succeeds in 87.8 s on both, with a median applied board delay of 69.4 ms. `vipCY_stu` times out on the GPU
-at progress 0.38, held behind a standing person; with the board in the loop it succeeds in 100.5 s.
+`vipC_stu` succeeds in 87.8 s on both, with a median applied board delay of 69.4 ms. `vipCY_stu` succeeds in 100.0 s
+on the GPU and in 100.5 s with the board in the loop, halted for 0.5 s on both.
 
 ## Arms
 
