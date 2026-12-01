@@ -1,0 +1,737 @@
+/* xw_core.c -- XPU-RT canonical walker core (see xw.h, DESIGN.md).
+ *
+ * A line-for-line port of the walker half of ModelBlaster's plan interpreter (interp/core/mb_interp_mm.c; ModelBlaster e108f141, plus the
+ * MMTABLE 3 IMPL field of vsros-a9-k3-dc16 d31ce30d): teams, done stamps and wakes, the walk loop, walker threads and
+ * the watchdog main loop. OS calls go through xw_os.h, model calls through xw_exec. Differences from the legacy interpreter walker, none of
+ * which changes the order or the gating of dispatches:
+ *   - records are preallocated per walker (masters x epochs) instead of grown with realloc during the walk;
+ *   - the start barriers are an atomic counter + wait32 instead of pthread_barrier_t;
+ *   - hart kinds, kind letters and proxy CPUs come from an xw_platform instead of hart_kind()/--platform globals.
+ */
+#include "xw.h"
+#include "xw_os.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#ifndef XW_TLS
+#define XW_TLS __thread
+#endif
+
+/* ---- configuration ---------------------------------------------------------------------------------------------- */
+void xw_config_default(xw_config *c)
+{
+    memset(c, 0, sizeof *c);
+    c->tag = "xw";
+    c->lane_boost = 1;
+    c->spin_ns = 20000;
+    c->team_spin_ns = 200000;
+    c->breath_ns = 0;
+    c->safety_ns = 2000000;
+    c->gate_margin_ns = 200000;
+    c->t0_lead_ns = 50000000;
+    c->grace_s = 5.0;
+    c->kill_after_ns = 10000000000LL;
+    c->stack_bytes = 64u << 20;
+}
+
+static const xw_config *G;          /* the running configuration */
+
+static void plat_defaults(xw_platform *p)
+{
+    memset(p, 0, sizeof *p);
+    for (int h = 0; h < XW_MAXH; h++) {
+        p->proxy_cpu[h] = -1;
+        p->cpu_of_hart[h] = h;
+    }
+    /* accelerator proxy harts (the legacy interpreter walker): 16, 17, 19-23 HTP lanes (kind 2, H), 18 GPU (kind 3, G) */
+    for (int h = 16; h < XW_MAXH; h++) p->kind[h] = h == 18 ? 3 : 2;
+    p->letter[2] = 'H';
+    p->letter[3] = 'G';
+    p->accel[2] = p->accel[3] = 1;
+    p->proxy_cpu[16] = 3;
+    p->proxy_cpu[17] = 2;
+    p->proxy_cpu[18] = 1;
+}
+void xw_platform_k3(xw_platform *p)
+{
+    plat_defaults(p);
+    p->name = "k3";
+    for (int h = 0; h < 16; h++) p->kind[h] = h >= 8;
+    p->letter[0] = 'X';
+    p->letter[1] = 'A';
+}
+void xw_platform_vq(xw_platform *p)
+{
+    plat_defaults(p);
+    p->name = "vq";
+    for (int h = 0; h < 16; h++) p->kind[h] = h >= 4;
+    p->letter[0] = 'B';
+    p->letter[1] = 'L';
+}
+void xw_platform_flat(xw_platform *p)
+{
+    plat_defaults(p);
+    p->name = "flat";
+    for (int h = 0; h < 16; h++) p->kind[h] = 0;
+    p->letter[0] = 'C';
+    p->letter[1] = 'D';
+}
+
+/* ---- time, waits ------------------------------------------------------------------------------------------------- */
+static XW_TLS int64_t t_last_block;   /* last time this thread blocked (see rt_breath) */
+static XW_TLS uint64_t t_breaths;
+
+static int fx_wait(_Atomic uint32_t *w, uint32_t v, int64_t timeout_ns)
+{
+    const int r = xw_os_wait32(w, v, timeout_ns);
+    if (r <= 0) t_last_block = xw_os_now_ns();     /* slept (woken or timed out) */
+    return r < 0 ? -1 : 0;
+}
+static void sleep_until(int64_t t)
+{
+    xw_os_sleep_until_ns(t);
+    t_last_block = xw_os_now_ns();
+}
+/* RLIMIT_RTTIME (the K3's guarded RT launcher) counts compute too: under fifo every walker thread sleeps 1 us at an op
+ * or fork boundary once breath_ns have passed since it last slept */
+static inline void rt_breath(void)
+{
+    if (!G->breath_ns) return;
+    const int64_t now = xw_os_now_ns();
+    if (now - t_last_block < G->breath_ns) return;
+    xw_os_sleep_ns(1000);
+    t_last_block = xw_os_now_ns();
+    t_breaths++;
+}
+
+void xw_breath(void) { rt_breath(); }
+
+static _Atomic int g_stop;
+
+/* ---- teams (gangs) ----------------------------------------------------------------------------------------------- */
+struct xw_team {
+    int nw;
+    int harts[XW_MAXH];
+    _Alignas(64) _Atomic uint32_t sess;     /* token of the open session (futex word of helpers waiting to join) */
+    _Atomic uint32_t skip;                  /* token of a session opened in skip mode */
+    _Atomic uint32_t close;                 /* token of the closed session */
+    _Atomic uint32_t sess_gen;              /* gen at the session's open */
+    _Atomic int nsleep_sess;
+    _Alignas(64) _Atomic uint32_t gen;      /* fork generation (futex word of helpers between forks) */
+    _Atomic int nsleep_gen;
+    int64_t n, grain;
+    xw_range_fn fn;
+    void *ctx;
+    _Alignas(64) _Atomic int64_t next;      /* team_dyn: next unclaimed unit of the current fork */
+    _Alignas(64) _Atomic uint32_t ndone;    /* helpers done with the current fork (futex word of the master) */
+    _Atomic int msleep;
+    /* session hand-over: every helper leaves session s before the master opens session s + 1 */
+    _Alignas(64) _Atomic uint32_t left;     /* helper departures, monotone (futex word of the master) */
+    _Atomic int lsleep;
+    uint32_t nopened;                       /* sessions opened (written by the master hart only) */
+};
+
+typedef struct {
+    uint64_t spins_ok, futex_waits, wakes, safety_to, lost_suspect, forks, fork_sleeps, breaths;
+    double cpu_ms;
+} xw_cnt;
+
+typedef struct {
+    int hart, slot, lane;                   /* slot = hart (shared / proxy walker) or XW_LANE0 + hart (S8 lane) */
+    xw_team solo;                           /* width-1 team: the walker's default team */
+    _Alignas(64) _Atomic uint32_t wword;    /* own wait word */
+    xw_cnt cnt;
+    xw_os_thread th;
+    int ok;
+} xw_walker;
+
+static xw_walker g_w[XW_MAXW];
+static XW_TLS xw_cnt *tc;
+static XW_TLS xw_team *t_team;              /* current team (solo outside team entries) */
+
+int xw_team_size(const xw_team *T) { return T->nw; }
+int xw_team_static(void) { return !G->team_dyn; }
+xw_team *xw_cur_team(void) { return t_team; }
+
+static void team_dyn_run(xw_team *T, int wid)
+{
+    const int64_t n = T->n, ch = T->grain > n / (4 * T->nw) ? T->grain : (n / (4 * T->nw) > 0 ? n / (4 * T->nw) : 1);
+    for (;;) {
+        const int64_t i0 = atomic_fetch_add_explicit(&T->next, ch, memory_order_relaxed);
+        if (i0 >= n) break;
+        T->fn(T->ctx, i0, i0 + ch < n ? i0 + ch : n, wid);
+    }
+}
+
+void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void *ctx)
+{
+    if (n <= 0) return;
+    if (grain < 1) grain = 1;
+    if (T->nw == 1 || n <= grain) {
+        fn(ctx, 0, n, 0);
+        return;
+    }
+    T->n = n;
+    T->grain = grain;
+    T->fn = fn;
+    T->ctx = ctx;
+    atomic_store_explicit(&T->ndone, 0, memory_order_relaxed);
+    atomic_store_explicit(&T->next, 0, memory_order_relaxed);
+    atomic_fetch_add_explicit(&T->gen, 1, memory_order_seq_cst);
+    if (atomic_load_explicit(&T->nsleep_gen, memory_order_seq_cst) > 0) { xw_os_wake32(&T->gen); tc->wakes++; }
+    tc->forks++;
+    if (G->team_dyn) team_dyn_run(T, 0);
+    else {
+        const int64_t u1 = n / T->nw;
+        if (u1 > 0) fn(ctx, 0, u1, 0);
+    }
+    const uint32_t need = (uint32_t)(T->nw - 1);
+    uint32_t d = atomic_load_explicit(&T->ndone, memory_order_acquire);
+    if (d == need) return;
+    const int64_t t0 = xw_os_now_ns();
+    while ((d = atomic_load_explicit(&T->ndone, memory_order_acquire)) != need) {
+        if (xw_os_now_ns() - t0 < G->team_spin_ns) { xw_os_relax(); continue; }
+        atomic_store_explicit(&T->msleep, 1, memory_order_seq_cst);
+        d = atomic_load_explicit(&T->ndone, memory_order_seq_cst);
+        if (d != need) { fx_wait(&T->ndone, d, G->safety_ns); tc->fork_sleeps++; }
+        atomic_store_explicit(&T->msleep, 0, memory_order_relaxed);
+    }
+}
+
+static void team_leave(xw_team *T)
+{
+    atomic_fetch_add_explicit(&T->left, 1, memory_order_seq_cst);
+    if (atomic_load_explicit(&T->lsleep, memory_order_seq_cst)) xw_os_wake32(&T->left);
+}
+
+/* helper side of a session: serve forks until close; returns 0 when served, 1 when the session was a skip */
+static int team_serve(xw_team *T, int wid, uint32_t tok)
+{
+    int64_t t0 = xw_os_now_ns();
+    while (atomic_load_explicit(&T->sess, memory_order_acquire) != tok) {
+        if (xw_os_now_ns() - t0 < G->spin_ns) { xw_os_relax(); continue; }
+        atomic_fetch_add_explicit(&T->nsleep_sess, 1, memory_order_seq_cst);
+        const uint32_t s = atomic_load_explicit(&T->sess, memory_order_seq_cst);
+        if (s != tok) { fx_wait(&T->sess, s, G->safety_ns); tc->futex_waits++; }
+        atomic_fetch_sub_explicit(&T->nsleep_sess, 1, memory_order_relaxed);
+    }
+    if (atomic_load_explicit(&T->skip, memory_order_acquire) == tok) { team_leave(T); return 1; }
+    uint32_t seen = atomic_load_explicit(&T->sess_gen, memory_order_acquire);
+    for (;;) {
+        uint32_t g = atomic_load_explicit(&T->gen, memory_order_acquire);
+        if (g == seen) {
+            t0 = xw_os_now_ns();
+            while ((g = atomic_load_explicit(&T->gen, memory_order_acquire)) == seen) {
+                if (xw_os_now_ns() - t0 < G->team_spin_ns) { xw_os_relax(); continue; }
+                atomic_fetch_add_explicit(&T->nsleep_gen, 1, memory_order_seq_cst);
+                g = atomic_load_explicit(&T->gen, memory_order_seq_cst);
+                if (g == seen) { fx_wait(&T->gen, seen, G->safety_ns); tc->futex_waits++; }
+                atomic_fetch_sub_explicit(&T->nsleep_gen, 1, memory_order_relaxed);
+            }
+        }
+        seen = g;
+        if (atomic_load_explicit(&T->close, memory_order_acquire) == tok) { team_leave(T); return 0; }
+        const int64_t n = T->n, nw = T->nw;
+        if (G->team_dyn) team_dyn_run(T, wid);
+        else {
+            const int64_t u0 = n * wid / nw, u1 = n * (wid + 1) / nw;
+            if (u1 > u0) T->fn(T->ctx, u0, u1, wid);
+        }
+        const uint32_t v = atomic_fetch_add_explicit(&T->ndone, 1, memory_order_seq_cst) + 1;
+        if (v == (uint32_t)(nw - 1) && atomic_load_explicit(&T->msleep, memory_order_seq_cst)) xw_os_wake32(&T->ndone);
+        rt_breath();
+    }
+}
+
+static void team_open(xw_team *T, uint32_t tok, int skip)
+{
+    const uint32_t need = (uint32_t)(T->nw - 1) * T->nopened;
+    uint32_t l = atomic_load_explicit(&T->left, memory_order_acquire);
+    if (l != need) {
+        const int64_t t0 = xw_os_now_ns();
+        while ((l = atomic_load_explicit(&T->left, memory_order_acquire)) != need) {
+            if (xw_os_now_ns() - t0 < G->spin_ns) { xw_os_relax(); continue; }
+            atomic_store_explicit(&T->lsleep, 1, memory_order_seq_cst);
+            l = atomic_load_explicit(&T->left, memory_order_seq_cst);
+            if (l != need) { fx_wait(&T->left, l, G->safety_ns); tc->futex_waits++; }
+            atomic_store_explicit(&T->lsleep, 0, memory_order_relaxed);
+        }
+    }
+    T->nopened++;
+    if (skip) atomic_store_explicit(&T->skip, tok, memory_order_relaxed);
+    atomic_store_explicit(&T->sess_gen, atomic_load_explicit(&T->gen, memory_order_relaxed), memory_order_relaxed);
+    atomic_store_explicit(&T->sess, tok, memory_order_seq_cst);
+    if (atomic_load_explicit(&T->nsleep_sess, memory_order_seq_cst) > 0) { xw_os_wake32(&T->sess); tc->wakes++; }
+}
+static void team_close(xw_team *T, uint32_t tok)
+{
+    atomic_store_explicit(&T->close, tok, memory_order_relaxed);
+    atomic_fetch_add_explicit(&T->gen, 1, memory_order_seq_cst);
+    if (atomic_load_explicit(&T->nsleep_gen, memory_order_seq_cst) > 0) { xw_os_wake32(&T->gen); tc->wakes++; }
+}
+
+/* ---- table binding ------------------------------------------------------------------------------------------------ */
+static void *bind_fail(const xw_config *cfg, const char *what, const char *path)
+{
+    fprintf(stderr, "%s: %s in %s\n", cfg->tag, what, path);
+    return NULL;
+}
+
+xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg)
+{
+    xw_table *T = xw_os_calloc(1, sizeof *T);
+    const char *path = d->path ? d->path : "(table)";
+    T->d = d;
+    if (d->version < 1 || d->version > 3) return bind_fail(cfg, "table version", path);
+    T->node_model = xw_os_calloc((size_t)d->nnodes + 1, sizeof(int));
+    for (int i = 0; i < d->nnodes; i++) {
+        if (d->version < 2 && d->nodes[i].lane) return bind_fail(cfg, "node lane", path);
+        if (d->nodes[i].lane < 0) return bind_fail(cfg, "node lane", path);
+        T->node_model[i] = ex->model_index(ex->ctx, d->nodes[i].model);
+        if (T->node_model[i] < 0) {
+            fprintf(stderr, "%s: no model %s\n", cfg->tag, d->nodes[i].model);
+            return NULL;
+        }
+    }
+    T->e = xw_os_calloc((size_t)d->nent + 1, sizeof(xw_entry_rt));
+    for (int i = 0; i < d->nent; i++) {
+        const xw_entry_desc *e = &d->ent[i];
+        xw_entry_rt *r = &T->e[i];
+        if (e->id != i || e->ncpu < 1 || e->ncpu > XW_MAXH) return bind_fail(cfg, "entry line", path);
+        for (int c = 0; c < e->ncpu; c++)
+            if (e->cpus[c] < 0 || e->cpus[c] >= XW_MAXH) return bind_fail(cfg, "entry cpus", path);
+        if (e->npred < 0 || e->npred > XW_MAXPRED) return bind_fail(cfg, "entry preds", path);
+        for (int p = 0; p < e->npred; p++)
+            if (e->pred[p] < 0 || e->pred[p] >= d->nent || e->eoff[p] < 0) return bind_fail(cfg, "entry pred", path);
+        if (e->node < 0 || e->node >= d->nnodes || e->job < 0 || e->job >= d->njobs + 1)
+            return bind_fail(cfg, "entry line", path);
+        if (e->impl < 0 || (d->version < 3 && e->impl)) return bind_fail(cfg, "entry impl", path);
+        r->kind = pf->kind[e->cpus[0]];
+        for (int c = 1; c < e->ncpu; c++)
+            if (pf->kind[e->cpus[c]] != r->kind) return bind_fail(cfg, "entry spans two kinds", path);
+        if (pf->accel[r->kind] && e->ncpu != 1) return bind_fail(cfg, "accelerator entry wider than one lane", path);
+        r->model = ex->model_for_kind(ex->ctx, T->node_model[e->node], pf->letter[r->kind]);
+        r->impl = e->impl;
+        const char *why = ex->check_entry(ex->ctx, r->model, r->kind, pf->accel[r->kind], e->impl, e->u0, e->u1);
+        if (why) return bind_fail(cfg, why, path);
+        r->start_ns = (int64_t)(e->start_ms * 1e6);
+        r->rem_ns = (int64_t)(e->rem_ms * 1e6);
+        r->dl_ns = (int64_t)(e->dl_ms * 1e6);
+    }
+    for (int i = 0; i < d->nlists; i++) {
+        const xw_list_desc *L = &d->lists[i];
+        const int lab = L->label, n = L->n;
+        if (n < 0) return bind_fail(cfg, "list line", path);
+        for (int k = 0; k < n; k++)
+            if (L->ids[k] < 0 || L->ids[k] >= d->nent) return bind_fail(cfg, "list entry", path);
+        /* S8 lane lists (A16a): label 32 + h; in a version >= 2 table, label 16 + h holding lane-node entries is the
+         * deployed A16a form (proxy-hart lists hold no lane-node entries) */
+        int h = lab, lane = 0;
+        if (lab >= XW_LANE_FILE0 && lab < XW_LANE_FILE0 + XW_NCPUH) { h = lab - XW_LANE_FILE0; lane = 1; }
+        else if (d->version >= 2 && lab >= 16 && lab < 32 && n > 0 && d->nodes[d->ent[L->ids[0]].node].lane) {
+            h = lab - 16;
+            lane = 1;
+        } else if (lab < 0 || lab >= XW_MAXH) return bind_fail(cfg, "list line", path);
+        const int slot = lane ? XW_LANE0 + h : h;
+        if (T->list[slot]) return bind_fail(cfg, "two lists for one walker", path);
+        T->list[slot] = xw_os_calloc((size_t)n + 1, sizeof(xw_item));
+        T->nlist[slot] = n;
+        int nmaster = 0;
+        for (int k = 0; k < n; k++) {
+            const int e = L->ids[k];
+            const xw_entry_desc *x = &d->ent[e];
+            if (lane && (x->ncpu != 1 || !d->nodes[x->node].lane)) return bind_fail(cfg, "lane list entry", path);
+            if (!lane && d->nodes[x->node].lane) return bind_fail(cfg, "lane node entry in a shared list", path);
+            T->list[slot][k].entry = e;
+            T->list[slot][k].role = x->cpus[0] != h;
+            int w = -1;
+            for (int c = 0; c < x->ncpu; c++)
+                if (x->cpus[c] == h) w = c;
+            if (w < 0) return bind_fail(cfg, "hart not in entry", path);
+            T->list[slot][k].wid = w;
+            nmaster += T->list[slot][k].role == 0;
+        }
+        T->caprec[slot] = nmaster * (d->epochs > 0 ? d->epochs : 0);
+        T->rec[slot] = xw_os_calloc((size_t)T->caprec[slot] + 1, sizeof(xw_rec));
+    }
+    /* teams: one per distinct CPU set of width > 1 */
+    T->teams = xw_os_calloc((size_t)d->nent + 1, sizeof(xw_team));
+    for (int i = 0; i < d->nent; i++) {
+        const xw_entry_desc *e = &d->ent[i];
+        xw_entry_rt *r = &T->e[i];
+        r->team = -1;
+        if (e->ncpu == 1) continue;
+        int hv[XW_MAXH];
+        for (int c = 0; c < e->ncpu; c++) hv[c] = e->cpus[c];
+        for (int t = 0; t < T->nteams && r->team < 0; t++)
+            if (T->teams[t].nw == e->ncpu && !memcmp(T->teams[t].harts, hv, sizeof(int) * (size_t)e->ncpu)) r->team = t;
+        if (r->team < 0) {
+            r->team = T->nteams++;
+            T->teams[r->team].nw = e->ncpu;
+            memcpy(T->teams[r->team].harts, hv, sizeof(int) * (size_t)e->ncpu);
+        }
+    }
+    T->done = xw_os_calloc((size_t)d->nent + 1, sizeof(uint32_t));
+    T->wmask = xw_os_calloc((size_t)d->nent + 1, sizeof(uint64_t));
+    T->drop = xw_os_calloc((size_t)d->njobs + 1, sizeof(uint32_t));
+    T->H = (int64_t)(d->hyper_ms * 1e6);
+    return T;
+}
+
+/* ---- done stamps and wakes --------------------------------------------------------------------------------------- */
+static void publish(xw_table *T, int e, uint32_t v)
+{
+    atomic_store_explicit(&T->done[e], v, memory_order_seq_cst);
+    uint64_t m = atomic_load_explicit(&T->wmask[e], memory_order_seq_cst);
+    while (m) {
+        const int h = __builtin_ctzll(m);
+        m &= m - 1;
+        atomic_fetch_add_explicit(&g_w[h].wword, 1, memory_order_seq_cst);
+        xw_os_wake32(&g_w[h].wword);
+        tc->wakes++;
+    }
+}
+
+static void wait_done(xw_table *T, xw_walker *me, int e, uint32_t need)
+{
+    if (atomic_load_explicit(&T->done[e], memory_order_acquire) >= need) return;
+    const int64_t t0 = xw_os_now_ns();
+    while (xw_os_now_ns() - t0 < G->spin_ns)
+        if (atomic_load_explicit(&T->done[e], memory_order_acquire) >= need) { me->cnt.spins_ok++; return; }
+    atomic_fetch_or_explicit(&T->wmask[e], 1ull << me->slot, memory_order_seq_cst);
+    for (;;) {
+        const uint32_t w = atomic_load_explicit(&me->wword, memory_order_seq_cst);
+        if (atomic_load_explicit(&T->done[e], memory_order_seq_cst) >= need) break;
+        me->cnt.futex_waits++;
+        if (fx_wait(&me->wword, w, G->safety_ns) < 0) {
+            me->cnt.safety_to++;
+            if (atomic_load_explicit(&T->done[e], memory_order_seq_cst) >= need) me->cnt.lost_suspect++;
+        }
+    }
+    atomic_fetch_and_explicit(&T->wmask[e], ~(1ull << me->slot), memory_order_seq_cst);
+}
+
+static void record(xw_table *T, xw_walker *me, int e, int ep, int64_t st, int64_t en, int status)
+{
+    const int s = me->slot;
+    if (T->nrec[s] >= T->caprec[s]) return;     /* cannot happen: one record per master item and epoch */
+    T->rec[s][T->nrec[s]++] = (xw_rec){e, ep, st, en, (int16_t)xw_os_cur_cpu(), (int16_t)status};
+}
+
+/* ---- the walk ---------------------------------------------------------------------------------------------------- */
+static const xw_exec *g_ex;
+static const xw_platform *g_pf;
+
+static void walk(xw_table *T, xw_walker *me)
+{
+    const xw_table_desc *D = T->d;
+    const int h = me->slot, n = T->nlist[h];
+    const int64_t H = T->H;
+    const int64_t t0 = T->t0;
+    const int64_t margin = G->gate_margin_ns > xw_os_sleep_slack_ns() ? G->gate_margin_ns : xw_os_sleep_slack_ns();
+    for (int ep = 0; ep < D->epochs; ep++) {
+        const uint32_t v = (uint32_t)ep + 1;
+        for (int k = 0; k < n; k++) {
+            const xw_item *it = &T->list[h][k];
+            const xw_entry_desc *e = &D->ent[it->entry];
+            const xw_entry_rt *r = &T->e[it->entry];
+            xw_team *tm = r->team >= 0 ? &T->teams[r->team] : NULL;
+            const uint32_t tok = (uint32_t)(ep + 1) * (uint32_t)D->nent + (uint32_t)e->id + 1u;
+            if (it->role == 1) {
+                team_serve(tm, it->wid, tok);
+                continue;
+            }
+            for (int p = 0; p < e->npred; p++) {
+                const int ne = ep - e->eoff[p];
+                if (ne >= 0) wait_done(T, me, e->pred[p], (uint32_t)ne + 1);
+            }
+            int status = 0;
+            const int64_t base = t0 + (int64_t)ep * H;
+            if (e->root && H > 0 && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
+                const int64_t gate = base + r->start_ns;
+                if (xw_os_now_ns() < gate - margin) sleep_until(gate - margin);
+                while (xw_os_now_ns() < gate && !atomic_load_explicit(&g_stop, memory_order_relaxed)) xw_os_relax();
+            }
+            const int64_t st = xw_os_now_ns();
+            if (atomic_load_explicit(&g_stop, memory_order_relaxed)) status = 3;
+            else if (atomic_load_explicit(&T->drop[e->job], memory_order_acquire) == v) status = 1;
+            else if (G->shed && H > 0 && st + r->rem_ns > base + r->dl_ns) {
+                atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
+                status = 2;
+            }
+            if (status) {
+                if (tm) team_open(tm, tok, 1);
+                const int64_t en = xw_os_now_ns();
+                publish(T, e->id, v);
+                record(T, me, e->id, ep, st, en, status);
+                continue;
+            }
+            if (tm) {
+                team_open(tm, tok, 0);
+                t_team = tm;
+            }
+            const xw_call call = {r->model, r->kind, r->impl, e->u0, e->u1, e->id, e->node, e->inst, e->group,
+                                  e->job, ep, tm ? tm : &me->solo};
+            g_ex->run(g_ex->ctx, &call);
+            if (tm) {
+                t_team = &me->solo;
+                team_close(tm, tok);
+            }
+            const int64_t en = xw_os_now_ns();
+            publish(T, e->id, v);
+            record(T, me, e->id, ep, st, en, 0);
+        }
+    }
+}
+
+/* ---- walker threads and the main (watchdog) loop ----------------------------------------------------------------- */
+typedef struct { _Atomic uint32_t count, gen; uint32_t n; } xw_barrier;
+static void barrier_wait(xw_barrier *b)
+{
+    const uint32_t g = atomic_load_explicit(&b->gen, memory_order_acquire);
+    if (atomic_fetch_add_explicit(&b->count, 1, memory_order_acq_rel) + 1 == b->n) {
+        atomic_store_explicit(&b->count, 0, memory_order_relaxed);
+        atomic_fetch_add_explicit(&b->gen, 1, memory_order_release);
+        xw_os_wake32(&b->gen);
+        return;
+    }
+    while (atomic_load_explicit(&b->gen, memory_order_acquire) == g) xw_os_wait32(&b->gen, g, 0);
+}
+
+static uint8_t g_used[XW_MAXW];
+static int g_nwalkers, g_ntab;
+static xw_table **g_tabs;
+static xw_barrier g_bar;
+static _Atomic uint32_t g_fin;              /* walkers finished with the current table (wait word of main) */
+static _Atomic uint32_t g_t0_word;
+static int64_t g_t0_ns;
+
+static int slot_kind(int c) { return g_pf->kind[c >= XW_LANE0 ? c - XW_LANE0 : c]; }
+
+static void walker_body(xw_walker *me) __attribute__((noinline));
+static void walker_body(xw_walker *me)
+{
+    tc = &me->cnt;
+    me->solo.nw = 1;
+    me->solo.harts[0] = me->hart;
+    t_team = &me->solo;
+    if (g_ex->thread_init) g_ex->thread_init(g_ex->ctx, &me->solo);
+    /* prepare: the first used walker of each CPU kind (a hart's shared walker, else its S8 lane walker) prepares every
+     * model for that kind (serialised by the executor) */
+    {
+        const int kind = g_pf->kind[me->hart];
+        int first = -1;
+        for (int c = 0; c < XW_MAXW && first < 0; c++)
+            if (g_used[c] && (c < XW_NCPUH || c >= XW_LANE0) && slot_kind(c) == kind) first = c;
+        if (!g_pf->accel[kind] && first == me->slot && g_ex->prepare) g_ex->prepare(g_ex->ctx, kind);
+    }
+    barrier_wait(&g_bar);                   /* prepared */
+    if (G->fifo > 0) {  /* after preparation: packing weights is long compute with no blocking call (RLIMIT_RTTIME) */
+        /* S8: a lane walker runs lane_boost levels above its hart's shared walker */
+        const int prio = G->fifo + (me->lane ? G->lane_boost : 0);
+        const int rc = xw_os_set_rt_prio_self(prio);
+        if (rc) fprintf(stderr, "%s: hart %d: SCHED_FIFO %d refused (%s)\n", G->tag, me->hart, prio, xw_os_strerror(rc));
+    }
+    for (int t = 0; t < g_ntab; t++) {
+        barrier_wait(&g_bar);               /* main publishes t0 after this */
+        while (atomic_load_explicit(&g_t0_word, memory_order_acquire) != (uint32_t)t + 1)
+            xw_os_wait32(&g_t0_word, atomic_load(&g_t0_word), 1000000);
+        g_tabs[t]->t0 = g_t0_ns;
+        t_last_block = xw_os_now_ns();
+        t_breaths = 0;
+        const int64_t c0 = xw_os_thread_cpu_ns();
+        walk(g_tabs[t], me);
+        me->cnt.cpu_ms = (double)(xw_os_thread_cpu_ns() - c0) / 1e6;
+        me->cnt.breaths = t_breaths;
+        atomic_fetch_add_explicit(&g_fin, 1, memory_order_seq_cst);
+        xw_os_wake32(&g_fin);
+    }
+}
+
+static void walker_entry(void *arg)
+{
+    xw_walker *me = arg;
+    /* placement first, before any frame with vector spill slots (see the plan interpreter's main_thread, interp/core/mb_interp.c) */
+    if (g_pf->accel[g_pf->kind[me->hart]]) {
+        const int cpu = g_pf->proxy_cpu[me->hart];
+        if (cpu >= 0 && xw_os_pin_self(cpu)) {
+            fprintf(stderr, "%s: proxy hart %d: cannot pin to CPU %d\n", G->tag, me->hart, cpu);
+            xw_os_abort(4);
+        }
+    } else if (G->inline_single) {
+        /* Spike + pk: the calling thread, no placement */
+    } else if (g_pf->place ? g_pf->place(me->hart) : xw_os_pin_self(g_pf->cpu_of_hart[me->hart])) {
+        fprintf(stderr, "%s: hart %d could not be placed\n", G->tag, me->hart);
+        xw_os_abort(4);
+    }
+    me->ok = 1;
+    walker_body(me);
+}
+
+void xw_trace_print(const xw_table *T, int t)
+{
+    const xw_table_desc *D = T->d;
+    for (int h = 0; h < XW_MAXW; h++)
+        for (int r = 0; r < T->nrec[h]; r++) {
+            const xw_rec *x = &T->rec[h][r];
+            const xw_entry_desc *e = &D->ent[x->entry];
+            printf("XWREC %d,%d,%d,%s,%d,%d,%d,%lld,%lld,%d,%d,%lld\n", t, x->entry, x->epoch, D->nodes[e->node].name,
+                   e->inst, e->group, e->job, (long long)x->st, (long long)x->en, x->cpu, x->status, (long long)T->t0);
+        }
+}
+
+int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg,
+           const xw_hooks *hooks)
+{
+    G = cfg;
+    g_ex = ex;
+    g_pf = pf;
+    g_tabs = tabs;
+    g_ntab = ntab;
+    memset(g_used, 0, sizeof g_used);
+    /* walkers: every CPU of any table entry (lane nodes excepted), plus every lane list of any table */
+    for (int t = 0; t < ntab; t++) {
+        const xw_table_desc *D = tabs[t]->d;
+        for (int e = 0; e < D->nent; e++)
+            for (int c = 0; c < D->ent[e].ncpu; c++)
+                if (!D->nodes[D->ent[e].node].lane) g_used[D->ent[e].cpus[c]] = 1;
+        for (int sl = XW_LANE0; sl < XW_MAXW; sl++)
+            if (tabs[t]->nlist[sl] > 0) g_used[sl] = 1;
+    }
+    if (hooks && hooks->adjust_used) hooks->adjust_used(hooks->ctx, g_used);
+    g_nwalkers = 0;
+    for (int c = 0; c < XW_MAXW; c++) g_nwalkers += g_used[c];
+    if (!g_nwalkers) { fprintf(stderr, "%s: no harts\n", cfg->tag); return 2; }
+    if (cfg->inline_single && g_nwalkers != 1) {
+        fprintf(stderr, "%s: this build runs one walker on the calling thread; the tables use %d\n", cfg->tag,
+                g_nwalkers);
+        return 2;
+    }
+    atomic_store(&g_stop, 0);
+    atomic_store(&g_fin, 0);
+    atomic_store(&g_t0_word, 0);
+    memset(&g_bar, 0, sizeof g_bar);
+    g_bar.n = (uint32_t)g_nwalkers + (cfg->inline_single ? 0 : 1);
+    memset(g_w, 0, sizeof g_w);
+    for (int c = 0; c < XW_MAXW; c++) {
+        if (!g_used[c]) continue;
+        g_w[c].hart = c >= XW_LANE0 ? c - XW_LANE0 : c;
+        g_w[c].slot = c;
+        g_w[c].lane = c >= XW_LANE0;
+    }
+    if (cfg->inline_single) {
+        /* one walker on this thread: the main loop's work happens around it */
+        int c = 0;
+        while (!g_used[c]) c++;
+        xw_walker *me = &g_w[c];
+        tc = &me->cnt;
+        me->solo.nw = 1;
+        me->solo.harts[0] = me->hart;
+        t_team = &me->solo;
+        if (ex->thread_init) ex->thread_init(ex->ctx, &me->solo);
+        if (!pf->accel[pf->kind[me->hart]] && ex->prepare) ex->prepare(ex->ctx, pf->kind[me->hart]);
+        if (ex->after_prepare && ex->after_prepare(ex->ctx)) return 2;
+    } else {
+        for (int c = 0; c < XW_MAXW; c++) {
+            if (!g_used[c]) continue;
+            const int hart = g_w[c].hart;
+            const int cpu = pf->accel[pf->kind[hart]] ? pf->proxy_cpu[hart] : pf->cpu_of_hart[hart];
+            if (xw_os_thread_start(&g_w[c].th, walker_entry, &g_w[c], cfg->stack_bytes, cpu, c)) {
+                fprintf(stderr, "%s: cannot start walker %d\n", cfg->tag, c);
+                return 4;
+            }
+        }
+        barrier_wait(&g_bar);               /* every model prepared */
+        if (cfg->fifo > 0) xw_os_set_rt_prio_self(cfg->fifo + 10 > 99 ? 99 : cfg->fifo + 10);  /* watchdog above */
+        if (ex->after_prepare && ex->after_prepare(ex->ctx)) xw_os_abort(2);
+    }
+    for (int t = 0; t < ntab; t++) {
+        xw_table *T = tabs[t];
+        const xw_table_desc *D = T->d;
+        for (int e = 0; e < D->nent; e++) {
+            const xw_entry_desc *x = &D->ent[e];
+            if (x->u0 > 0 && ex->cut_unsafe && ex->cut_unsafe(ex->ctx, T->e[e].model, x->u0)) {
+                fprintf(stderr, "%s: table %s entry %d starts at unsafe cut %d\n", cfg->tag, D->path, e, x->u0);
+                if (cfg->inline_single) return 2;
+                xw_os_abort(2);
+            }
+        }
+        for (int h = 0; h < XW_MAXW; h++) T->nrec[h] = 0;
+        const int64_t H = T->H;
+        if (cfg->inline_single) {
+            xw_walker *me = NULL;
+            for (int c = 0; c < XW_MAXW && !me; c++)
+                if (g_used[c]) me = &g_w[c];
+            g_t0_ns = xw_os_now_ns() + cfg->t0_lead_ns;
+            T->t0 = g_t0_ns;
+            /* the measured window and stop: no concurrent main loop; dur_s stops at the next entry past t0 + dur */
+            t_last_block = xw_os_now_ns();
+            t_breaths = 0;
+            const int64_t c0 = xw_os_thread_cpu_ns();
+            walk(T, me);
+            me->cnt.cpu_ms = (double)(xw_os_thread_cpu_ns() - c0) / 1e6;
+            me->cnt.breaths = t_breaths;
+        } else {
+            barrier_wait(&g_bar);
+            g_t0_ns = xw_os_now_ns() + cfg->t0_lead_ns;
+            atomic_store_explicit(&g_t0_word, (uint32_t)t + 1, memory_order_seq_cst);
+            xw_os_wake32(&g_t0_word);
+            const int64_t wstart = g_t0_ns + (int64_t)D->warm * H, wend = g_t0_ns + (int64_t)D->epochs * H;
+            if (H > 0) {
+                sleep_until(wstart);
+                if (hooks && hooks->window) hooks->window(hooks->ctx, t, 0);
+                sleep_until(wend);
+                if (hooks && hooks->window) hooks->window(hooks->ctx, t, 1);
+            }
+            /* watchdog: raise stop at the duration (corun tables) or at the end + grace; abort if the drain does not
+             * finish within kill_after of that (a hang must not keep FIFO threads on the cores) */
+            const int64_t stop_at = D->dur_s > 0 ? g_t0_ns + (int64_t)(D->dur_s * 1e9)
+                                                 : (H > 0 ? wend + (int64_t)(cfg->grace_s * 1e9) : 0);
+            const int64_t kill_at = stop_at ? stop_at + cfg->kill_after_ns : 0;
+            for (;;) {
+                const uint32_t f = atomic_load_explicit(&g_fin, memory_order_seq_cst);
+                if (f == (uint32_t)g_nwalkers) break;
+                const int64_t now = xw_os_now_ns();
+                if (stop_at && now >= stop_at && !atomic_load(&g_stop)) atomic_store(&g_stop, 1);
+                if (kill_at && now >= kill_at) {
+                    fprintf(stderr, "%s: WATCHDOG: table %s not drained 10 s after stop (%u/%d walkers done)\n", cfg->tag,
+                            D->path, f, g_nwalkers);
+                    fflush(stdout);
+                    xw_os_abort(3);
+                }
+                xw_os_wait32(&g_fin, f, 100000000);
+            }
+            atomic_store(&g_fin, 0);
+        }
+        const int stopped = atomic_load(&g_stop);
+        atomic_store(&g_stop, 0);
+        if (hooks && hooks->table_done) hooks->table_done(hooks->ctx, t, T);
+        uint64_t nrun = 0, nskip = 0, ndrop = 0, nstop = 0;
+        for (int h = 0; h < XW_MAXW; h++)
+            for (int r = 0; r < T->nrec[h]; r++) {
+                const int s = T->rec[h][r].status;
+                nrun += s == 0; nskip += s == 1; ndrop += s == 2; nstop += s == 3;
+            }
+        printf("RESULT mm table=%s entries=%d epochs=%d hyper_ms=%.3f records_run=%llu skipped=%llu dropped_jobs=%llu "
+               "stopped=%llu stop_raised=%d shed=%d fifo=%d\n", D->path, D->nent, D->epochs, D->hyper_ms,
+               (unsigned long long)nrun, (unsigned long long)nskip, (unsigned long long)ndrop,
+               (unsigned long long)nstop, stopped, cfg->shed, cfg->fifo);
+        if (ex->table_report) ex->table_report(ex->ctx);
+        for (int h = 0; h < XW_MAXW; h++) {
+            if (!g_used[h]) continue;
+            const xw_cnt *c = &g_w[h].cnt;
+            printf("MMSTAT hart=%d lane=%d spins_ok=%llu futex_waits=%llu wakes=%llu safety_timeouts=%llu "
+                   "lost_wake_suspects=%llu forks=%llu fork_sleeps=%llu breaths=%llu cpu_ms=%.1f\n", g_w[h].hart,
+                   g_w[h].lane, (unsigned long long)c->spins_ok, (unsigned long long)c->futex_waits,
+                   (unsigned long long)c->wakes, (unsigned long long)c->safety_to, (unsigned long long)c->lost_suspect,
+                   (unsigned long long)c->forks, (unsigned long long)c->fork_sleeps, (unsigned long long)c->breaths,
+                   c->cpu_ms);
+            memset(&g_w[h].cnt, 0, sizeof g_w[h].cnt);
+        }
+    }
+    if (!cfg->inline_single)
+        for (int c = 0; c < XW_MAXW; c++)
+            if (g_used[c]) xw_os_thread_join(&g_w[c].th);
+    return 0;
+}
