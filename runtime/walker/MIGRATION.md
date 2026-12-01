@@ -44,7 +44,12 @@ build with a new label, and the old results stay the record of the walker they r
    - Board A/B (2026-12-01, k1a27 3net / control_mix / tight_loop_hot builds, static walker vs this route, 3 + 3
      interleaved, then again with one warm epoch): outputs identical in every run, 0 order violations, per-master-hart
      order identical on the measured epoch (one hart differs on control_mix: 5 run-ahead skips of the static walker),
-     makespan within 0.02-0.05 ms. Open: more deadline misses with the canonical walker (3net 7 vs 0, control_mix 15
+     makespan within 0.02-0.05 ms. Resolved (rerun after the fix below): misses 0 / 2 / 7-8 canonical vs 0 / 2-3 / 6
+     static walker, makespans equal within 0.03 ms. The cause was the driver's inputs, not the walker: the first
+     drivers linked the cell's `ros_objs`, the ROS 2 arm's objects, whose yolov8 model was built without
+     MODELBLASTER_USE_POOL (serial). The walker builds compile model.c with the pool path; the k1a27sh candidates'
+     objects (the same model sources) have it. tools/xw_codegen_main.py now refuses objects without the pool path.
+     First-round record: more deadline misses with the canonical walker (3net 7 vs 0, control_mix 15
      vs 2-3, tight_loop_hot 7-8 vs 6, the same count in every run). Single-hart dispatches cost the same; gang dispatches
      take 2.2-2.3x longer in total. Ruled out: wake latency (100 us / 1 ms spins change nothing) and run-ahead (5 skips).
      Found: hart 0 leads 57 gang entries per epoch, all of them dispatches that call a pool-parallel kernel

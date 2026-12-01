@@ -20,6 +20,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("obj_dir"); ap.add_argument("out")
 ap.add_argument("--models", required=True); ap.add_argument("--backend", default="rvv_x60")
 ap.add_argument("--nm", default="nm")
+ap.add_argument("--allow-serial", action="store_true", help="accept model objects built without the pool path")
 ap.add_argument("--stage", default="", help="dirs with <m>_model.h (comma list): MODEL_<M>_OUTPUT_SIZE gives the element size (golden bytes / size: 1 int8, 4 float)")
 A = ap.parse_args()
 models = A.models.split(",")
@@ -36,6 +37,12 @@ for m in models:
     M = m.upper()
     fns = f"MODEL_{M}_DISPATCH_FNS_{BS}"
     assert fns in syms, (m, fns)
+    # objects compiled without -DMODELBLASTER_USE_POOL run every parallel_<op> serially (bit-identical, but a gang
+    # dispatch then uses one core); the walker builds compile model.c with the pool path, so refuse such objects
+    und = subprocess.run([A.nm, "-u", f"{A.obj_dir}/{m}_{A.backend}_model.o"], capture_output=True, text=True).stdout
+    if "modelblaster_pool_parallelize_1d" not in und and not A.allow_serial:
+        raise SystemExit(f"{m}: {m}_{A.backend}_model.o has no pool path (built without MODELBLASTER_USE_POOL); "
+                         "use the walker build's objects, or --allow-serial")
     gb = syms[f"model_{m}_test_golden"]
     osz = gb
     for d in [x for x in A.stage.split(",") if x]:
