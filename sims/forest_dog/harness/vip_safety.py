@@ -9,16 +9,19 @@ The gate does not touch ViPlanner's inputs: ViPlanner still plans from depth + s
 forward speed the follower asks for, as a separate safety layer:
 
     r = range of the nearest detected person whose centre is inside the corridor |y| <= corridor_m ahead of the camera
-    factor = 0                                  r <= halt_m      (halt: vx = 0 and wz = 0)
+    factor = 0                                  r <= halt_m      (halt: vx = 0; wz is left to the planner)
              (r - halt_m) / (slow_m - halt_m)   halt_m < r < slow_m
              1                                  otherwise or no person
     vx <- factor * vx
 
 A detection stays in force for hold_s after the frame it came from (the detector runs at the planner rate, 10 Hz).
+The halt keeps the planner's yaw rate: on training trail 10001 a halt that also zeroed wz deadlocked (a person who had
+stepped aside stayed in the corridor, and the robot could not turn away; 105 s halted, timeout at progress 0.38).
+corridor_m = 0.45 m is the Go1 trunk half-width plus a margin.
 halt_m = 1.5 m is forest_ground_v2's own yield distance (people halt within 1.5 m ahead of the robot).
 
 Arm key (all optional):
-    "safety": {"det": "yolov8n@320", "conf": 0.25, "halt_m": 1.5, "slow_m": 3.0, "corridor_m": 0.6, "hold_s": 0.5,
+    "safety": {"det": "yolov8n@320", "conf": 0.25, "halt_m": 1.5, "slow_m": 3.0, "corridor_m": 0.45, "hold_s": 0.5,
                "q": 0.25}
 q is the depth quantile taken inside the box's central region (lower quantile = nearer surface; robust to background
 pixels around the person).
@@ -29,7 +32,7 @@ import time
 import numpy as np
 import torch
 
-DEFAULTS = dict(det="yolov8n@320", conf=0.25, halt_m=1.5, slow_m=3.0, corridor_m=0.6, hold_s=0.5, q=0.25)
+DEFAULTS = dict(det="yolov8n@320", conf=0.25, halt_m=1.5, slow_m=3.0, corridor_m=0.45, hold_s=0.5, q=0.25)
 PERSON = 0  # COCO class id
 
 
@@ -132,7 +135,7 @@ class Gate:
         f = self.factor(i, t)
         if f <= 0.0:
             self.log[i]["halt_s"] += dt
-            return 0.0, 0.0
+            return 0.0, wz
         if f < 1.0:
             self.log[i]["slow_s"] += dt
         return f * vx, wz

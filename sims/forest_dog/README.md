@@ -18,8 +18,9 @@ view. Every 0.1 s, four networks run on the latest frame:
 | person safety | YOLOv8n at 320 px, persons only | person boxes, ranged with the depth image |
 
 A path follower turns the planned path into a forward speed and a yaw rate at 50 Hz. The YOLO safety layer then
-limits that forward speed, based on the nearest person inside a 0.6 m half-width corridor ahead. It slows the robot
-linearly from 3 m and stops it at 1.5 m, the environment's own yield distance (`harness/vip_safety.py`). ViPlanner itself still plans from depth and semantics alone. Finally, a diffusion
+limits that forward speed, based on the nearest person inside a 0.45 m half-width corridor ahead. It slows the robot
+linearly from 3 m and stops its forward motion at 1.5 m, the environment's own yield distance, while the planner's
+yaw rate still applies (`harness/vip_safety.py`). ViPlanner itself still plans from depth and semantics alone. Finally, a diffusion
 locomotion policy turns (forward speed, yaw rate) into joint targets at 50 Hz for a 200 Hz PD loop. This policy was
 trained for the Go1 with the DiffuseLoco method (`dlm_fused.pt`); the released DiffuseLoco checkpoint is a different
 model, for the CyberDog 2, and it has no steering input.
