@@ -515,6 +515,7 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
                 team_open(tm, tok, 0);
                 t_team = tm;
                 opened = 1;
+                if (g_ex->team_prewake) g_ex->team_prewake(g_ex->ctx, r->model);
                 xw_team_parallel(tm, tm->nw, 1, spin_to, (void *)&gate);
             }
             /* early device wakeup (Q351): the executor may send its accelerator a wakeup ahead of the release and

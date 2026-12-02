@@ -1235,7 +1235,8 @@ static void load_model(const char *line)
         m->gmcpu = !(at && at[1] == 'G');
         /* vq-integ2: NAME@S = the CPU+GPU split (backend GMPC_SPLIT, Q541): placed on a CPU team entry (the solver's
          * GPU + A78C x4 device), its sample range [ng, N] over the entry's team, [0, ng) on the GPU with the launch / flag
-         * poll on a proxy thread pinned to GMPC_SPLIT_PROXY (default CPU 6, an A55, at the walker's --fifo priority; "off" =
+         * poll on a proxy thread pinned to GMPC_SPLIT_PROXY (default CPU 6, an A55; SCHED_OTHER: a FIFO proxy spinning on
+         * the flag stalled the first N512 plan by 0.9-1.8 s = until RT throttling, GMPC_SPLIT_PROXY_FIFO=prio opts in; "off" =
          * inline on the team master, an A78C, as the standalone bench without a proxy).
          * ng fixed per mode for reproducible plans: the mode form's 3rd number, else GMPC_SPLIT_NG, else by N
          * (N128 64, N256 128, N512 272, N1024 544: the best fixed shares of the C730 sweep, near 64-sample GPU rounds).
@@ -1262,14 +1263,12 @@ static void load_model(const char *line)
         }
         char *env_ng = getenv("GMPC_SPLIT_NG") ? strdup(getenv("GMPC_SPLIT_NG")) : NULL;
         char *env_px = getenv("GMPC_SPLIT_PROXY") ? strdup(getenv("GMPC_SPLIT_PROXY")) : NULL;
-        char *env_pf = getenv("GMPC_SPLIT_PROXY_FIFO") ? strdup(getenv("GMPC_SPLIT_PROXY_FIFO")) : NULL;
         if (m->gmsplit) {           /* the split backend reads its options at open */
             char v[32];
             const int ng = sng >= 0 ? sng : env_ng ? atoi(env_ng) : N <= 128 ? 64 : N <= 256 ? 128 : N <= 512 ? 272 : 544;
             snprintf(v, sizeof v, "%d", ng); setenv("GMPC_SPLIT_NG", v, 1);
             if (!env_px) setenv("GMPC_SPLIT_PROXY", "6", 1);
             else if (!strcmp(env_px, "off")) unsetenv("GMPC_SPLIT_PROXY");   /* inline: the team master launches / polls */
-            if (!env_pf && g_fifo > 0) { snprintf(v, sizeof v, "%d", g_fifo); setenv("GMPC_SPLIT_PROXY_FIFO", v, 1); }
         }
         const int64_t to = mm_now();
         m->gm = gmpc_open(&c);
@@ -1279,10 +1278,9 @@ static void load_model(const char *line)
             if (env_ng) setenv("GMPC_SPLIT_NG", env_ng, 1); else unsetenv("GMPC_SPLIT_NG");
             if (!env_px) unsetenv("GMPC_SPLIT_PROXY");
             else setenv("GMPC_SPLIT_PROXY", env_px, 1);
-            if (!env_pf) unsetenv("GMPC_SPLIT_PROXY_FIFO");
         }
         const int px_env = env_px != NULL;
-        free(env_ng); free(env_px); free(env_pf);
+        free(env_ng); free(env_px);
         if (!m->gmcpu && getenv("GMPC_PREWARM_MS") && atof(getenv("GMPC_PREWARM_MS")) > 0) {
             gmpc_cfg cw = c;
             cw.nsample = 32; cw.horizon = 8; cw.ndiffuse = 1;
@@ -1767,6 +1765,15 @@ static int64_t ex_team_prewake_ns(void *c, int model)
     if (lead < 0) lead = getenv("GMPC_SPLIT_PREWAKE_MS") ? atof(getenv("GMPC_SPLIT_PREWAKE_MS")) : 3.0;
     return (int64_t)(lead * 1e6);
 }
+static void ex_team_prewake(void *c, int model)
+{   /* vq-integ2: the split's GPU proxy spins again from the team prewake on */
+    (void)c;
+#ifdef XK_GMPC
+    if (g_models[model].gmsplit && g_models[model].gm) gmpc_prewake(g_models[model].gm);
+#else
+    (void)model;
+#endif
+}
 static void ex_table_report(void *c)
 {
     (void)c;
@@ -1986,7 +1993,7 @@ int mbpi_mm_main(int argc, char **argv)
         .ctx = NULL, .model_index = ex_model_index, .model_for_kind = ex_model_for_kind,
         .check_entry = ex_check_entry, .thread_init = ex_thread_init, .prepare = ex_prepare,
         .after_prepare = ex_after_prepare, .cut_unsafe = ex_cut_unsafe, .run = ex_run,
-        .table_report = ex_table_report, .team_prewake_ns = ex_team_prewake_ns,
+        .table_report = ex_table_report, .team_prewake_ns = ex_team_prewake_ns, .team_prewake = ex_team_prewake,
 #ifdef XK_HTP
         .release_wait = ex_release_wait,
 #endif

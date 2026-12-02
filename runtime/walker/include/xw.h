@@ -142,6 +142,9 @@ typedef struct xw_exec {
      * master opens the team session that long before the gate and the whole team spins to the gate (the warm primitive's
      * team spin), so the cores are out of idle when the job is released (gmpc split kind: the CPU half) */
     int64_t (*team_prewake_ns)(void *ctx, int model);
+    /* optional (vq-integ2): called by the master when that prewake starts (team open): the executor may wake the
+     * model's own helper threads too (gmpc split: its GPU proxy) */
+    void (*team_prewake)(void *ctx, int model);
 } xw_exec;
 
 /* ---- run state --------------------------------------------------------------------------------------------------- */

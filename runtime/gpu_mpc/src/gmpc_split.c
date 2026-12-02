@@ -26,6 +26,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include "gmpc_int.h"
 #include "gmpc_idx.h"
 
@@ -45,7 +48,7 @@ typedef struct {
     /* proxy */
     int proxy, proxy_on;
     pthread_t pth;
-    atomic_int pgo, pdone, pquit;
+    atomic_int pgo, pdone, pquit, psleep;
     const gmpc_input *pin; const float *pYb; int pit, png, pfirst, perr, pfb; void *pev; double penq, pseen;
     long pspin_ns;
     int pfifo;
@@ -65,6 +68,8 @@ static void proxy_job(split *S)
     S->pseen = gmpc_now_ms();
 }
 
+static void pfutex(atomic_int *a, int op, int v) { syscall(SYS_futex, (int *)a, op, v, NULL, NULL, 0); }
+
 static void *proxy_main(void *arg)
 {
     split *S = arg;
@@ -79,7 +84,15 @@ static void *proxy_main(void *arg)
         int gen, k = 0;
         while ((gen = atomic_load_explicit(&S->pgo, memory_order_acquire)) == seen) {
             if (atomic_load(&S->pquit)) return NULL;
-            if (++k == 64) { k = 0; if (gmpc_now_ms() > tend) { struct timespec ts = {0, 50000}; nanosleep(&ts, NULL); } }
+            if (++k == 64) {    /* vq-integ2: past the spin budget, sleep on a futex (was a 50 us nanosleep poll) */
+                k = 0;
+                if (gmpc_now_ms() > tend) {
+                    atomic_store(&S->psleep, 1);
+                    if (atomic_load(&S->pgo) == seen && !atomic_load(&S->pquit)) pfutex(&S->pgo, FUTEX_WAIT_PRIVATE, seen);
+                    atomic_store(&S->psleep, 0);
+                    tend = gmpc_now_ms() + S->pspin_ns * 1e-6;      /* woken (job or prewake): a fresh spin budget */
+                }
+            }
         }
         seen = gen;
         if (atomic_load(&S->pquit)) return NULL;
@@ -138,7 +151,8 @@ static int split_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
         int seq = 0, pg = 0;
         if (ng > 0 && S->proxy_on) {          /* hand the launch + poll to the proxy */
             S->pin = in; S->pYb = Yb; S->pit = it; S->png = ng; S->pfirst = it == 0; S->pev = NULL;
-            pg = atomic_fetch_add_explicit(&S->pgo, 1, memory_order_acq_rel) + 1;
+            pg = atomic_fetch_add(&S->pgo, 1) + 1;
+            if (atomic_load(&S->psleep)) pfutex(&S->pgo, FUTEX_WAKE_PRIVATE, 1);
         } else if (ng > 0) seq = gmpc_gpu_split_iter(S->gg, Yb, in->seed, it, ng, &ev[it]);
         if (seq < 0) return -1;
         double tb = gmpc_now_ms();
@@ -217,6 +231,7 @@ void gmpc_split_prewake(struct gmpc *g)
 {
     split *S = g->impl;
     gmpc_cpu_split_wake(S->gc);
+    if (S->proxy_on && atomic_load(&S->psleep)) pfutex(&S->pgo, FUTEX_WAKE_PRIVATE, 1);   /* vq-integ2: the proxy spins again */
 }
 
 static int split_last(struct gmpc *g, float *rew, float *Ys)
@@ -245,7 +260,7 @@ static void split_close(struct gmpc *g)
                    S->s_wall / S->nplan);
             fflush(stdout);
         }
-        if (S->proxy_on) { atomic_store(&S->pquit, 1); atomic_fetch_add(&S->pgo, 1); pthread_join(S->pth, NULL); }
+        if (S->proxy_on) { atomic_store(&S->pquit, 1); atomic_fetch_add(&S->pgo, 1); pfutex(&S->pgo, FUTEX_WAKE_PRIVATE, 1); pthread_join(S->pth, NULL); }
         if (S->gg) gmpc_close(S->gg);
         if (S->gc) gmpc_close(S->gc);
         free(S);
