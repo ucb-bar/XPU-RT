@@ -137,12 +137,16 @@ ORT ?= $(if $(wildcard $(ORT_INC)/onnxruntime_c_api.h),1,0)
 ifeq ($(ORT),1)
 VQORT := -DXK_ORT -I$(ORT_INC) $(ORTD)/xk_ort.c -L$(ORT_LIB) -l:libonnxruntime.so.1 -Wl,-rpath,$(ORT_LIB)
 endif
+# vq-gpu-f16: G16=<harness_gpu16 directory, built with `make build/libdlm16.a`> adds the gddpm model form (our own fp16
+# OpenCL DiffuseLoco student on the GPU kind) to the ventuno / ventuno_a9 builds; unset: the builds are unchanged.
+G16F := $(if $(G16),-DXK_G16 -I$(G16)/src)
+G16L := $(if $(G16),$(G16)/build/libdlm16.a -lOpenCL)
 ventuno: build/xw_interp_vq
 	$(call alias,vq)
 build/xw_interp_vq: $(DEPS) $(NEOND)
 	mkdir -p build/o_vq && $(VQNEONCC) $(COMMON) $(VQFLAGS) -mcpu=cortex-a78 -c $(NEOND) -o build/o_vq/kern_neon.o
-	gcc $(COMMON) $(VQFLAGS) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) \
-	  $(RT)/mb_placement.c build/o_vq/kern_neon.o $(VQORT) -lm -lpthread -ldl
+	gcc $(COMMON) $(VQFLAGS) $(G16F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) \
+	  $(RT)/mb_placement.c build/o_vq/kern_neon.o $(VQORT) $(G16L) -lm -lpthread -ldl
 
 # the interpreter's legacy walker on the K3, same sources and kernels (the board A/B reference)
 legacy_k3: build/legacy_k3
@@ -170,7 +174,7 @@ build/o_a9/.done: $(NEOND)
 ventuno_a9: build/xw_interp_vqa9
 	$(call alias,vqa9)
 build/xw_interp_vqa9: $(DEPS) build/o_a9/.done
-	gcc $(COMMON) $(VQA9F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) $(VQA9L)
+	gcc $(COMMON) $(VQA9F) $(G16F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) $(VQA9L) $(G16L)
 legacy_vqa9: build/legacy_vqa9
 build/legacy_vqa9: $(DEPS) build/o_a9/.done
 	gcc $(COMMON) $(VQA9F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(LEGACY) $(VQA9L)
