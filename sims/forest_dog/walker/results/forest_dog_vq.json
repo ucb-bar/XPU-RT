@@ -1,0 +1,74 @@
+{
+ "_comment": "The camera frame arrives every 100 ms; CLIPSeg, Depth Anything V2 and YOLOv8n run on it, ViPlanner after CLIPSeg and Depth Anything V2. Each network is one whole QNN context on one HTP lane (walker qrun), costed by its isolated walker",
+ "hyperperiod_ms": 100.0,
+ "hardware": {
+  "machines": {
+   "htp": 1
+  },
+  "profile_hw": {
+   "htp": "qnn_htp_v75"
+  },
+  "profile": {
+   "target": "qcs8275",
+   "topo_tag_override": false,
+   "gen_root": "gen"
+  },
+  "p_core_speedup": 1.0
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 120,
+  "cpsat_time_limit": 120.0,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": false,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true
+ },
+ "networks": {
+  "da2": {
+   "id": 0,
+   "identifier": "da2",
+   "period": 100.0,
+   "window_duration": 100.0,
+   "num_instances": 1,
+   "dispatch_deps_path": "gen/vmfb/da2/qcs8275/xrt/da2.int8/da2.int8_dispatch_graph.json"
+  },
+  "clipseg": {
+   "id": 1,
+   "identifier": "clipseg",
+   "period": 100.0,
+   "window_duration": 100.0,
+   "num_instances": 1,
+   "dispatch_deps_path": "gen/vmfb/clipseg/qcs8275/xrt/clipseg.int8/clipseg.int8_dispatch_graph.json"
+  },
+  "viplanner": {
+   "id": 2,
+   "identifier": "viplanner",
+   "period": 100.0,
+   "window_duration": 100.0,
+   "num_instances": 1,
+   "dispatch_deps_path": "gen/vmfb/viplanner/qcs8275/xrt/viplanner.int8/viplanner.int8_dispatch_graph.json"
+  },
+  "yolo": {
+   "id": 3,
+   "identifier": "yolo",
+   "period": 100.0,
+   "window_duration": 100.0,
+   "num_instances": 1,
+   "dispatch_deps_path": "gen/vmfb/yolo/qcs8275/xrt/yolo.int8/yolo.int8_dispatch_graph.json"
+  }
+ },
+ "edges": [
+  {
+   "from": "da2",
+   "to": "viplanner"
+  },
+  {
+   "from": "clipseg",
+   "to": "viplanner"
+  }
+ ]
+}
