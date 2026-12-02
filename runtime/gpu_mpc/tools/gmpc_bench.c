@@ -1,7 +1,7 @@
 /* gmpc_bench: latency of gmpc plans, and the validation dump.
  *   gmpc_bench [--model full|srbd] [--backend gpu|cpu] [--N 256,1024] [--H 8,16] [--nd 1,2] [--nsub 1] [--hn 4]
  *              [--iters 50] [--warm 5] [--period MS (0 = back-to-back)] [--wait 0|1|2] [--threads 4] [--terrain flat|rough]
- *              [--jlim 0|1 (joint limits, default 1)] [--costv1 0|1 (round-1 reward)] [--wclr W (its clearance weight)] [--penmax M] [--slopemax S] (contact lip fix, 0 = off) [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
+ *              [--jlim 0|1 (joint limits, default 1)] [--costv1 0|1 (round-1 reward)] [--wclr W (its clearance weight)] [--penmax M] [--slopemax S] (contact lip fix, 0 = off) [--jrange lo0,hi0,lo1,hi1,lo2,hi2] [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
  * One line per configuration: GMPC key=value ... (wall = gmpc_plan wall time; dev = first kernel start -> last kernel end).
  * Input file (float32): FULL: state 37 | nodes (hn+1)x12 | cx cy vx wz heading t0 | seed (as u32) | patch n x n;
  *   SRBD: state 13 | nodes | vx vy wz heading zref t0 | seed | contact H x 4 | feet H x 12. */
@@ -41,7 +41,8 @@ int main(int argc, char **argv)
     double period = 0;
     const char *fin = NULL, *fout = NULL;
     int probe = 0, jlim = 1, costv1 = 0;
-    float wclr = 400, penmax = 0, slopemax = 0;
+    float wclr = 400, penmax = 0, slopemax = 0, jr[6];
+    int have_jr = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
         if (!strcmp(a, "--model")) { model = !strcmp(v, "srbd") ? GMPC_SRBD : GMPC_FULL; i++; }
@@ -63,6 +64,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--costv1")) { costv1 = atoi(v); i++; }
         else if (!strcmp(a, "--wclr")) { wclr = atof(v); i++; }
         else if (!strcmp(a, "--penmax")) { penmax = atof(v); i++; }
+        else if (!strcmp(a, "--jrange")) { have_jr = sscanf(v, "%f,%f,%f,%f,%f,%f", jr, jr + 1, jr + 2, jr + 3, jr + 4, jr + 5) == 6; i++; }
         else if (!strcmp(a, "--slopemax")) { slopemax = atof(v); i++; }
         else if (!strcmp(a, "--out")) { fout = v; i++; }
         else { fprintf(stderr, "unknown %s\n", a); return 2; }
@@ -76,6 +78,7 @@ int main(int argc, char **argv)
             c.params[GP_JLIM] = (float)jlim;
             c.params[GP_COSTV1] = (float)costv1;
             c.params[GP_WCLR] = wclr; c.params[GP_PENMAX] = penmax; c.params[GP_SLOPEMAX] = slopemax;
+            if (have_jr) for (int k = 0; k < 6; k++) c.params[GP_JLO0 + k] = jr[k];
             int maxd = 0;
             for (int d = 0; d < nD; d++) if (Ds[d] > maxd) maxd = Ds[d];
             c.ndiffuse = maxd;
@@ -94,8 +97,8 @@ int main(int argc, char **argv)
             if (model == GMPC_FULL) {
                 memcpy(state, STAND, sizeof state);
                 for (int j = 0; j < 12; j++) {               /* nodes: the home pose in action space */
-                    static const float lo[3] = {-0.5f, 0.2f, -2.6f}, hi[3] = {0.5f, 1.6f, -1.0f};
-                    float a = 2 * (STAND[7 + j] - lo[j % 3]) / (hi[j % 3] - lo[j % 3]) - 1;
+                    float lo = c.params[GP_JLO0 + 2 * (j % 3)], hi = c.params[GP_JHI0 + 2 * (j % 3)];
+                    float a = 2 * (STAND[7 + j] - lo) / (hi - lo) - 1;
                     for (int k = 0; k < K; k++) nodes0[k * 12 + j] = a;
                 }
                 if (rough) { srand(1); for (int i = 0; i < n * n; i++) patch[i] = 0.06f * (float)(rand() % 1000) / 1000; }
@@ -164,8 +167,8 @@ int main(int argc, char **argv)
                 double steps = (double)Ds[d] * (c.nsample + 1) * H;       /* sample-ticks per plan */
                 double fl = steps * gmpc_tick_flops(&c);
                 double med = tw[iters / 2];
-                printf("GMPC model=%s be=%s jlim=%d costv1=%d wclr=%g penmax=%g slopemax=%g N=%d H=%d nd=%d nsub=%d hn=%d mode=%s period=%.1f wait=%d thr=%d wall_med=%.3f wall_p10=%.3f wall_p90=%.3f wall_max=%.3f dev_med=%.3f enq_med=%.3f pre_med=%.3f tail_med=%.3f rollouts_per_s=%.0f ticks_per_s=%.0f gflops=%.1f open_ms=%.0f rew=%.5f\n",
-                       model == GMPC_FULL ? "full" : "srbd", backend == GMPC_CPU ? "cpu" : "gpu", jlim, costv1, wclr, penmax, slopemax, c.nsample, H, Ds[d], c.nsub, hn,
+                printf("GMPC model=%s be=%s jlim=%d costv1=%d wclr=%g penmax=%g slopemax=%g jr=%s N=%d H=%d nd=%d nsub=%d hn=%d mode=%s period=%.1f wait=%d thr=%d wall_med=%.3f wall_p10=%.3f wall_p90=%.3f wall_max=%.3f dev_med=%.3f enq_med=%.3f pre_med=%.3f tail_med=%.3f rollouts_per_s=%.0f ticks_per_s=%.0f gflops=%.1f open_ms=%.0f rew=%.5f\n",
+                       model == GMPC_FULL ? "full" : "srbd", backend == GMPC_CPU ? "cpu" : "gpu", jlim, costv1, wclr, penmax, slopemax, have_jr ? "custom" : "default", c.nsample, H, Ds[d], c.nsub, hn,
                        per > 0 ? "periodic" : "b2b", per, wait, threads, med, tw[iters / 10], tw[iters * 9 / 10], tw[iters - 1], td[iters / 2], te[iters / 2], tp[iters / 2], tt[iters / 2],
                        Ds[d] * (c.nsample + 1) / (med * 1e-3), steps / (med * 1e-3), fl / (med * 1e-3) * 1e-9, open_ms, rm);
                 fflush(stdout);
