@@ -529,10 +529,32 @@ static uint8_t *htp_cut_map(htp_graph *G, const char *name)
     printf("HTPCUT %s safe_cuts=%d/%d reasons=0x%x\n", name, ns, G->g.n_ops - 1, why);
     return u;
 }
+/* the init mode of harness_hexagon's own `htp` binary (htp_main.c, the htp-qnn252 paired-session default): with the fp16
+ * HMX variant (HTP_F16HMX=1 in the environment when the first htp model loads) worker spin (bit 9), the cross-op weight
+ * prefetch thread (bit 11) and executor spin (bit 12); with the wake scheme (default; HTP_WAKE=0 opts out) fast stamps
+ * (bit 10) and mailbox dispatch (bit 13); each overridable by its env flag (HTP_SPIN / HTP_NOSPIN, HTP_FASTTS, HTP_WPF,
+ * HTP_EXECSPIN, HTP_MBOX); executor polling (bit 14) and the wake scheme (bit 15) are set by htp_init itself */
+static int hm_f16(const char *n) { if (getenv(n)) return atoi(getenv(n)) != 0; return getenv("HTP_F16HMX") && atoi(getenv("HTP_F16HMX")); }
+static int hm_wake(const char *n)
+{
+    if (getenv(n)) return atoi(getenv(n)) != 0;
+    if (!(getenv("HTP_WAKE") && !atoi(getenv("HTP_WAKE")))) return 1;
+    return hm_f16(n);
+}
+static int hm_spin(void)
+{
+    if (getenv("HTP_NOSPIN") && atoi(getenv("HTP_NOSPIN"))) return 0;
+    if (getenv("HTP_SPIN")) return atoi(getenv("HTP_SPIN")) != 0;
+    return getenv("HTP_F16HMX") && atoi(getenv("HTP_F16HMX"));
+}
 static void htp_init_once(void)
 {
     if (g_htp_inited) return;
-    htp_init(atoi(getenv("XK_HTP_POWER") ? getenv("XK_HTP_POWER") : "1") | (g_htp_share ? 0x100 : 0));
+    const int mode = atoi(getenv("XK_HTP_POWER") ? getenv("XK_HTP_POWER") : "1") | (g_htp_share ? 0x100 : 0) |
+                     (hm_spin() ? 0x200 : 0) | (hm_wake("HTP_FASTTS") ? 0x400 : 0) | (hm_f16("HTP_WPF") ? 0x800 : 0) |
+                     (hm_f16("HTP_EXECSPIN") ? 0x1000 : 0) | (hm_wake("HTP_MBOX") ? 0x2000 : 0);
+    printf("HTPINIT mode=0x%x\n", mode);
+    htp_init(mode);
     g_htp_inited = 1;
 }
 /* Q351 early wakeup before a time-triggered release on an H lane (--htp-ewake 1, the default): htp_wait_release(gate)
