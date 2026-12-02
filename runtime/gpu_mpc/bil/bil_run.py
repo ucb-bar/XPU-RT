@@ -28,7 +28,7 @@ ap.add_argument("--cells", default="rubble:0.5"); ap.add_argument("--seeds", def
 ap.add_argument("--N", type=int, default=512); ap.add_argument("--H", type=int, default=25); ap.add_argument("--hn", type=int, default=5)
 ap.add_argument("--nd", type=int, default=2); ap.add_argument("--nd0", type=int, default=8); ap.add_argument("--nsub", type=int, default=2)
 ap.add_argument("--replan", type=int, default=1); ap.add_argument("--latency", type=int, default=0)
-ap.add_argument("--v", type=float, default=0.5); ap.add_argument("--gait_amp", type=float, default=0.10)
+ap.add_argument("--v", type=float, default=0.5); ap.add_argument("--gait_amp", type=float, default=0.10); ap.add_argument("--jrange", default="default")
 ap.add_argument("--threads", type=int, default=16); ap.add_argument("--max_ticks", type=int, default=100000)
 ap.add_argument("--out", default=None)
 a = ap.parse_args()
@@ -38,7 +38,7 @@ K = a.hn + 1
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 from dial_go1 import DialCfg  # noqa: E402
 from gmpc_planner import GmpcDial  # noqa: E402
-cfg = DialCfg(Nsample=a.N, Hsample=a.H, Hnode=a.hn, Ndiffuse=a.nd, substeps=a.nsub, gait_amp=a.gait_amp)
+cfg = DialCfg(Nsample=a.N, Hsample=a.H, Hnode=a.hn, Ndiffuse=a.nd, substeps=a.nsub, gait_amp=a.gait_amp, jrange=a.jrange)
 GD = GmpcDial(cfg, threads=a.threads)
 host_plan = GD.plan_fn(1)
 n, res = cfg.map_n, cfg.map_res

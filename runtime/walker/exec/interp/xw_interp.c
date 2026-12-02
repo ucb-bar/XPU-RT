@@ -1184,7 +1184,7 @@ static void load_model(const char *line)
          * GMPC_PREWARM_MS > 0 at load (GPU): a warm handle (N 32, H 8, 1 iteration) run that long before each gated release */
         static const struct { const char *name; int N, H, nd, ns, hn; } gmpc_modes[] = {
             {"m1", 256, 25, 1, 2, 5}, {"m2", 512, 25, 2, 2, 5}, {"m3", 1024, 25, 4, 2, 5},
-            {"light", 512, 16, 2, 2, 4}, {"middle", 1024, 16, 2, 2, 4}, {"heavy", 2048, 25, 4, 2, 5}, {"m3v3", 512, 25, 4, 2, 5}};
+            {"light", 512, 16, 2, 2, 4}, {"middle", 1024, 16, 2, 2, 4}, {"heavy", 2048, 25, 4, 2, 5}, {"m3v3", 512, 25, 4, 2, 5}, {"v4m1", 128, 25, 1, 2, 5}, {"v4m2", 256, 25, 2, 2, 5}, {"v4m3", 256, 25, 4, 2, 5}};
         int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1, hn = 4;
         char mode[32] = "";
         if (sscanf(line, "model %31s %15s %31s", m->name, ty, mode) == 3 && mode[0] >= 'a' && mode[0] <= 'z') {
