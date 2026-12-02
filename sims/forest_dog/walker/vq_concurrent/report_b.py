@@ -48,7 +48,8 @@ for cfg in ("light", "middle", "heavy"):
     out[f"mpc_{cfg}_alone"] = walker(f"B_mpc_{cfg}", f"mpc_{cfg}.table", ("mpc",))
     out[f"npu+mpc_{cfg}"] = walker(f"B_npumpc_{cfg}", f"npu_mpc_{cfg}.table", ("yolo", "da2", "clip", "vipl", "mpc"))
     out[f"npu+mpc_{cfg}+student_cpu"] = walker(f"B_conc_{cfg}", f"npu_mpc_{cfg}.table", ("yolo", "da2", "clip", "vipl", "mpc"))
-out["mpc_light_prewarm2"] = walker("B_mpc_light_pw", "mpc_light.table", ("mpc",))
+for k, r in (("mpc_light_10Hz", "B_mpc_light10"), ("mpc_light_10Hz_prewarm2", "B_mpc_light10_pw"), ("mpc_light_10Hz_prewarm12", "B_mpc_light10_pw12")):
+    out[k] = walker(r, "mpc_light10.table", ("mpc",))
 for cfg in ("light", "heavy"):
     p = f"{R}/B_mneon_{cfg}.gmpc"
     if os.path.exists(p):
