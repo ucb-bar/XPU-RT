@@ -424,12 +424,14 @@ static const xw_exec *g_ex;
 static const xw_platform *g_pf;
 
 static const xw_hooks *g_hk;               /* the run's hooks (request-driven tables: epoch_gate / entry_done) */
+int xw_stopping(void) { return atomic_load_explicit(&g_stop, memory_order_relaxed); }
+static inline int64_t walk_now(void) { return g_hk && g_hk->now ? g_hk->now(g_hk->ctx) : xw_os_now_ns(); }
 static void walk(xw_table *T, xw_walker *me, int t)
 {
     const xw_table_desc *D = T->d;
     const int h = me->slot, n = T->nlist[h];
     const int64_t H = T->H;
-    const int64_t t0 = T->t0;
+    const int64_t t0 = g_hk && g_hk->now ? 0 : T->t0;         /* virtual time starts at 0 */
     const int64_t margin = G->gate_margin_ns > xw_os_sleep_slack_ns() ? G->gate_margin_ns : xw_os_sleep_slack_ns();
     for (int ep = 0; ep < D->epochs; ep++) {
         if (g_hk && g_hk->epoch_gate && !g_hk->epoch_gate(g_hk->ctx, t, ep)) break;
@@ -450,13 +452,15 @@ static void walk(xw_table *T, xw_walker *me, int t)
             }
             int status = 0;
             const int64_t base = t0 + (int64_t)ep * H;
-            if (e->root && H > 0 && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
+            if (g_hk && g_hk->entry_gate) {
+                if (!g_hk->entry_gate(g_hk->ctx, T, e->id, ep, e->root && H > 0 ? base + r->start_ns : -1)) status = 3;
+            } else if (e->root && H > 0 && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
                 const int64_t gate = base + r->start_ns;
                 if (xw_os_now_ns() < gate - margin) sleep_until(gate - margin);
                 while (xw_os_now_ns() < gate && !atomic_load_explicit(&g_stop, memory_order_relaxed)) xw_os_relax();
             }
-            const int64_t st = xw_os_now_ns();
-            if (atomic_load_explicit(&g_stop, memory_order_relaxed)) status = 3;
+            const int64_t st = walk_now();
+            if (status || atomic_load_explicit(&g_stop, memory_order_relaxed)) status = 3;
             else if (atomic_load_explicit(&T->drop[e->job], memory_order_acquire) == v) status = 1;
             else if (G->shed && H > 0 && st + r->rem_ns > base + r->dl_ns) {
                 atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
@@ -464,7 +468,7 @@ static void walk(xw_table *T, xw_walker *me, int t)
             }
             if (status) {
                 if (tm) team_open(tm, tok, 1);
-                const int64_t en = xw_os_now_ns();
+                const int64_t en = walk_now();
                 if (g_hk && g_hk->entry_done) g_hk->entry_done(g_hk->ctx, T, e->id, ep, st, en, status);
                 publish(T, e->id, v);
                 record(T, me, e->id, ep, st, en, status);
@@ -481,7 +485,7 @@ static void walk(xw_table *T, xw_walker *me, int t)
                 t_team = &me->solo;
                 team_close(tm, tok);
             }
-            const int64_t en = xw_os_now_ns();
+            const int64_t en = walk_now();
             if (g_hk && g_hk->entry_done) g_hk->entry_done(g_hk->ctx, T, e->id, ep, st, en, 0);
             publish(T, e->id, v);
             record(T, me, e->id, ep, st, en, 0);
@@ -684,7 +688,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
             xw_os_wake32(&g_t0_word);
             const int64_t wstart = g_t0_ns + (int64_t)D->warm * H, wend = g_t0_ns + (int64_t)D->epochs * H;
             if (hooks && hooks->drive) hooks->drive(hooks->ctx, t, T);   /* request-driven: releases epochs */
-            if (H > 0) {
+            if (H > 0 && !(hooks && hooks->drive)) {
                 sleep_until(wstart);
                 if (hooks && hooks->window) hooks->window(hooks->ctx, t, 0);
                 sleep_until(wend);
@@ -692,7 +696,8 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
             }
             /* watchdog: raise stop at the duration (corun tables) or at the end + grace; abort if the drain does not
              * finish within kill_after of that (a hang must not keep FIFO threads on the cores) */
-            const int64_t stop_at = D->dur_s > 0 ? g_t0_ns + (int64_t)(D->dur_s * 1e9)
+            const int64_t stop_at = hooks && hooks->drive ? xw_os_now_ns() + (int64_t)(cfg->grace_s * 1e9)
+                                  : D->dur_s > 0 ? g_t0_ns + (int64_t)(D->dur_s * 1e9)
                                                  : (H > 0 ? wend + (int64_t)(cfg->grace_s * 1e9) : 0);
             const int64_t kill_at = stop_at ? stop_at + cfg->kill_after_ns : 0;
             for (;;) {

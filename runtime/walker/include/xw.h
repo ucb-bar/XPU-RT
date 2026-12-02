@@ -190,6 +190,12 @@ typedef struct xw_hooks {
     int (*epoch_gate)(void *ctx, int t, int ep);
     void (*drive)(void *ctx, int t, xw_table *T);
     void (*entry_done)(void *ctx, const xw_table *T, int e, int ep, int64_t st, int64_t en, int status);
+    /* Virtual time (lockstep with a simulator). now: the walk's clock (root gates, entry start / end, shedding; the
+     * table's t0 is 0 on it). entry_gate: the master calls it for every entry after the predecessor waits and before
+     * opening the entry's team (helpers stay parked); at_v = the root gate (base + start) or -1 for other entries; it
+     * returns 1 once the entry may start, 0 to skip it (status 3). When set it replaces the core's root gate. */
+    int64_t (*now)(void *ctx);
+    int (*entry_gate)(void *ctx, const xw_table *T, int e, int ep, int64_t at_v);
 } xw_hooks;
 
 /* build the run state of a description: resolve models, check every entry, build lists and teams. On error: prints
@@ -198,6 +204,8 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
 /* run tables in order with one walker per used slot; prints RESULT / MMSTAT lines; returns 0 or an error code */
 int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg,
            const xw_hooks *hooks);
+/* non-zero once the run's stop is raised (for hooks that wait) */
+int xw_stopping(void);
 
 /* ---- hosted helpers (xw_table_text.c; Linux and other hosted builds) --------------------------------------------- */
 /* parse an MMTABLE text file (versions 1-3); NULL on error (message printed) */
