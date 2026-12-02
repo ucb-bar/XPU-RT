@@ -158,7 +158,7 @@ build/legacy_k3: build/xw_interp_k3
 HX ?= ../htp
 AO ?= ../aocl/harness_adreno
 # the staged tree's htp host sources (the A9 pass-3 tree has no htp_fuse16.c; later trees add q8 / tf / dav4 / fd)
-HXX := $(foreach f,htp_rt htp_kern htp_fuse16 mbhtp_stub htp_q8 htp_tf htp_dav4 htp_fd htp_hexp htp_cut htp_reuse,$(if $(wildcard $(HX)/$(f).c),$(f),))
+HXX := $(foreach f,htp_rt htp_kern htp_fuse16 mbhtp_stub htp_q8 htp_tf htp_dav4 htp_fd htp_hexp htp_cut htp_reuse htp_hoist,$(if $(wildcard $(HX)/$(f).c),$(f),))
 VQA9F := -march=armv8.2-a+dotprod+fp16 -DMODELBLASTER_PLATFORM_LINUX -DXK_HTP -DXK_AOCL -DXK_QNN -I$(QNN_INC) -I$(HX)/sdkinc \
          -I$(HX) -I$(AO)/src -I $(ID)/compat
 VQA9L := $(RT)/mb_placement.c build/o_a9/*.o $(AO)/build/libaocl.a -L/home/arduino/vq/syslink -lcdsprpc -lOpenCL -lm -lpthread -ldl
