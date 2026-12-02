@@ -112,13 +112,16 @@ static void fo_group(cpu *C, int n0)
         V R[9];
         quat2mat(B.q, R);
         V t = VS(P[GP_T0] + (k + 1) * P[GP_DT]);
-        V rb = fo_reward_base(P, C->maps + 4, &B), rl = VS(0);
-        for (int L = 0; L < 4; L++) {
-            V foot[3];
-            fo_foot_world(L, R, B.p, q + 3 * L, foot);
-            rl += fo_reward_leg(L, P, C->maps, foot, t);
+        if (P[GP_COSTV1] > 0) racc += fo_reward_v1(P, C->maps, C->maps + 4, &B, q, t);
+        else {
+            V rb = fo_reward_base(P, C->maps + 4, &B), rl = VS(0);
+            for (int L = 0; L < 4; L++) {
+                V foot[3];
+                fo_foot_world(L, R, B.p, q + 3 * L, foot);
+                rl += fo_reward_leg(L, P, C->maps, foot, t);
+            }
+            racc += rl + rb;
         }
-        racc += rl + rb;
         if (C->traj && n0 <= N && N < n0 + 4) {
             int l = N - n0;
             float *o = C->traj + k * 37;

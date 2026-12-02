@@ -27,3 +27,17 @@ int py_plan(void *g, const float *state, const float *patch, float cx, float cy,
     return r;
 }
 void py_shift(void *g, float *nodes, int k) { gmpc_shift(g, nodes, k); }
+
+/* full-config open (same signature as the loco-hybrid gmpc_py_shim2.c py_open2):
+ * f = [dt, temp, hdf, tdf, sigma_scale, map_res, gait_amp, h_body, costv1, jlim] */
+#include "gmpc_idx.h"
+void *py_open2(int N, int H, int hnode, int nd, int nsub, int map_n, int threads, const float *f)
+{
+    gmpc_cfg c;
+    gmpc_default_cfg(&c, GMPC_FULL);
+    c.backend = GMPC_CPU; c.nsample = N; c.horizon = H; c.hnode = hnode; c.ndiffuse = nd; c.nsub = nsub; c.cpu_threads = threads;
+    c.dt = f[0]; c.temp = f[1]; c.horizon_diffuse_factor = f[2]; c.traj_diffuse_factor = f[3]; c.sigma_scale = f[4];
+    c.map_n = map_n; c.map_res = f[5];
+    c.params[GP_AMP] = f[6]; c.params[GP_HBODY] = f[7]; c.params[GP_COSTV1] = f[8]; c.params[GP_JLIM] = f[9];
+    return gmpc_open(&c);
+}

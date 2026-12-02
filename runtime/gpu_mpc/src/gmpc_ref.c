@@ -34,6 +34,7 @@ static REAL fo_reward(const float *P, const float *maps, const REAL *x, REAL t)
     Base B;
     for (int i = 0; i < 3; i++) { B.p[i] = x[i]; B.v[i] = x[19 + i]; B.w[i] = x[22 + i]; }
     for (int i = 0; i < 4; i++) B.q[i] = x[3 + i];
+    if (P[GP_COSTV1] > 0) return fo_reward_v1(P, maps, maps + 4, &B, x + 7, t);
     REAL r = fo_reward_base(P, maps + 4, &B), R[9];
     quat2mat(B.q, R);
     for (int L = 0; L < 4; L++) {

@@ -8,6 +8,7 @@
 //   GEN_FO_HIP  HIP: the filled-map height under the lane's hip
 //   GEN_SRBD    one SRBD tick: clip, step, reward RS
 // Build: g++ -O1 -std=c++17 -DGMPC_TRACE -I src -I tools/gen tools/gen/trace.cc -o build/trace && build/trace > src/gmpc_gen.h
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <sstream>
@@ -82,12 +83,17 @@ static std::string ref(int i)
 static void mark(int i, std::vector<char> &u) { if (i < 0 || u[i]) return; u[i] = 1; mark(g_nodes[i].a, u); mark(g_nodes[i].b, u); if (g_nodes[i].op == '?') mark(g_nodes[i].c, u); }
 
 struct Block { std::string name; std::vector<std::pair<std::string, int>> out; };
+static int g_order = 0;          // emission order: 0 trace (creation), 1 ASAP (by dependency depth), 2 ALAP (by height to the outputs)
 static void emit1(const Block &B, int first);
 static void emit(const Block &B, int first)
 {
     emit1(B, first);
     if (B.name.rfind("GEN_FO", 0) == 0 || B.name == "GEN_SRBD") {
         Block H = B; H.name += "_H"; g_half = true; emit1(H, first); g_half = false;
+    }
+    if (B.name.rfind("GEN_FO", 0) == 0) {     // order variants (same arithmetic): _D ASAP, _L ALAP
+        Block D = B; D.name += "_D"; g_order = 1; emit1(D, first);
+        Block A = B; A.name += "_L"; g_order = 2; emit1(A, first); g_order = 0;
     }
 }
 static void emit1(const Block &B, int first)
@@ -97,8 +103,23 @@ static void emit1(const Block &B, int first)
     std::ostringstream s;
     int nops = 0;
     s << "#define " << B.name << " \\\n{ \\\n";
+    // emission order
+    std::vector<int> ord, dpt(g_nodes.size(), 0), hgt(g_nodes.size(), 0);
     for (size_t i = first; i < g_nodes.size(); i++) {
         if (!used[i]) continue;
+        const TNode &n = g_nodes[i];
+        for (int a : {n.a, n.b, n.op == '?' ? n.c : -1}) if (a >= first) dpt[i] = std::max(dpt[i], dpt[a] + 1);
+        ord.push_back((int)i);
+    }
+    for (int k = (int)ord.size() - 1; k >= 0; k--) {        // height: longest path to a block output
+        const TNode &n = g_nodes[ord[k]];
+        for (int a : {n.a, n.b, n.op == '?' ? n.c : -1}) if (a >= first && used[a]) hgt[a] = std::max(hgt[a], hgt[ord[k]] + 1);
+    }
+    int maxh = 0;
+    for (int i : ord) maxh = std::max(maxh, hgt[i]);
+    if (g_order == 1) std::stable_sort(ord.begin(), ord.end(), [&](int x, int y) { return dpt[x] < dpt[y]; });
+    if (g_order == 2) std::stable_sort(ord.begin(), ord.end(), [&](int x, int y) { return maxh - hgt[x] < maxh - hgt[y]; });
+    for (int i : ord) {
         const TNode &n = g_nodes[i];
         std::string a = n.a >= 0 ? ref(n.a) : "", b = n.b >= 0 ? ref(n.b) : "";
         switch (n.op) {
@@ -129,7 +150,19 @@ static void emit1(const Block &B, int first)
     for (size_t k = 0; k < B.out.size(); k++) s << "    const float o" << k << " = (float)" << ref(B.out[k].second) << "; \\\n";
     for (size_t k = 0; k < B.out.size(); k++) s << "    " << B.out[k].first << " = o" << k << "; \\\n";
     s << "}\n";
-    printf("/* %s: %d operations */\n%s\n", B.name.c_str(), nops, s.str().c_str());
+    // critical path (longest dependency chain, every operation 1; map reads count 1) and ILP = operations / path
+    std::vector<int> dep(g_nodes.size(), 0);
+    int path = 0;
+    for (size_t i = first; i < g_nodes.size(); i++) {
+        if (!used[i]) continue;
+        const TNode &n = g_nodes[i];
+        if (n.op == 'k' || n.op == 'i') continue;
+        int d = 0;
+        for (int a : {n.a, n.b, n.op == '?' ? n.c : -1}) if (a >= first && a >= 0) d = std::max(d, dep[a]);
+        dep[i] = d + (n.op == 'e' ? 0 : 1);
+        path = std::max(path, dep[i]);
+    }
+    printf("/* %s: %d operations, critical path %d, ILP %.1f */\n%s\n", B.name.c_str(), nops, path, path ? (double)nops / path : 0.0, s.str().c_str());
 }
 
 static std::string nm(const char *p, int i) { return std::string(p) + std::to_string(i); }
@@ -207,6 +240,17 @@ int main()
         V rl = fo_reward_leg(-1, nullptr, 0, foot, tin("TT"));
         V rb = fo_reward_base_h(nullptr, &B, tin("HSUM"));
         Block b{"GEN_FO_RW", {{"RL", rl.id}, {"RB", rb.id}}};
+        emit(b, first);
+    }
+    /* ---- round-1 reward (GP_COSTV1): the lane's leg terms RL and the base terms RB */
+    {
+        int first = (int)g_nodes.size(); g_hash.clear();
+        Base B; base_in(B);
+        V q[3];
+        for (int i = 0; i < 3; i++) q[i] = tin(nm("q", i));
+        V rl = fo_reward_v1_leg(-1, nullptr, 0, 1, &B, q, tin("TT"));
+        V rb = fo_reward_v1_base(nullptr, 0, &B);
+        Block b{"GEN_FO_RW1", {{"RL", rl.id}, {"RB", rb.id}}};
         emit(b, first);
     }
     /* ---- the lane's hip lookup (filled map) */
