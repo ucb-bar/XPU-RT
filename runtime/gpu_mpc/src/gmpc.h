@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 enum { GMPC_SRBD = 0, GMPC_FULL = 1 };
-enum { GMPC_GPU = 0, GMPC_CPU = 1 };
+enum { GMPC_GPU = 0, GMPC_CPU = 1, GMPC_SPLIT = 2 };     /* GMPC_SPLIT (idle-opt): CPU team + GPU per iteration, gmpc_split.c */
 #define GMPC_NP 72          /* parameter vector length (indices GP_* in gmpc_idx.h) */
 #define GMPC_NU 12
 #define GMPC_MAXHN 8
@@ -91,6 +91,7 @@ int gmpc_last_samples(gmpc *g, float *rew, float *Ys);
 /* backends (gmpc_open dispatches on cfg->backend) */
 gmpc *gmpc_gpu_open(const gmpc_cfg *c);
 gmpc *gmpc_cpu_open(const gmpc_cfg *c);
+gmpc *gmpc_split_open(const gmpc_cfg *c);
 int gmpc_gpu_probe(const gmpc_cfg *c);
 /* vq-integ: CPU backend with an external fork-join (e.g. the XPU-RT walker's team): par(pctx, n, body, arg) must call
  * body(arg, i0, i1) over a partition of [0, n) and return when all parts are done. NULL restores the own workers. */

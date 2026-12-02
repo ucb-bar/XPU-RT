@@ -33,6 +33,14 @@ typedef struct {
     size_t groll, lroll, gupd, lupd, gmaps;
     int wg, uwg, ch, nchunk, wait;
     double build_ms;
+    /* idle-opt split mode (gmpc_split.c): rollouts of samples [0, ng) per call, rewards / samples / flag host-visible */
+    int split, sseq, ywrite, verify, vng, vprint, swait, fverify;
+    cl_event slast;
+    long vbad, vn;
+    cl_mem sfl;
+    volatile int *sfp;
+    float *rewp, *Ysp;
+    float ybs[2][(GMPC_MAXHN + 1) * 12], sP[GMPC_NP];
 } gpu;
 #define CK(e, what) do { cl_int _e = (e); if (_e) { fprintf(stderr, "gmpc: %s: OpenCL error %d\n", what, _e); return -1; } } while (0)
 #define CKN(e, what) do { cl_int _e = (e); if (_e) { fprintf(stderr, "gmpc: %s: OpenCL error %d\n", what, _e); goto fail; } } while (0)
@@ -101,6 +109,16 @@ static int gpu_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     } else clFinish(G->q);
     memcpy(out->nodes, G->hp, NK * 4);
     float info[3] = {G->hp[NK], G->hp[NK + 1], G->hp[NK + 2]};
+    if (G->fverify) {     /* idle-opt GMPC_FLAG_VERIFY=1 (debug): nodes / info seen at the flag vs an explicit read after clFinish */
+        float b[(GMPC_MAXHN + 1) * 12 + 3];
+        clFinish(G->q);
+        clEnqueueReadBuffer(G->q, G->hout, CL_TRUE, 0, (NK + 3) * 4, b, 0, NULL, NULL);
+        long bad = 0;
+        for (int i = 0; i < NK; i++) bad += memcmp(out->nodes + i, b + i, 4) != 0;
+        for (int i = 0; i < 3; i++) bad += memcmp(info + i, b + NK + i, 4) != 0;
+        G->vbad += bad; G->vn += NK + 3;
+        if (bad && G->vprint++ < 5) fprintf(stderr, "gmpc: flag verify: %ld of %d values differ at the flag (seq %d)\n", bad, NK + 3, seqv);
+    }
     if (out->traj) memcpy(out->traj, G->tp, (size_t)H * ns * 4);
     out->t_wall_ms = gmpc_now_ms() - t0;
     clWaitForEvents(1, &e1);
@@ -138,6 +156,95 @@ static int gpu_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     return 0;
 }
 
+/* ---- idle-opt split mode (CPU+GPU, gmpc_split.c). Per plan: gmpc_gpu_split_begin (dynamic block, k_maps); per annealing
+ * iteration: gmpc_gpu_split_iter (nodes, one rollout launch over samples [0, ng), flush) and gmpc_gpu_split_wait (poll
+ * the host-visible flag the last work-group writes). Nodes: GMPC_SPLIT_YWRITE=1 (default) a non-blocking write command
+ * into the iteration's node buffer, 0 a store into a persistently mapped host-visible buffer (no command). */
+int gmpc_gpu_split_begin(struct gmpc *g, const gmpc_input *in)
+{
+    gpu *G = (gpu *)g->impl;
+    float *P = G->sP;      /* kept in the handle: the non-blocking write reads it later */
+    memcpy(P, g->P, sizeof G->sP);
+    P[GP_CX] = in->cx; P[GP_CY] = in->cy; P[GP_VX] = in->vx; P[GP_WZ] = in->wz; P[GP_SVY] = in->vy;
+    P[GP_HC] = cosf(in->heading); P[GP_HS] = sinf(in->heading); P[GP_T0] = in->t0; P[GP_SZREF] = in->zref;
+    CK(clEnqueueWriteBuffer(G->q, G->Pb, CL_FALSE, 0, sizeof G->sP, P, 0, NULL, NULL), "write P");
+    CK(clEnqueueWriteBuffer(G->q, G->x0, CL_FALSE, 0, 37 * 4, in->state, 0, NULL, NULL), "write x0");
+    CK(clEnqueueWriteBuffer(G->q, G->patch, CL_FALSE, 0, (size_t)g->c.map_n * g->c.map_n * 4, in->patch, 0, NULL, NULL), "write patch");
+    CK(clEnqueueNDRangeKernel(G->q, G->kmaps, 1, NULL, &G->gmaps, NULL, 0, NULL, NULL), "k_maps");
+    return 0;
+}
+
+int gmpc_gpu_split_iter(struct gmpc *g, const float *Yb, unsigned seed, int it, int ng, void **ev)
+{
+    gpu *G = (gpu *)g->impl;
+    int K = g->HN + 1, seqv = ++G->sseq;
+    cl_mem yi = G->Yb[it & 1];
+    if (G->ywrite) {
+        memcpy(G->ybs[it & 1], Yb, K * 48);
+        CK(clEnqueueWriteBuffer(G->q, yi, CL_FALSE, 0, K * 48, G->ybs[it & 1], 0, NULL, NULL), "write nodes");
+    } else {
+        yi = G->hout;      /* mapped node buffer (no k_upd in split mode) */
+        memcpy(G->hp, Yb, K * 48);
+    }
+    size_t gs = (size_t)((4 * ng + G->wg - 1) / G->wg) * G->wg;
+    G->vng = ng;
+    CK(clSetKernelArg(G->kroll, 4, sizeof(cl_mem), &yi), "arg");
+    CK(clSetKernelArg(G->kroll, 10, sizeof seed, &seed), "arg");
+    CK(clSetKernelArg(G->kroll, 11, sizeof it, &it), "arg");
+    CK(clSetKernelArg(G->kroll, 12, sizeof ng, &ng), "arg");
+    CK(clSetKernelArg(G->kroll, 15, sizeof seqv, &seqv), "arg");
+    CK(clEnqueueNDRangeKernel(G->q, G->kroll, 1, NULL, &gs, &G->lroll, 0, NULL, (cl_event *)ev), "roll");
+    G->slast = *(cl_event *)ev;
+    clFlush(G->q);
+    return seqv;
+}
+
+/* poll the flag; rew / Ys: the mapped host-visible arrays (rows [0, ng) valid). 0 ok, 1 = fell back to clFinish */
+int gmpc_gpu_split_wait(struct gmpc *g, int seqv, const float **rew, const float **Ys)
+{
+    gpu *G = (gpu *)g->impl;
+    int fb = 0;
+    double tl = gmpc_now_ms() + 2000;
+    /* GMPC_SPLIT_WAIT: 0 the flag only (other work-groups' lines can still be in flight: measured), 1 spin on the
+     * rollout event's status, 2 the flag then the event status, 3 clFinish */
+    if (G->swait == 0 || G->swait == 2)
+        while (*G->sfp != seqv) if (gmpc_now_ms() > tl) { G->nflag_fallback++; clFinish(G->q); fb = 1; break; }
+    if (G->swait == 1 || G->swait == 2) {
+        cl_int st = CL_QUEUED;
+        while (st != CL_COMPLETE) clGetEventInfo(G->slast, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof st, &st, NULL);
+    }
+    if (G->swait == 3) clFinish(G->q);
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    *rew = G->rewp; *Ys = G->Ysp;
+    if (G->verify) {      /* GMPC_SPLIT_VERIFY=1: values seen at the flag vs an explicit read after clFinish */
+        size_t nr = (size_t)G->vng, ny = nr * (g->HN + 1) * 12;
+        float *a = malloc((nr + ny) * 4), *b = malloc((nr + ny) * 4);
+        memcpy(a, G->rewp, nr * 4); memcpy(a + nr, G->Ysp, ny * 4);
+        clFinish(G->q);
+        clEnqueueReadBuffer(G->q, G->rew, CL_TRUE, 0, nr * 4, b, 0, NULL, NULL);
+        clEnqueueReadBuffer(G->q, G->Ys, CL_TRUE, 0, ny * 4, b + nr, 0, NULL, NULL);
+        long bad = 0;
+        for (size_t i = 0; i < nr + ny; i++) bad += memcmp(a + i, b + i, 4) != 0;
+        G->vbad += bad; G->vn += nr + ny;
+        if (bad && G->vprint++ < 5) fprintf(stderr, "gmpc: split verify: %ld of %zu values differ at the flag (seq %d)\n", bad, nr + ny, seqv);
+        free(a); free(b);
+    }
+    return fb;
+}
+
+/* device timestamps of a split rollout event (ms): queued -> start, start -> end; releases the event */
+void gmpc_gpu_split_evtimes(void *ev, double *pre, double *dev)
+{
+    cl_event e = (cl_event)ev;
+    cl_ulong q = 0, s = 0, en = 0;
+    clWaitForEvents(1, &e);
+    clGetEventProfilingInfo(e, CL_PROFILING_COMMAND_QUEUED, sizeof q, &q, NULL);
+    clGetEventProfilingInfo(e, CL_PROFILING_COMMAND_START, sizeof s, &s, NULL);
+    clGetEventProfilingInfo(e, CL_PROFILING_COMMAND_END, sizeof en, &en, NULL);
+    *pre = ((double)s - (double)q) * 1e-6; *dev = ((double)en - (double)s) * 1e-6;
+    clReleaseEvent(e);
+}
+
 static int gpu_last(struct gmpc *g, float *rew, float *Ys)
 {
     gpu *G = (gpu *)g->impl;
@@ -159,10 +266,15 @@ static void gpu_close(struct gmpc *g)
         fprintf(stderr, "gmpc: PROF per plan (ms): maps %.3f rollouts %.3f updates %.3f (%ld plans)\n", G->pt[0] / G->pn, G->pt[1] / G->pn, G->pt[2] / G->pn, G->pn);
     if (G) {
         cl_mem *m[] = {&G->Pb, &G->x0, &G->patch, &G->img, &G->imgb, &G->Yb[0], &G->Yb[1], &G->Bm, &G->sig, &G->Ys, &G->rew, &G->traj,
-                       &G->part, &G->cnt, &G->hout, &G->con, &G->pf};
+                       &G->part, &G->cnt, &G->hout, &G->con, &G->pf, &G->sfl};
         if (G->hp) clEnqueueUnmapMemObject(G->q, G->hout, G->hp, 0, NULL, NULL);
         if (G->tp) clEnqueueUnmapMemObject(G->q, G->traj, G->tp, 0, NULL, NULL);
+        if (G->rewp) clEnqueueUnmapMemObject(G->q, G->rew, G->rewp, 0, NULL, NULL);
+        if (G->Ysp) clEnqueueUnmapMemObject(G->q, G->Ys, G->Ysp, 0, NULL, NULL);
+        if (G->sfp) clEnqueueUnmapMemObject(G->q, G->sfl, (void *)G->sfp, 0, NULL, NULL);
         if (G->q) clFinish(G->q);
+        if (G->fverify) fprintf(stderr, "gmpc: flag verify: %ld of %ld values differed at the flag\n", G->vbad, G->vn);
+        if (G->verify) fprintf(stderr, "gmpc: split verify: %ld of %ld values differed at the flag\n", G->vbad, G->vn);
         if (G->nflag_fallback && getenv("GMPC_VERBOSE")) fprintf(stderr, "gmpc: %ld flag-wait fallbacks\n", G->nflag_fallback);
         for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++) if (*m[i]) clReleaseMemObject(*m[i]);
         if (G->kroll) clReleaseKernel(G->kroll);
@@ -242,7 +354,9 @@ int gmpc_gpu_probe(const gmpc_cfg *c)
     return 0;
 }
 
-gmpc *gmpc_gpu_open(const gmpc_cfg *c)
+gmpc *gmpc_gpu_open2(const gmpc_cfg *c, int split);
+gmpc *gmpc_gpu_open(const gmpc_cfg *c) { return gmpc_gpu_open2(c, 0); }
+gmpc *gmpc_gpu_open2(const gmpc_cfg *c, int split)
 {
     struct gmpc *g = calloc(1, sizeof *g);
     gpu *G = calloc(1, sizeof *G);
@@ -283,6 +397,13 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
     if (getenv("GMPC_OPTS")) o += sprintf(o, " %s", getenv("GMPC_OPTS"));
     if (getenv("GMPC_PROBE_BUILD")) o += sprintf(o, " -DPROBE");
     G->ilp2 = full && getenv("GMPC_ILP2") && atoi(getenv("GMPC_ILP2"));
+    G->split = split;
+    if (split && (!full || G->ilp2)) { fprintf(stderr, "gmpc: split mode needs the full-order one-sample kernel\n"); free(opts); goto fail; }
+    if (split) o += sprintf(o, " -DSPLIT=1");
+    G->fverify = !split && getenv("GMPC_FLAG_VERIFY") && atoi(getenv("GMPC_FLAG_VERIFY"));
+    G->swait = split && getenv("GMPC_SPLIT_WAIT") ? atoi(getenv("GMPC_SPLIT_WAIT")) : 0;
+    G->ywrite = !getenv("GMPC_SPLIT_YWRITE") || atoi(getenv("GMPC_SPLIT_YWRITE"));
+    G->verify = split && getenv("GMPC_SPLIT_VERIFY") && atoi(getenv("GMPC_SPLIT_VERIFY"));
     if (G->ilp2) o += sprintf(o, " -DFO_ILP2=1");
     char *m1 = inline_includes(gmpc_model_h_src);
     const char *srcs[3] = {m1, gmpc_gen_h_src, gmpc_cl_src};
@@ -312,8 +433,18 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
     memset(G->hp, 0, (NK + 8) * 4);
     G->Bm = clCreateBuffer(G->ctx, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, (size_t)H * K * 4, g->Bf, &e); CKN(e, "buf");
     G->sig = clCreateBuffer(G->ctx, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, sizeof g->sig, g->sig, &e); CKN(e, "buf");
+    if (split) {          /* host-visible, persistently mapped: the host reads the GPU's rewards / samples after the flag */
+        G->Ys = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, (size_t)N1 * NK * 4 + 64, NULL, &e); CKN(e, "buf");
+        G->Ysp = clEnqueueMapBuffer(G->q, G->Ys, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, 0, (size_t)N1 * NK * 4, 0, NULL, NULL, &e); CKN(e, "map");
+        G->rew = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, (size_t)N1 * 4, NULL, &e); CKN(e, "buf");
+        G->rewp = clEnqueueMapBuffer(G->q, G->rew, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, 0, (size_t)N1 * 4, 0, NULL, NULL, &e); CKN(e, "map");
+        G->sfl = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, 64, NULL, &e); CKN(e, "buf");
+        G->sfp = clEnqueueMapBuffer(G->q, G->sfl, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, 0, 64, 0, NULL, NULL, &e); CKN(e, "map");
+        *G->sfp = 0;
+    } else {
     G->Ys = mk(G, (size_t)N1 * NK * 4 + 64, &e); CKN(e, "buf");     /* + 64 B: OCC_PROBE counters */
     G->rew = mk(G, (size_t)N1 * 4, &e); CKN(e, "buf");
+    }
     G->traj = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, (size_t)H * 37 * 4, NULL, &e); CKN(e, "buf");
     G->tp = clEnqueueMapBuffer(G->q, G->traj, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, 0, (size_t)H * 37 * 4, 0, NULL, NULL, &e); CKN(e, "map");
     G->part = mk(G, (size_t)G->nchunk * (NK + 1) * 4, &e); CKN(e, "buf");
@@ -336,6 +467,10 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
         /* k_fo_roll(P, mapa, mapb, x0, Yb, Bm, sig, Ys, rew, traj, seed, it) */
         cl_mem a[] = {G->Pb, G->img, G->imgb, G->x0, G->Yb[0], G->Bm, G->sig, G->Ys, G->rew, G->traj};
         for (int i = 0; i < 10; i++) CKN(clSetKernelArg(G->kroll, i, sizeof(cl_mem), &a[i]), "arg");
+        if (split) {      /* k_fo_roll(..., seed, it, nend, scnt, sflag, seqv) */
+            CKN(clSetKernelArg(G->kroll, 13, sizeof(cl_mem), &G->cnt), "arg");
+            CKN(clSetKernelArg(G->kroll, 14, sizeof(cl_mem), &G->sfl), "arg");
+        }
         int nw = G->ilp2 ? (N1 + 1) / 2 : N1;      /* GMPC_ILP2: two samples per work-item (opt-in) */
         G->groll = (size_t)((4 * nw + G->wg - 1) / G->wg) * G->wg;
     } else {

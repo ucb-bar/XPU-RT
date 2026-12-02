@@ -262,7 +262,11 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
 __kernel FO_ATTR
 void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only image2d_t mapb, __global const float *x0,
                __global const float *Yb, __global const float *Bm, __global const float *sig, __global float *Ys,
-               __global float *rew, __global float *traj, unsigned seed, int it)
+               __global float *rew, __global float *traj, unsigned seed, int it
+#if SPLIT
+               , int nend, volatile __global atomic_int *scnt, __global int *sflag, int seqv
+#endif
+               )
 {
     __local float xch[WG * XS];
 #if FO_WLOCAL
@@ -272,7 +276,13 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
     __local float yl[K * 3 * WG];
 #endif
     const int lid = get_local_id(0), gid = get_global_id(0);
+#if SPLIT
+    /* idle-opt split mode (CPU+GPU): this launch evaluates samples [0, nend), nend <= NSAMP (the CPU team runs the rest,
+     * including the mean sample) */
+    const int L = gid & 3, n0 = gid >> 2, act = n0 < nend, n = act ? n0 : NSAMP;
+#else
     const int L = gid & 3, n0 = gid >> 2, act = n0 <= NSAMP, n = act ? n0 : NSAMP;
+#endif
 #if OCC_PROBE
     volatile __global atomic_int *occ = (volatile __global atomic_int *)(Ys + (size_t)(NSAMP + 1) * NK);
     if (lid == 0) { int a = atomic_fetch_add_explicit(occ, 1, memory_order_relaxed, memory_scope_device) + 1;
@@ -408,6 +418,32 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
 #endif
     if (L == 0 && act)
         rew[n] = (xch[xb0] + xch[xb0 + XS] + xch[xb0 + 2 * XS] + xch[xb0 + 3 * XS]) * (1.0f / HZ);
+#if SPLIT
+#ifndef SPLIT_SCOPE
+#define SPLIT_SCOPE 1      /* all-SVM-devices fences: with device scope the host saw the flag before other groups' lines (measured) */
+#endif
+    /* split mode: rewards / samples go to host-visible buffers; the last work-group to finish (device-scope counter, as
+     * k_upd) publishes seqv to the host-visible flag, which the host polls (no clFinish) */
+#if SPLIT_SCOPE == 1
+    atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_svm_devices);
+#elif SPLIT_SCOPE == 2
+    atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_devices);
+#else
+    atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_device);
+#endif
+    barrier(CLK_GLOBAL_MEM_FENCE | CLK_LOCAL_MEM_FENCE);
+    if (lid == 0 && atomic_fetch_add_explicit(scnt, 1, memory_order_acq_rel, memory_scope_device) == (int)get_num_groups(0) - 1) {
+        atomic_store_explicit(scnt, 0, memory_order_relaxed, memory_scope_device);
+#if SPLIT_SCOPE == 1
+        atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_acq_rel, memory_scope_all_svm_devices);
+#elif SPLIT_SCOPE == 2
+        atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_acq_rel, memory_scope_all_devices);
+#else
+        atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_acq_rel, memory_scope_device);
+#endif
+        ((volatile __global int *)sflag)[0] = seqv;
+    }
+#endif
 }
 #endif /* FO_ILP2 */
 #else
@@ -602,7 +638,13 @@ void k_upd(__global const float *rew, __global const float *Ys, __global float *
     if (lid == 0) { Yout[NK] = mean; Yout[NK + 1] = rew[NSAMP]; Yout[NK + 2] = sd; atomic_store_explicit(cnt, 0, memory_order_relaxed, memory_scope_device); }
     barrier(CLK_GLOBAL_MEM_FENCE);
     if (lid == 0) {
+#if UPD_SCOPE == 1      /* idle-opt (opt-in): all-SVM-devices scope, so the host never sees the flag before the nodes */
+        atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_svm_devices);
+#elif UPD_SCOPE == 2
+        atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_devices);
+#else
         atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_device);
+#endif
         ((volatile __global int *)Yout)[NK + 3] = seqv;
     }
 }
