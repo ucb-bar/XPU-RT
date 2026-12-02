@@ -182,6 +182,14 @@ typedef struct xw_hooks {
     void (*window)(void *ctx, int t, int which);
     /* table t drained: write its trace (records in T->rec) before the RESULT line */
     void (*table_done)(void *ctx, int t, const xw_table *T);
+    /* Request-driven tables (serving; hyper_ms 0). epoch_gate: every walker calls it before epoch ep of table t; it
+     * returns 1 once the epoch may start, 0 to end the table (the walker leaves its walk). drive: the main thread
+     * calls it after t0 of table t; it releases epochs (through its epoch_gate) and returns when no more will be
+     * released, then the drain / watchdog follows. entry_done: the master of entry e, after it ran (status 0) or
+     * was skipped (status 1-3), before its done stamp is published. NULL: time-triggered tables as before. */
+    int (*epoch_gate)(void *ctx, int t, int ep);
+    void (*drive)(void *ctx, int t, xw_table *T);
+    void (*entry_done)(void *ctx, const xw_table *T, int e, int ep, int64_t st, int64_t en, int status);
 } xw_hooks;
 
 /* build the run state of a description: resolve models, check every entry, build lists and teams. On error: prints

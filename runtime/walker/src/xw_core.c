@@ -423,7 +423,8 @@ static void record(xw_table *T, xw_walker *me, int e, int ep, int64_t st, int64_
 static const xw_exec *g_ex;
 static const xw_platform *g_pf;
 
-static void walk(xw_table *T, xw_walker *me)
+static const xw_hooks *g_hk;               /* the run's hooks (request-driven tables: epoch_gate / entry_done) */
+static void walk(xw_table *T, xw_walker *me, int t)
 {
     const xw_table_desc *D = T->d;
     const int h = me->slot, n = T->nlist[h];
@@ -431,6 +432,7 @@ static void walk(xw_table *T, xw_walker *me)
     const int64_t t0 = T->t0;
     const int64_t margin = G->gate_margin_ns > xw_os_sleep_slack_ns() ? G->gate_margin_ns : xw_os_sleep_slack_ns();
     for (int ep = 0; ep < D->epochs; ep++) {
+        if (g_hk && g_hk->epoch_gate && !g_hk->epoch_gate(g_hk->ctx, t, ep)) break;
         const uint32_t v = (uint32_t)ep + 1;
         for (int k = 0; k < n; k++) {
             const xw_item *it = &T->list[h][k];
@@ -463,6 +465,7 @@ static void walk(xw_table *T, xw_walker *me)
             if (status) {
                 if (tm) team_open(tm, tok, 1);
                 const int64_t en = xw_os_now_ns();
+                if (g_hk && g_hk->entry_done) g_hk->entry_done(g_hk->ctx, T, e->id, ep, st, en, status);
                 publish(T, e->id, v);
                 record(T, me, e->id, ep, st, en, status);
                 continue;
@@ -479,6 +482,7 @@ static void walk(xw_table *T, xw_walker *me)
                 team_close(tm, tok);
             }
             const int64_t en = xw_os_now_ns();
+            if (g_hk && g_hk->entry_done) g_hk->entry_done(g_hk->ctx, T, e->id, ep, st, en, 0);
             publish(T, e->id, v);
             record(T, me, e->id, ep, st, en, 0);
         }
@@ -541,7 +545,7 @@ static void walker_body(xw_walker *me)
         t_last_block = xw_os_now_ns();
         t_breaths = 0;
         const int64_t c0 = xw_os_thread_cpu_ns();
-        walk(g_tabs[t], me);
+        walk(g_tabs[t], me, t);
         me->cnt.cpu_ms = (double)(xw_os_thread_cpu_ns() - c0) / 1e6;
         me->cnt.breaths = t_breaths;
         atomic_fetch_add_explicit(&g_fin, 1, memory_order_seq_cst);
@@ -585,6 +589,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
            const xw_hooks *hooks)
 {
     G = cfg;
+    g_hk = hooks;
     g_ex = ex;
     g_pf = pf;
     g_tabs = tabs;
@@ -669,7 +674,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
             t_last_block = xw_os_now_ns();
             t_breaths = 0;
             const int64_t c0 = xw_os_thread_cpu_ns();
-            walk(T, me);
+            walk(T, me, t);
             me->cnt.cpu_ms = (double)(xw_os_thread_cpu_ns() - c0) / 1e6;
             me->cnt.breaths = t_breaths;
         } else {
@@ -678,6 +683,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
             atomic_store_explicit(&g_t0_word, (uint32_t)t + 1, memory_order_seq_cst);
             xw_os_wake32(&g_t0_word);
             const int64_t wstart = g_t0_ns + (int64_t)D->warm * H, wend = g_t0_ns + (int64_t)D->epochs * H;
+            if (hooks && hooks->drive) hooks->drive(hooks->ctx, t, T);   /* request-driven: releases epochs */
             if (H > 0) {
                 sleep_until(wstart);
                 if (hooks && hooks->window) hooks->window(hooks->ctx, t, 0);

@@ -30,6 +30,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "xw_serve_proto.h"
 #if defined(__linux__)
 #include <linux/futex.h>
 #include <sys/syscall.h>
@@ -967,8 +969,219 @@ static void walker_flags(int argc, char **argv)
     { extern int mbpi_pool_mode; mbpi_pool_mode = 1; }
 }
 
+/* ---- mm --serve SPEC: request-driven epochs for the forest_dog loop (XPU-RT sims/forest_dog, vipcl.py --board) ------
+ * Every request group of the board protocol (xw_serve_proto.h) is one epoch of the table (hyper_ms 0: no gates); the
+ * nodes the group does not ask for are dropped for that epoch, so the walker runs the asked-for nodes exactly as the
+ * XPU-RT schedule places them. SPEC lines:
+ *   serve WIRE in N T:DIMS[*SCALE].. out M T:DIMS.. models M1[,M2..]
+ * The wire inputs (scaled) are the first elements of each listed model's input record (the rest of the record, e.g. a
+ * CLIPSeg prompt embedding, stays as loaded); the reply is the listed models' graph outputs concatenated. A request
+ * group asking for a wire model twice is split into consecutive epochs. Per entry a K3MMTRACE line (stderr), per
+ * request a K3MMREQ line. */
+typedef struct {
+    char name[32];
+    int nin, nout, nm, mi[8];
+    xws_tensor in[XWS_MAXT], out[XWS_MAXT];
+    int64_t win_n, wout_n;
+    float *buf;
+    uint16_t *wout;
+} sv_wire;
+static sv_wire g_sv[16];
+static int g_nsv;
+static int g_serve;                         /* --serve given */
+static _Atomic uint32_t g_sv_rel;           /* epochs released */
+static _Atomic uint32_t g_sv_end;           /* input closed */
+static int64_t *g_sv_st, *g_sv_en;          /* per entry: start / end ns of its last epoch, set before its publish */
+static int16_t *g_sv_stat;
+
+static void serve_load(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) die("cannot open", path);
+    char line[4096];
+    while (fgets(line, sizeof line, f)) {
+        char *tok[64];
+        int nt = 0;
+        for (char *sv, *c = strtok_r(line, " \t\r\n", &sv); c && nt < 64; c = strtok_r(NULL, " \t\r\n", &sv)) tok[nt++] = c;
+        if (!nt || tok[0][0] == '#' || strcmp(tok[0], "serve")) continue;
+        if (g_nsv == 16) die("too many serve lines", path);
+        sv_wire *v = &g_sv[g_nsv++];
+        snprintf(v->name, sizeof v->name, "%s", tok[1]);
+        int i = 2;
+        if (i >= nt || strcmp(tok[i++], "in")) die("serve: expected in", path);
+        v->nin = atoi(tok[i++]);
+        for (int j = 0; j < v->nin; j++) { xws_parse_tensor(&v->in[j], tok[i++]); v->win_n += v->in[j].n; }
+        if (i >= nt || strcmp(tok[i++], "out")) die("serve: expected out", path);
+        v->nout = atoi(tok[i++]);
+        for (int j = 0; j < v->nout; j++) { xws_parse_tensor(&v->out[j], tok[i++]); v->wout_n += v->out[j].n; }
+        if (i + 1 >= nt || strcmp(tok[i++], "models")) die("serve: expected models", path);
+        for (char *sv, *c = strtok_r(tok[i], ",", &sv); c; c = strtok_r(NULL, ",", &sv)) {
+            const int mi = ex_model_index(NULL, c);
+            if (mi < 0 || strcmp(g_models[mi].name, c)) xws_die("serve: no model", c);
+            v->mi[v->nm++] = mi;
+        }
+        int64_t gout = 0;
+        for (int k = 0; k < v->nm; k++) {
+            mm_model *m = &g_models[v->mi[k]];
+            mbpi_graph *G = &m->g[0][0];
+            int64_t gin = 0;
+            if (m->type != MT_RUN) xws_die("serve: only run models:", m->name);
+            for (int t = 0; t < G->n_in; t++) {
+                if (G->t[G->inputs[t]].dtype != DT_F32) xws_die("serve: input not fp32:", m->name);
+                gin += G->t[G->inputs[t]].nelem;
+            }
+            for (int t = 0; t < G->n_out; t++) {
+                if (G->t[G->outputs[t]].dtype != DT_F32) xws_die("serve: output not fp32:", m->name);
+                gout += G->t[G->outputs[t]].nelem;
+            }
+            if (gin < v->win_n) xws_die("serve: graph has fewer input elements than the wire inputs:", m->name);
+        }
+        if (gout != v->wout_n) xws_die("serve: the listed models' outputs differ from the wire outputs of", v->name);
+        v->buf = malloc((size_t)(v->win_n > v->wout_n ? v->win_n : v->wout_n) * 4);
+        v->wout = malloc((size_t)v->wout_n * 2);
+    }
+    fclose(f);
+    if (!g_nsv) die("no serve lines", path);
+}
+
+static int hk_epoch_gate(void *c, int t, int ep)
+{
+    (void)c; (void)t;
+    const uint32_t need = (uint32_t)ep + 1;
+    for (;;) {
+        const uint32_t r = atomic_load_explicit(&g_sv_rel, memory_order_seq_cst);
+        if (r >= need) return 1;
+        if (atomic_load_explicit(&g_sv_end, memory_order_seq_cst)) return 0;
+        fx_wait(&g_sv_rel, r, 2000000);
+    }
+}
+
+static void hk_entry_done(void *c, const xw_table *T, int e, int ep, int64_t st, int64_t en, int status)
+{
+    (void)c; (void)T; (void)ep;
+    g_sv_st[e] = st;
+    g_sv_en[e] = en;
+    g_sv_stat[e] = (int16_t)status;
+}
+
+typedef struct { uint32_t id; int w; uint16_t *in; } sv_req;
+
+static void serve_epoch(xw_table *T, const int *jm, uint32_t v, sv_req *r, int nr)
+{
+    const xw_table_desc *D = T->d;
+    uint8_t present[MM_MAXM] = {0};
+    for (int q = 0; q < nr; q++)
+        for (int k = 0; k < g_sv[r[q].w].nm; k++) present[g_sv[r[q].w].mi[k]] = 1;
+    for (int j = 0; j < D->njobs; j++) atomic_store_explicit(&T->drop[j], present[jm[j]] ? 0 : v, memory_order_release);
+    for (int q = 0; q < nr; q++) {               /* stage the inputs into each listed model's input record */
+        sv_wire *s = &g_sv[r[q].w];
+        xws_h2f(r[q].in, s->buf, s->win_n);
+        int64_t o = 0;
+        for (int t = 0; t < s->nin; t++) {
+            if (s->in[t].scale != 1.0f)
+                for (int64_t i = 0; i < s->in[t].n; i++) s->buf[o + i] *= s->in[t].scale;
+            o += s->in[t].n;
+        }
+        for (int k = 0; k < s->nm; k++) memcpy(g_models[s->mi[k]].in, s->buf, (size_t)s->win_n * 4);
+    }
+    atomic_store_explicit(&g_sv_rel, v, memory_order_seq_cst);
+    fx_wake(&g_sv_rel);
+    for (int e = 0; e < D->nent; e++)
+        while (atomic_load_explicit(&T->done[e], memory_order_acquire) < v) {
+            struct timespec ts = {0, 20000};
+            nanosleep(&ts, NULL);
+        }
+    for (int e = 0; e < D->nent; e++) {          /* per-entry trace: the per-core timeline of this epoch */
+        const xw_entry_desc *x = &D->ent[e];
+        if (g_sv_stat[e]) continue;
+        char cl[256];
+        int n = 0;
+        for (int c = 0; c < x->ncpu; c++) n += snprintf(cl + n, sizeof cl - n, "%s%d", c ? "," : "", x->cpus[c]);
+        fprintf(stderr, "K3MMTRACE ep=%u node=%s group=%d st_ms=%.3f en_ms=%.3f cpus=%s\n", v, D->nodes[x->node].name,
+                x->group, g_sv_st[e] / 1e6, g_sv_en[e] / 1e6, cl);
+    }
+    for (int q = 0; q < nr; q++) {
+        sv_wire *s = &g_sv[r[q].w];
+        int64_t t1 = INT64_MAX, t2 = 0, o = 0;
+        for (int e = 0; e < D->nent; e++) {
+            int mine = 0;
+            for (int k = 0; k < s->nm; k++) mine |= T->e[e].model == s->mi[k];
+            if (!mine || g_sv_stat[e]) continue;
+            if (g_sv_st[e] < t1) t1 = g_sv_st[e];
+            if (g_sv_en[e] > t2) t2 = g_sv_en[e];
+        }
+        for (int k = 0; k < s->nm; k++) {
+            mbpi_graph *G = &g_models[s->mi[k]].g[0][0];
+            for (int t = 0; t < G->n_out; t++) {
+                memcpy(s->buf + o, G->t[G->outputs[t]].data, tb(G, G->outputs[t]));
+                o += G->t[G->outputs[t]].nelem;
+            }
+        }
+        xws_f2h(s->buf, s->wout, s->wout_n);
+        if (t1 == INT64_MAX) t1 = t2 = mm_now();
+        xws_reply(r[q].id, 0, t1 / 1e6, t2 / 1e6, s->wout, s->wout_n);
+        fprintf(stderr, "K3MMREQ ep=%u model=%s id=%u t_start_ms=%.3f t_end_ms=%.3f\n", v, s->name, r[q].id, t1 / 1e6, t2 / 1e6);
+    }
+}
+
+/* main thread of the served table: the request loop */
+static void hk_drive(void *c, int t, xw_table *T)
+{
+    (void)c; (void)t;
+    const xw_table_desc *D = T->d;
+    for (int k = 0; k < g_nsv; k++) xws_model_line(k, g_sv[k].name, g_sv[k].nin, g_sv[k].in, g_sv[k].nout, g_sv[k].out);
+    xws_wr("READY\n", 6);
+    int *jm = calloc((size_t)D->njobs + 1, sizeof(int));
+    for (int e = 0; e < D->nent; e++) jm[D->ent[e].job] = T->e[e].model;
+    for (int k = 0; k < g_nsv; k++)
+        for (int i = 0; i < g_sv[k].nm; i++) {
+            int any = 0;
+            for (int e = 0; e < D->nent; e++) any |= T->e[e].model == g_sv[k].mi[i];
+            if (!any) xws_die("serve: a model of the spec has no table entries:", g_models[g_sv[k].mi[i]].name);
+        }
+    uint32_t v = 0;
+    sv_req held[64];
+    int nh = 0;
+    for (;;) {
+        uint32_t h[4];
+        if (!xws_rd(h, 16)) break;
+        if (h[0] != XWS_MAGIC) { fprintf(stderr, "k3mm serve: bad magic\n"); break; }
+        if (h[2] == 0xFFFFFFFFu) {
+            const double now = mm_now() / 1e6;
+            xws_reply(h[1], 0, now, now, NULL, 0);
+            continue;
+        }
+        if (h[2] >= (uint32_t)g_nsv || nh == 64) { fprintf(stderr, "k3mm serve: bad model %u\n", h[2]); break; }
+        uint16_t *in = malloc((size_t)g_sv[h[2]].win_n * 2);
+        if (!xws_rd(in, (size_t)g_sv[h[2]].win_n * 2)) { free(in); break; }
+        held[nh++] = (sv_req){h[1], (int)h[2], in};
+        if (!(h[3] & 1u)) continue;
+        for (int a = 0; a < nh;) {
+            int b = a + 1;
+            while (b < nh) {
+                int dup = 0;
+                for (int q = a; q < b; q++) dup |= held[q].w == held[b].w;
+                if (dup) break;
+                b++;
+            }
+            if ((int)v + 1 > D->epochs) { fprintf(stderr, "k3mm serve: table epochs exhausted\n"); goto end; }
+            serve_epoch(T, jm, ++v, held + a, b - a);
+            a = b;
+        }
+        for (int q = 0; q < nh; q++) free(held[q].in);
+        nh = 0;
+    }
+end:
+    atomic_store_explicit(&g_sv_end, 1, memory_order_seq_cst);
+    fx_wake(&g_sv_rel);
+    free(jm);
+    fprintf(stderr, "k3mm serve: %u epochs served\n", v);
+}
+
 int mbpi_mm_main(int argc, char **argv)
 {
+    const char *serve_spec = mbpi_argval(argc, argv, "--serve", NULL);
+    if (serve_spec) { g_serve = 1; xws_take_stdout(); }
     walker_flags(argc, argv);
     const char *mf = mbpi_argval(argc, argv, "--models", NULL), *tf = mbpi_argval(argc, argv, "--tables", NULL);
     g_out = mbpi_argval(argc, argv, "--out", "mm");
@@ -1080,6 +1293,16 @@ int mbpi_mm_main(int argc, char **argv)
     if (cfg.lane_boost < 1 || cfg.lane_boost > 9) { fprintf(stderr, "k3mm: --lane-boost must be 1-9\n"); return 2; }
     g_kinds = mbpi_argval(argc, argv, "--kinds", "");
     xw_hooks hk = {.ctx = NULL, .adjust_used = hk_adjust_used, .window = hk_window, .table_done = hk_table_done};
+    if (g_serve) {
+        if (ntab != 1 || tabs[0]->d->hyper_ms != 0) { fprintf(stderr, "k3mm serve: one table with hyper_ms 0\n"); return 2; }
+        serve_load(serve_spec);
+        g_sv_st = calloc((size_t)tabs[0]->d->nent, sizeof(int64_t));
+        g_sv_en = calloc((size_t)tabs[0]->d->nent, sizeof(int64_t));
+        g_sv_stat = calloc((size_t)tabs[0]->d->nent, sizeof(int16_t));
+        hk.epoch_gate = hk_epoch_gate;
+        hk.drive = hk_drive;
+        hk.entry_done = hk_entry_done;
+    }
     const int rc = xw_run(tabs, ntab, &ex, &g_pf, &cfg, &hk);
     if (rc) return rc;
     if (mbpi_argval(argc, argv, "--dump", NULL)) {    /* the output of each model's last completed job */
