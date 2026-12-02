@@ -97,7 +97,8 @@ static void emit(const Block &B, int first)
     }
     if (B.name.rfind("GEN_FO", 0) == 0) {     // order variants (same arithmetic): _D ASAP, _L ALAP
         Block D = B; D.name += "_D"; g_order = 1; emit1(D, first);
-        Block A = B; A.name += "_L"; g_order = 2; emit1(A, first); g_order = 0;
+        Block A = B; A.name += "_L"; g_order = 2; emit1(A, first);
+        Block Rm = B; Rm.name += "_R"; g_order = 3; emit1(Rm, first); g_order = 0;
     }
 }
 static void emit1(const Block &B, int first)
@@ -121,6 +122,32 @@ static void emit1(const Block &B, int first)
     }
     int maxh = 0;
     for (int i : ord) maxh = std::max(maxh, hgt[i]);
+    if (g_order == 3) {          // greedy register-minimising list schedule: prefer ready nodes that end operand lifetimes
+        std::map<int, int> pos; for (size_t k = 0; k < ord.size(); k++) pos[ord[k]] = (int)k;
+        std::vector<std::vector<int>> users(g_nodes.size());
+        std::vector<int> nops_(g_nodes.size(), 0), remain(g_nodes.size(), 0);
+        auto opnds = [&](int i) { const TNode &n = g_nodes[i]; std::vector<int> v;
+            for (int a : {n.a, n.b, n.op == '?' ? n.c : -1}) if (a >= first && used[a] && g_nodes[a].op != 'k' && g_nodes[a].op != 'i') v.push_back(a);
+            std::sort(v.begin(), v.end()); v.erase(std::unique(v.begin(), v.end()), v.end()); return v; };
+        for (int i : ord) for (int a : opnds(i)) { users[a].push_back(i); nops_[i]++; }
+        for (int i : ord) remain[i] = (int)users[i].size();
+        std::vector<char> done(g_nodes.size(), 0);
+        std::vector<int> ready, out_;
+        for (int i : ord) if (nops_[i] == 0) ready.push_back(i);
+        while (!ready.empty()) {
+            int best = -1, bs = -1000000;
+            for (size_t r = 0; r < ready.size(); r++) {
+                int i = ready[r], sc = 0;
+                for (int a : opnds(i)) if (remain[a] == 1) sc++;
+                sc = sc * 4096 - pos[i] / 1;          // tie: trace order
+                if (sc > bs) { bs = sc; best = (int)r; }
+            }
+            int i = ready[best]; ready.erase(ready.begin() + best); out_.push_back(i); done[i] = 1;
+            for (int a : opnds(i)) remain[a]--;
+            for (int u : users[i]) if (--nops_[u] == 0) ready.push_back(u);
+        }
+        ord = out_;
+    }
     if (g_order == 1) std::stable_sort(ord.begin(), ord.end(), [&](int x, int y) { return dpt[x] < dpt[y]; });
     if (g_order == 2) std::stable_sort(ord.begin(), ord.end(), [&](int x, int y) { return maxh - hgt[x] < maxh - hgt[y]; });
     for (int i : ord) {

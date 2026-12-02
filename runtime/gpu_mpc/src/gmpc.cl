@@ -12,6 +12,11 @@
 #define GEN_P2 GEN_FO_P2_D
 #define GEN_RW GEN_FO_RW_D
 #define GEN_HIPX GEN_FO_HIP_D
+#elif GEN_ORDER == 3
+#define GEN_P1 GEN_FO_P1_R
+#define GEN_P2 GEN_FO_P2_R
+#define GEN_RW GEN_FO_RW_R
+#define GEN_HIPX GEN_FO_HIP_R
 #elif GEN_ORDER == 2
 #define GEN_P1 GEN_FO_P1_L
 #define GEN_P2 GEN_FO_P2_L
