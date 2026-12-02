@@ -279,6 +279,11 @@ void k_srbd_roll(__constant float *P, __global const float *x0, __global const f
                  __global float *rew, __global float *traj, unsigned seed, int it)
 {
     const int n = get_global_id(0);
+#if OCC_PROBE
+    volatile __global atomic_int *occ = (volatile __global atomic_int *)(Ys + (size_t)(NSAMP + 1) * NK);
+    if (get_local_id(0) == 0) { int a = atomic_fetch_add_explicit(occ, 1, memory_order_relaxed, memory_scope_device) + 1;
+                                atomic_fetch_max_explicit(occ + 1, a, memory_order_relaxed, memory_scope_device); }
+#endif
     if (n > NSAMP) return;
     __global float *Yn = Ys + (size_t)n * NK;
     for (int j = 0; j < K; j++)
@@ -356,6 +361,9 @@ void k_srbd_roll(__constant float *P, __global const float *x0, __global const f
         }
     }
     rew[n] = racc * (1.0f / HZ);
+#if OCC_PROBE
+    if (get_local_id(0) == 0) atomic_fetch_sub_explicit(occ, 1, memory_order_relaxed, memory_scope_device);    /* lid 0 never pads */
+#endif
 }
 #endif
 

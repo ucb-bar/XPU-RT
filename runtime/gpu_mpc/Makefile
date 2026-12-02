@@ -37,7 +37,10 @@ build/gmpc_bench: tools/gmpc_bench.c build/libgmpc.a
 	$(CC) $(CFLAGS) -Isrc -o $@ $< build/libgmpc.a $(OCLL) -lpthread -lm
 build/gmpc_bench_cpu: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
 	mkdir -p build && $(CC) $(CFLAGS) -DGMPC_NO_GPU -Isrc -o $@ tools/gmpc_bench.c build/o/gmpc_cpu.o src/gmpc_common.c -lpthread -lm
-ref: build/libgmpc_ref64.so build/libgmpc_ref32.so
+ref: build/libgmpc_ref64.so build/libgmpc_ref32.so build/libgmpc_cpu.so
+# host CPU backend for ctypes (scripts/closed_loop.py)
+build/libgmpc_cpu.so: tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
+	mkdir -p build && $(CC) -O3 -shared -fPIC -DGMPC_VEC -DGMPC_NO_GPU -Isrc -o $@ tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c -lpthread -lm
 build/libgmpc_ref64.so: src/gmpc_ref.c $(HDR)
 	mkdir -p build && $(CC) -O2 -shared -fPIC -DREAL=double -Isrc -o $@ $< -lm
 build/libgmpc_ref32.so: src/gmpc_ref.c $(HDR)

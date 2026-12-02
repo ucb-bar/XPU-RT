@@ -168,6 +168,10 @@ void gmpc_update(const struct gmpc *g, const float *rew, const float *Ys, float 
     if (rmean) *rmean = (float)m;
 }
 
+#ifdef GMPC_NO_GPU     /* CPU-only builds */
+gmpc *gmpc_gpu_open(const gmpc_cfg *c) { (void)c; fprintf(stderr, "gmpc: no GPU backend in this build\n"); return NULL; }
+int gmpc_gpu_probe(const gmpc_cfg *c) { (void)c; return -1; }
+#endif
 gmpc *gmpc_open(const gmpc_cfg *c)
 {
     return c->backend == GMPC_CPU ? gmpc_cpu_open(c) : gmpc_gpu_open(c);

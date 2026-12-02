@@ -14,10 +14,6 @@
 #include "gmpc.h"
 #include "gmpc_idx.h"
 
-#ifdef GMPC_NO_GPU
-gmpc *gmpc_gpu_open(const gmpc_cfg *c) { (void)c; fprintf(stderr, "no GPU backend in this build\n"); return NULL; }
-int gmpc_gpu_probe(const gmpc_cfg *c) { (void)c; return -1; }
-#endif
 
 /* standing Go1 (MuJoCo, planner model, settled 1 s at the home targets) */
 static const float STAND[37] = {-0.0083f, 0.0f, 0.2541f, 1.0f, 0.0f, 0.0f, 0.0f, 0.1f, 0.9f, -1.8f, -0.1f, 0.9f, -1.8f, 0.1f, 0.9f, -1.8f,

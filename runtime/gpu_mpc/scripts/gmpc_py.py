@@ -211,7 +211,7 @@ def _bil(m8, ch, x, y, n, res, cx, cy):
     return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
 
 
-def mj_tangent_rollout(m, x0, tgt, nsub, maps, res, cx=0.0, cy=0.0):
+def mj_tangent_rollout(m, x0, tgt, nsub, maps, res, cx=0.0, cy=0.0, fn_out=None):
     """dial_go1._rollout on CPU MuJoCo: per physics step, place the 4 planes at the feet (geom_xpos of the last forward),
     then mj_step. tgt: H x 12 joint targets. Returns H x 37 states after each tick."""
     import mujoco
@@ -235,4 +235,11 @@ def mj_tangent_rollout(m, x0, tgt, nsub, maps, res, cx=0.0, cy=0.0):
         for _ in range(nsub):
             place(); mujoco.mj_step(m, d)
         out[k, :19] = d.qpos; out[k, 19:] = d.qvel
+        if fn_out is not None:          # per-foot normal force of the last substep
+            f6 = np.zeros(6)
+            for i in range(d.ncon):
+                cn = d.contact[i]
+                for j, g in enumerate(feet):
+                    if cn.geom1 == g or cn.geom2 == g:
+                        mujoco.mj_contactForce(m, d, i, f6); fn_out[k, j] += abs(f6[0])
     return out
