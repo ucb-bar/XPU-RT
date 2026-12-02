@@ -138,6 +138,7 @@ typedef struct xw_exec {
     int  (*cut_unsafe)(void *ctx, int model, int u);
     void (*run)(void *ctx, const xw_call *c);
     void (*table_report)(void *ctx);
+    void (*release_wait)(void *ctx, int model, int kind, int64_t gate_ns);  /* optional: accelerator wakeup before a gated release */
 } xw_exec;
 int  xw_team_size(const xw_team *T);
 void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void *ctx);  /* fork-join over the team */
@@ -158,6 +159,15 @@ Back ends:
   vsros-a9-k3-dc16, k3-kern-m5); the Makefile detects the layout. No ModelBlaster source change is needed. The dc symbols (`k3_dc`,
   `k3_dc_ops`, `k3_dc_span`) are weak references, so one source builds against the pin (no direct conv; a dc line
   on a real model is refused) and against vsros-a9-k3-dc16 / k3-dconv.
+- **exec/interp, VENTUNO devices (vq-devices, 2026-12-01)**: `model NAME hddpm PLAN WIN SCHED TEMB` runs a DDPM
+  denoiser (the DiffuseLoco student) on the htp kind with the ddpm glue around STEPS x the htp graph (one unit per op,
+  so the job can be cut at any op boundary of any step; same arithmetic as `htp ddpm`); `env K=V ...` lines in the models
+  file set per-plan htp flags for the model lines after them. The NPU is one device: htp ranges of different H lanes are
+  serialised by a process mutex (the htp host runtime keeps one in-flight range). Time-gated root entries on an H lane
+  call `release_wait`, which sends the Q351 early wakeup (`htp_wait_release(gate)`: packet `HTP_EWAKE_US` = 1000 us
+  before the gate, return at the gate; `--htp-ewake 0` disables it). `HTPBUSY` reports the NPU busy time over the
+  measured window (DSP-side range spans and host mutex time) and the early wakeups sent / late. Host tests on an htp mock:
+  `make host_htpmock`, `tests/host/test_vq_devices.py` (in `tests/run_tests.sh` with `MODELS=`).
 - **exec/codegen** (FireSim / Chipyard, K1 codegen): a model is a table of ModelBlaster's generated dispatch
   functions per impl (`MODEL_<M>_DISPATCH_FNS_<BS>[]`, `void fn(model_<m>_state_t *)`), a state pointer and a small
   bind hook (`st->pool = team; st->buf_set = inst % n_buf_sets`). The kernels' `modelblaster_pool_parallelize_1d`

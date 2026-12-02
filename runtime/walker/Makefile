@@ -2,6 +2,7 @@
 # time) with the canonical walker in place of the interpreter's legacy mm walker, and the walker-only tests.
 #
 #   make host                       x86, reference kernels                                   -> build/xw_interp_host
+#   make host_htpmock               x86, + the htp kind on a host mock (tests/host/htp_mock)   -> build/xw_interp_host_htpmock
 #   make k3 CROSS=<prefix>          riscv64 static for the K3 (IME + RVV kernels)            -> build/xw_interp_k3
 #   make spike CROSS=<prefix>       riscv64 static, reference + RVV kernels, no IME          -> build/xw_interp_spike
 #   make spike_ime CROSS=<prefix>   riscv64 static, IME + RVV kernels (Spike + K3 IME ext)   -> build/xw_interp_spike_ime
@@ -74,6 +75,13 @@ host: build/xw_interp_host
 	$(call alias,host)
 build/xw_interp_host: $(DEPS) $(REFD)/kern_stub.c
 	mkdir -p build && gcc $(COMMON) -o $@ $(ISRC) $(REFD)/kern_stub.c $(ADAPT) $(XWSRC) -lm -lpthread
+
+# host walker with the htp kind on a mock (tests/host/htp_mock: reference kernels, NPU-contract checks), for
+# tests/host/test_vq_devices.py (hddpm, early wakeup at H-lane releases, the NPU mutex across lanes, env lines)
+host_htpmock: build/xw_interp_host_htpmock
+build/xw_interp_host_htpmock: $(DEPS) $(REFD)/kern_stub.c $(XW)/tests/host/htp_mock/htp_mock.c $(XW)/tests/host/htp_mock/htp.h
+	mkdir -p build && gcc $(COMMON) -DXK_HTP -I $(XW)/tests/host/htp_mock -o $@ $(ISRC) $(REFD)/kern_stub.c $(ADAPT) $(XWSRC) \
+	  $(XW)/tests/host/htp_mock/htp_mock.c -lm -lpthread
 
 ref: build/legacy_ref_host
 build/legacy_ref_host: $(MBSTAMP) $(ISRC) $(LEGACY) $(REFD)/kern_stub.c
@@ -150,7 +158,7 @@ build/legacy_k3: build/xw_interp_k3
 HX ?= ../htp
 AO ?= ../aocl/harness_adreno
 # the staged tree's htp host sources (the A9 pass-3 tree has no htp_fuse16.c; later trees add q8 / tf / dav4 / fd)
-HXX := $(foreach f,htp_rt htp_kern htp_fuse16 mbhtp_stub htp_q8 htp_tf htp_dav4 htp_fd,$(if $(wildcard $(HX)/$(f).c),$(f),))
+HXX := $(foreach f,htp_rt htp_kern htp_fuse16 mbhtp_stub htp_q8 htp_tf htp_dav4 htp_fd htp_hexp,$(if $(wildcard $(HX)/$(f).c),$(f),))
 VQA9F := -march=armv8.2-a+dotprod+fp16 -DMODELBLASTER_PLATFORM_LINUX -DXK_HTP -DXK_AOCL -DXK_QNN -I$(QNN_INC) -I$(HX)/sdkinc \
          -I$(HX) -I$(AO)/src -I $(ID)/compat
 VQA9L := $(RT)/mb_placement.c build/o_a9/*.o $(AO)/build/libaocl.a -L/home/arduino/vq/syslink -lcdsprpc -lOpenCL -lm -lpthread -ldl
@@ -174,4 +182,4 @@ build/xwsynth_host: $(XWSRC) $(XW)/exec/synth/xw_exec_synth.c $(XW)/exec/synth/x
 
 clean:
 	rm -rf build
-.PHONY: host ref k3 spike spike_ime spike_ref arm ventuno ventuno_a9 legacy_k3 legacy_vqa9 xwsynth clean
+.PHONY: host host_htpmock ref k3 spike spike_ime spike_ref arm ventuno ventuno_a9 legacy_k3 legacy_vqa9 xwsynth clean

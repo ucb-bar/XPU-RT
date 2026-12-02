@@ -65,7 +65,7 @@ static void fx_wake(_Atomic uint32_t *w) { xw_os_wake32(w); }
 static inline void rt_breath(void) { xw_breath(); }
 
 /* ---- models --------------------------------------------------------------------------------------- */
-enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT };
+enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM };
 enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
        GL_X_IN };
@@ -73,7 +73,13 @@ enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH
  * htp kind (v75 NPU, harness_hexagon), `model NAME grun PLAN_PREFIX INPUT.bin` = the plan on the aocl kind (Adreno
  * OpenCL, harness_adreno). Units: the input glue, then one U_XOP per IR op; an entry's contiguous op units are issued as
  * one range (htp_enqueue_ops + htp_finish: one dspqueue message per run of NPU ops; xk_aocl_exec_ops), so a table may
- * cut a job at any op boundary of the accelerator plan. The NPU is one device: every htp model goes to one lane. */
+ * cut a job at any op boundary of the accelerator plan. The NPU is one device: htp ranges of different lanes are
+ * serialised by a process mutex (g_htp_mu: one range or op-range run at a time, never two lanes on the NPU at once).
+ * vq-devices (2026-12-01): `model NAME hddpm PLAN_PREFIX WIN.bin SCHED.bin TEMB.bin [STEPS]` = a DDPM denoiser (the
+ * DiffuseLoco student) on the htp kind: the ddpm glue of `ddpm` / `qddpm` (same arithmetic as harness_hexagon's
+ * `htp ddpm`) around STEPS x the htp graph (one U_XOP per op, so a job can be cut at any op boundary of any step).
+ * `env K=V ...` lines set (V empty: unset) process environment variables for the model lines after them (per-plan
+ * htp flags such as HTP_Q8X / HTP_SDPA_HMX are read at htp_load / htp_prepare); the values stay set afterwards. */
 typedef struct { uint8_t type, graph; int16_t arg; int32_t op; } mm_unit;
 typedef struct {
     char name[32];
@@ -188,6 +194,9 @@ static void build_program(mm_model *m)
 static void run_glue(mm_model *m, int id, int s)
 {
     mbpi_graph *G = &m->g[0][0];
+#ifdef XK_HTP
+    if (m->type == MT_HDDPM) G = &((htp_graph *)m->xg)->g;     /* the htp graph's tensors live in its arena */
+#endif
     switch (id) {
     case GL_RUN_IN: {
         if (g_poison)
@@ -357,11 +366,19 @@ static void fb_run(htp_graph *G, int i0, int i1)
     }
 }
 #endif
+#ifdef XK_HTP
+/* the htp host runtime is single threaded (one dspqueue, one in-flight range): lanes take turns per range */
+static pthread_mutex_t g_htp_mu = PTHREAD_MUTEX_INITIALIZER;
+static int64_t g_htp_held_ns;       /* time inside the mutex (NPU ranges incl. host-side fallback ops) */
+static uint64_t g_htp_ranges;
+#endif
 static void run_xops(mm_model *m, int i0, int i1)
 {
 #ifdef XK_HTP
-    if (m->type == MT_HRUN) {
+    if (m->type == MT_HRUN || m->type == MT_HDDPM) {
         htp_graph *G = (htp_graph *)m->xg;
+        pthread_mutex_lock(&g_htp_mu);
+        const int64_t h0 = mm_now();
         if (g_fb_cpu < 0) { htp_enqueue_ops(G, i0, i1); htp_finish(); }
         else
             for (int i = i0; i < i1;) {
@@ -372,6 +389,9 @@ static void run_xops(mm_model *m, int i0, int i1)
                 else fb_run(G, i, j);
                 i = j;
             }
+        g_htp_held_ns += mm_now() - h0;
+        g_htp_ranges++;
+        pthread_mutex_unlock(&g_htp_mu);
     }
 #endif
 #ifdef XK_AOCL
@@ -394,7 +414,7 @@ static void run_ort(mm_model *m)
 }
 static void run_units(mm_model *m, int kind, int u0, int u1)
 {
-    if (m->type == MT_HRUN || m->type == MT_GRUN) {       /* coalesce contiguous op units into one device range */
+    if (m->type == MT_HRUN || m->type == MT_GRUN || m->type == MT_HDDPM) {   /* contiguous op units -> one device range */
         for (int u = u0; u < u1;) {
             const uint64_t t0 = g_optime ? mbpi_now_ns() : 0;
             int v = u + 1;
@@ -484,6 +504,38 @@ static float *qnamed(mm_model *m, int gi, int out, const char *name)
 }
 #endif
 static void add_unit(mm_model *m, int type, int graph, int op, int arg);
+#ifdef XK_HTP
+/* lane sharing with QNN contexts (REPORT 14.1 / 16: --share = init bit 8, VTCM + HMX acquired per range) when the models
+ * file also loads a QNN HTP context (g_htp_share) */
+static int g_htp_inited;
+static void htp_init_once(void)
+{
+    if (g_htp_inited) return;
+    htp_init(atoi(getenv("XK_HTP_POWER") ? getenv("XK_HTP_POWER") : "1") | (g_htp_share ? 0x100 : 0));
+    g_htp_inited = 1;
+}
+/* Q351 early wakeup before a time-triggered release on an H lane (--htp-ewake 1, the default): htp_wait_release(gate)
+ * sends the DSP its wakeup packet HTP_EWAKE_US (1000) before the gate and returns at the gate (usleep; the walkers run
+ * SCHED_FIFO, so with no timer slack); the job is issued right after, as in the htp runtime's own periodic loops.
+ * Counted: releases with a packet (enough lead) and without (the walker reached the entry less than HTP_EWAKE_US
+ * before its gate: the DSP is still polling after the previous range then, or asleep and pays the re-wake). */
+static int g_htp_ewake = 1;
+static long g_ewake_sent, g_ewake_late;
+static void ex_release_wait(void *c, int model, int kind, int64_t gate_ns)
+{
+    (void)c;
+    if (!g_htp_ewake || kind != KIND_HTP || !g_htp_inited) return;
+    const mm_model *m = &g_models[model];
+    if (m->type != MT_HRUN && m->type != MT_HDDPM) return;
+    static int ew = -2;
+    if (ew == -2) ew = getenv("HTP_EWAKE_US") ? atoi(getenv("HTP_EWAKE_US")) : 1000;
+    if (ew <= 0) return;
+    const double t_ms = gate_ns / 1e6;
+    if (htp_now_ms() < t_ms - ew / 1000.0) g_ewake_sent++;
+    else g_ewake_late++;
+    htp_wait_release(t_ms);
+}
+#endif
 static void load_model(const char *line)
 {
     mm_model *m = &g_models[g_nmodels];
@@ -492,7 +544,8 @@ static void load_model(const char *line)
     memset(a, 0, sizeof a);
     int n = sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %511s %d", m->name, ty, &m->attn,
                    &m->rowq, a[0], a[1], a[2], a[3], a[4], a[5], &steps);
-    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
+    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") ||
+                              !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
     int64_t sz;
     if (!strcmp(ty, "run")) {
         m->type = MT_RUN;
@@ -598,6 +651,45 @@ static void load_model(const char *line)
         fprintf(stderr, "k3mm: QNN model %s needs a build with -DXK_QNN\n", m->name);
         exit(2);
 #endif
+    } else if (!strcmp(ty, "hddpm")) {
+#ifdef XK_HTP
+        /* model NAME hddpm PLAN_PREFIX WIN.bin SCHED.bin TEMB.bin [STEPS]: re-scan (no ATTN / ROWQ fields) */
+        char pp[3][560];
+        memset(a, 0, sizeof a);
+        if (sscanf(line, "model %31s %15s %511s %511s %511s %511s", m->name, ty, a[0], a[1], a[2], a[3]) != 6) {
+            fprintf(stderr, "k3mm: bad hddpm line: %s\n", line); exit(2);
+        }
+        snprintf(pp[0], sizeof pp[0], "%s.plan", a[0]); snprintf(pp[1], sizeof pp[1], "%s.wblob", a[0]);
+        snprintf(pp[2], sizeof pp[2], "%s.cblob", a[0]);
+        htp_init_once();
+        htp_graph *G = htp_load(pp[0], pp[1], pp[2], m->name);
+        htp_prepare(G);
+        mbpi_graph *g = &G->g;
+        if (g->n_in != 3 || g->n_out < 1) { fprintf(stderr, "k3mm: hddpm %s: plan needs inputs x, temb, cond\n", m->name); exit(2); }
+        for (int i = 0; i < 3; i++)
+            if (g->t[g->inputs[i]].dtype != DT_F32) { fprintf(stderr, "k3mm: hddpm %s: inputs must be f32\n", m->name); exit(2); }
+        int64_t sb, tbz;
+        m->win = mbpi_read_file(a[1], &sz);
+        m->sch = mbpi_read_file(a[2], &sb);
+        m->temb = mbpi_read_file(a[3], &tbz);
+        m->steps = (int)(sb / (6 * 8));
+        m->n = (size_t)g->t[g->inputs[0]].nelem;
+        m->ne = (size_t)g->t[g->inputs[1]].nelem;
+        m->nc = (size_t)g->t[g->inputs[2]].nelem;
+        if ((size_t)sz < (m->nc + m->n + (size_t)m->steps * m->n) * 4) { fprintf(stderr, "k3mm: hddpm %s: short window file\n", m->name); exit(2); }
+        m->x = malloc(m->n * 4);
+        m->xg = G; m->type = MT_HDDPM; m->qkind = KIND_HTP; m->ng = 0;
+        m->xn_in = 0; m->xn_out = 0;
+        add_unit(m, U_GLUE, 0, 0, GL_DD_INIT);
+        for (int st = 0; st < m->steps; st++) {
+            add_unit(m, U_GLUE, 0, st, GL_DD_PRE);
+            for (int i = 0; i < g->n_ops; i++) add_unit(m, U_XOP, 0, i, 0);
+            add_unit(m, U_GLUE, 0, st, GL_DD_POST);
+        }
+        printf("HTPMODEL %s hddpm ops=%d steps=%d units=%d cpu_fallback_ops=%d\n", m->name, g->n_ops, m->steps, m->nu, G->nfallback);
+#else
+        fprintf(stderr, "k3mm: hddpm model %s needs -DXK_HTP\n", m->name); exit(2);
+#endif
     } else if (!strcmp(ty, "hrun") || !strcmp(ty, "grun")) {
         char pp[3][560];
         snprintf(pp[0], sizeof pp[0], "%s.plan", a[0]); snprintf(pp[1], sizeof pp[1], "%s.wblob", a[0]);
@@ -612,10 +704,7 @@ static void load_model(const char *line)
         int nops = 0;
         if (ty[0] == 'h') {
 #ifdef XK_HTP
-            static int hinit;
-            /* lane sharing with QNN contexts (REPORT 14.1 / 16: --share = init bit 8, VTCM + HMX acquired per range) when the
-             * models file also loads a QNN HTP context (g_htp_share) */
-            if (!hinit) { htp_init(atoi(getenv("XK_HTP_POWER") ? getenv("XK_HTP_POWER") : "1") | (g_htp_share ? 0x100 : 0)); hinit = 1; }
+            htp_init_once();
             htp_graph *G = htp_load(pp[0], pp[1], pp[2], m->name);
             htp_prepare(G);
             m->xg = G; m->type = MT_HRUN; m->qkind = KIND_HTP; nops = G->g.n_ops;
@@ -941,9 +1030,16 @@ static void snap_stat(const char *path)
     if (i) fclose(i);
     if (o) fclose(o);
 }
+#ifdef XK_HTP
+static int64_t g_win_held[2], g_win_t[2];
+static uint64_t g_win_dsp[2];
+#endif
 static void hk_window(void *c, int t, int which)
 {
     (void)c;
+#ifdef XK_HTP
+    if (which == 0 || which == 1) { g_win_held[which] = g_htp_held_ns; g_win_dsp[which] = htp_dsp_ticks; g_win_t[which] = mm_now(); }
+#endif
     char p[600];
     snprintf(p, sizeof p, "%s.%d.stat%d", g_out, t, which);
     snap_stat(p);
@@ -997,6 +1093,7 @@ int mbpi_mm_main(int argc, char **argv)
     cfg.shed = atoi(mbpi_argval(argc, argv, "--shed", "0"));
 #ifdef XK_HTP
     g_fb_cpu = atoi(mbpi_argval(argc, argv, "--htp-fb-cpu", "-1"));
+    g_htp_ewake = atoi(mbpi_argval(argc, argv, "--htp-ewake", "1"));
     if (g_fb_cpu >= 0) { pthread_t ft; pthread_create(&ft, NULL, fb_thread, NULL); pthread_detach(ft); }
 #endif
     g_ddpm_hoist = atoi(mbpi_argval(argc, argv, "--ddpm-hoist", "1"));
@@ -1051,6 +1148,18 @@ int mbpi_mm_main(int argc, char **argv)
                 printf("MMDC %s mode=%d ops=%s\n", nm, mode, ops[0] ? ops : "all");
                 continue;
             }
+            if (!strncmp(line, "env ", 4)) {           /* vq-devices: env K=V ... (V empty: unset) for the next models */
+                char *sv = NULL;
+                for (char *t = strtok_r(line + 4, " \t\n", &sv); t; t = strtok_r(NULL, " \t\n", &sv)) {
+                    char *eq = strchr(t, '=');
+                    if (!eq || eq == t) die("bad env line", mf);
+                    *eq = 0;
+                    if (eq[1]) setenv(t, eq + 1, 1);
+                    else unsetenv(t);
+                    printf("MMENV %s=%s\n", t, eq + 1);
+                }
+                continue;
+            }
             if (strncmp(line, "model ", 6)) continue;
             if (g_nmodels == MM_MAXM) die("too many models", mf);
             load_model(line);
@@ -1062,6 +1171,9 @@ int mbpi_mm_main(int argc, char **argv)
         .check_entry = ex_check_entry, .thread_init = ex_thread_init, .prepare = ex_prepare,
         .after_prepare = ex_after_prepare, .cut_unsafe = ex_cut_unsafe, .run = ex_run,
         .table_report = ex_table_report,
+#ifdef XK_HTP
+        .release_wait = ex_release_wait,
+#endif
     };
     /* tables */
     char buf[8192];
@@ -1090,7 +1202,7 @@ int mbpi_mm_main(int argc, char **argv)
             snprintf(p, sizeof p, "%s.%s.out", mbpi_argval(argc, argv, "--dump", NULL), m->name);
             FILE *f = fopen(p, "wb");
             if (!f) continue;
-            if (m->type == MT_DDPM || m->type == MT_QDDPM) fwrite(m->x, 4, m->n, f);
+            if (m->type == MT_DDPM || m->type == MT_QDDPM || m->type == MT_HDDPM) fwrite(m->x, 4, m->n, f);
 #ifdef XK_QNN
             else if (m->type == MT_QRUN || m->type == MT_QSEQ) {
                 xk_qnn_graph *q = m->qg[m->nq - 1];
@@ -1118,6 +1230,15 @@ int mbpi_mm_main(int argc, char **argv)
             fclose(f);
         }
     }
+#ifdef XK_HTP
+    if (g_htp_inited) {   /* NPU busy over the measured window of the last table: DSP-side range spans, host mutex time */
+        const double wall = (g_win_t[1] - g_win_t[0]) / 1e6;
+        const double dsp = (double)(g_win_dsp[1] - g_win_dsp[0]) / 19200.0, held = (g_win_held[1] - g_win_held[0]) / 1e6;
+        printf("HTPBUSY window_ms=%.1f dsp_ms=%.1f dsp_frac=%.4f held_ms=%.1f held_frac=%.4f ranges=%llu ewake_sent=%ld ewake_late=%ld\n",
+               wall, dsp, wall > 0 ? dsp / wall : 0, held, wall > 0 ? held / wall : 0, (unsigned long long)g_htp_ranges,
+               g_ewake_sent, g_ewake_late);
+    }
+#endif
     if (g_optime)
         for (int i = 0; i < g_nmodels; i++)
             for (int k = 0; k < 3; k++) {

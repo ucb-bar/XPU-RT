@@ -126,6 +126,13 @@ typedef struct xw_exec {
     void (*run)(void *ctx, const xw_call *c);
     /* per-table report after the RESULT line (plan interpreter: SYNTH lines) */
     void (*table_report)(void *ctx);
+    /* optional (NULL = none): a time-gated root entry of `model` on an accelerator proxy hart of `kind` is about to be
+     * released at gate_ns (CLOCK_MONOTONIC ns); the walker calls this instead of its own sleep when it reaches the entry
+     * before gate - gate margin. The executor may send its device a wakeup ahead of the release and block until about
+     * the gate (the plan interpreter's htp kind calls htp_wait_release(gate), Q351: wakeup packet HTP_EWAKE_US before
+     * the gate, return at the gate; the job is issued right after, as in the htp runtime's own periodic loops). The
+     * walker spins to the gate if the executor returns early. */
+    void (*release_wait)(void *ctx, int model, int kind, int64_t gate_ns);
 } xw_exec;
 
 /* ---- run state --------------------------------------------------------------------------------------------------- */
