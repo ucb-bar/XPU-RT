@@ -1143,8 +1143,11 @@ for k in range(S - 1):
     if VIPA and (BRD is not None or LATM):      # release board / modelled-latency results whose time has elapsed (FIFO per env)
         for i in VIP_IDX:
             while BPEND[i] and BPEND[i][0][0] <= t + 1e-9:
-                _, kind_, v_ = BPEND[i].pop(0)
+                tr_, kind_, v_ = BPEND[i].pop(0)
                 if kind_ == "plan": vip_path[i] = v_
+                if kind_ == "plan" and i in LATM:      # applied delay: release step - capture (sim ms), first 200 plans
+                    _la = VIPLOG[i].setdefault("lat_applied_ms", [])
+                    if len(_la) < 200: _la.append(round(1e3 * (t - (tr_ - LATM[i][0] / 1e3)), 2))
                 else: v_()
     if VIPA and k % ctl_every == 0:
         pn_v = p.cpu().numpy(); qn_v = q.cpu().numpy()
