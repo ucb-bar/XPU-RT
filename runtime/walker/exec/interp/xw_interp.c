@@ -157,6 +157,7 @@ typedef struct {
     long gmn;
     int gmcpu;                      /* vq-integ: gmpc on a CPU kind (NEON backend, sample groups over the entry's team) */
     unsigned gmseed;                /* seed of the last plan (--dump) */
+    void *gsv;                      /* vq-integ: board-in-the-loop serve state (gm_serve) */
     void *em;                       /* vq-integ: emap handle */
     float *emhdr, *emdep;           /* emap: frame headers (16 floats) and depth frames */
     int emW, emH, emnf, emn, emnpts;
@@ -525,9 +526,135 @@ static void gmpc_one(mm_model *m, void *h, double *dev, double *pre)
     if (pre) *pre = o.t_pre_ms;
 }
 #endif
+#ifdef XK_GMPC
+/* vq-integ board-in-the-loop (2026-12-02): GMPC_SERVE=<model name> at load makes that gmpc model take its plan inputs
+ * from a host simulator over fds GMPC_SERVE_FDIN / GMPC_SERVE_FDOUT (default 3 / 4: the arbiter ssh session's stdin /
+ * stdout, the walker's own stdout redirected to a log). A reader thread queues requests with their arrival time
+ * (CLOCK_MONOTONIC); each job of the model takes the oldest request (waiting for one if none has arrived), plans and
+ * replies with the board-side times. GMPC_KEEPWARM_MS > 0: while a job waits for a request, a GPU warm kernel
+ * (xw_gwarm, GMPC_KEEPWARM_US long, not waited for) is flushed whenever the GPU has been idle that long.
+ * Request  (little endian): u32 magic 0x434d5047 'GPMC', u32 seq, i32 K (= hnode + 1), i32 nd (iterations, 0 = the
+ *          model's), u32 seed, i32 n (patch side), f32 state[37], f32 cx, cy, vx, wz, heading, t0, f32 nodes[K x 12],
+ *          f32 patch[n x n]; magic 0x45534f4c 'LOSE' alone ends the session (the run stops and drains).
+ * Reply:   u32 magic 0x52504d47 'GMPR', u32 seq, f32 nodes[K x 12], f32 u0[12], f64 lat_ms (arrival -> plan done),
+ *          f64 exec_ms (job start -> done), f64 wait_ms (arrival -> job start), f64 dev_ms (GPU device time),
+ *          f64 t_arrival_ns, f64 t_done_ns (board clock). */
+typedef struct gm_req { uint32_t seq; int32_t nd; uint32_t seed; int64_t t_arr; float *st, *cmd, *nodes, *patch; struct gm_req *next; } gm_req;
+typedef struct {
+    int fin, fout, K, n, eof;
+    pthread_t th;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    gm_req *head, *tail;
+    double kw_ms, kw_us;
+    long served;
+    int64_t last_gpu;
+} gm_serve;
+static int gm_rd(int fd, void *p, size_t n)
+{
+    char *c = p;
+    while (n) { const ssize_t k = read(fd, c, n); if (k <= 0) return -1; c += k; n -= (size_t)k; }
+    return 0;
+}
+static void gm_wr(int fd, const void *p, size_t n)
+{
+    const char *c = p;
+    while (n) { const ssize_t k = write(fd, c, n); if (k <= 0) { fprintf(stderr, "k3mm: gmpc serve: write failed\n"); _exit(6); } c += k; n -= (size_t)k; }
+}
+static void *gm_reader(void *arg)
+{
+    gm_serve *S = arg;
+    for (;;) {
+        uint32_t h[2];
+        if (gm_rd(S->fin, h, 8)) break;
+        if (h[0] == 0x45534f4cu) break;
+        int32_t hh[4];
+        if (h[0] != 0x434d5047u || gm_rd(S->fin, hh, 16)) { fprintf(stderr, "k3mm: gmpc serve: bad request header\n"); break; }
+        const int K = hh[0], n = hh[3];
+        if (K != S->K || n != S->n) { fprintf(stderr, "k3mm: gmpc serve: request K %d n %d, model K %d n %d\n", K, n, S->K, S->n); break; }
+        gm_req *r = calloc(1, sizeof *r);
+        r->seq = h[1]; r->nd = hh[1]; r->seed = (uint32_t)hh[2];
+        r->st = malloc(37 * 4); r->cmd = malloc(6 * 4); r->nodes = malloc((size_t)K * 48); r->patch = malloc((size_t)n * n * 4);
+        if (gm_rd(S->fin, r->st, 37 * 4) || gm_rd(S->fin, r->cmd, 6 * 4) || gm_rd(S->fin, r->nodes, (size_t)K * 48) ||
+            gm_rd(S->fin, r->patch, (size_t)n * n * 4)) { fprintf(stderr, "k3mm: gmpc serve: short request\n"); break; }
+        r->t_arr = mm_now();
+        pthread_mutex_lock(&S->mu);
+        if (S->tail) S->tail->next = r; else S->head = r;
+        S->tail = r;
+        pthread_cond_signal(&S->cv);
+        pthread_mutex_unlock(&S->mu);
+    }
+    pthread_mutex_lock(&S->mu);
+    S->eof = 1;
+    pthread_cond_broadcast(&S->cv);
+    pthread_mutex_unlock(&S->mu);
+    printf("GMPCSERVE session ended after %ld plans\n", S->served);
+    xw_stop_request();
+    return NULL;
+}
+static void gm_serve_open(mm_model *m, int K, int n)
+{
+    gm_serve *S = calloc(1, sizeof *S);
+    S->fin = getenv("GMPC_SERVE_FDIN") ? atoi(getenv("GMPC_SERVE_FDIN")) : 3;
+    S->fout = getenv("GMPC_SERVE_FDOUT") ? atoi(getenv("GMPC_SERVE_FDOUT")) : 4;
+    S->K = K; S->n = n;
+    S->kw_ms = getenv("GMPC_KEEPWARM_MS") ? atof(getenv("GMPC_KEEPWARM_MS")) : 0;
+    S->kw_us = getenv("GMPC_KEEPWARM_US") ? atof(getenv("GMPC_KEEPWARM_US")) : 300;
+#ifdef XK_AOCL
+    if (S->kw_ms > 0 && xw_gwarm_init()) S->kw_ms = 0;
+#endif
+    pthread_mutex_init(&S->mu, NULL);
+    pthread_cond_init(&S->cv, NULL);
+    m->gsv = S;
+    pthread_create(&S->th, NULL, gm_reader, S);
+    printf("GMPCSERVE %s fds %d/%d K=%d n=%d keepwarm_ms=%.1f keepwarm_us=%.0f\n", m->name, S->fin, S->fout, K, n, S->kw_ms, S->kw_us);
+}
+static void gm_serve_job(mm_model *m)
+{
+    gm_serve *S = m->gsv;
+    pthread_mutex_lock(&S->mu);
+    while (!S->head && !S->eof) {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_nsec += 1000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
+        pthread_cond_timedwait(&S->cv, &S->mu, &ts);
+#ifdef XK_AOCL
+        if (S->kw_ms > 0 && !S->head && mm_now() - S->last_gpu > (int64_t)(S->kw_ms * 1e6)) {   /* keep-warm while idle */
+            pthread_mutex_unlock(&S->mu);
+            xw_gwarm_run(S->kw_us, 0);
+            S->last_gpu = mm_now();
+            pthread_mutex_lock(&S->mu);
+        }
+#endif
+    }
+    gm_req *r = S->head;
+    if (r) { S->head = r->next; if (!S->head) S->tail = NULL; }
+    pthread_mutex_unlock(&S->mu);
+    if (!r) return;                     /* session over: the run is stopping */
+    const int64_t t0 = mm_now();
+    gmpc_input in = *(gmpc_input *)m->gmin;
+    in.state = r->st; in.patch = r->patch;
+    in.cx = r->cmd[0]; in.cy = r->cmd[1]; in.vx = r->cmd[2]; in.wz = r->cmd[3]; in.heading = r->cmd[4]; in.t0 = r->cmd[5];
+    in.seed = r->seed; in.ndiffuse = r->nd;
+    float u0[12];
+    gmpc_output o = {r->nodes, u0, NULL, 0, 0, 0, 0, 0, 0, 0};
+    if (m->gmcpu) gmpc_cpu_set_par(m->gm, gm_par, mbpi_cur_team);
+    if (gmpc_plan(m->gm, &in, &o)) { fprintf(stderr, "k3mm: %s gmpc plan failed\n", m->name); _exit(5); }
+    const int64_t t1 = mm_now();
+    S->last_gpu = t1;
+    const uint32_t h[2] = {0x52504d47u, r->seq};
+    const double tm[6] = {(t1 - r->t_arr) / 1e6, (t1 - t0) / 1e6, (t0 - r->t_arr) / 1e6, o.t_dev_ms, (double)r->t_arr, (double)t1};
+    gm_wr(S->fout, h, 8); gm_wr(S->fout, r->nodes, (size_t)S->K * 48); gm_wr(S->fout, u0, 48); gm_wr(S->fout, tm, sizeof tm);
+    if (m->gmn < 200000) { m->gmdev[m->gmn] = o.t_dev_ms; m->gmpre[m->gmn] = tm[0]; m->gmn++; }
+    memcpy(m->gmnodes, r->nodes, (size_t)S->K * 48); memcpy(m->gmu0, u0, 48); m->gmseed = r->seed;
+    S->served++;
+    free(r->st); free(r->cmd); free(r->nodes); free(r->patch); free(r);
+}
+#endif
 static void run_gmpc(mm_model *m)
 {
 #ifdef XK_GMPC
+    if (m->gsv) { gm_serve_job(m); m->nexec++; return; }
     double dv = 0, pr = 0;
     gmpc_one(m, m->gm, &dv, &pr);
     if (m->gmn < 200000) { m->gmdev[m->gmn] = dv; m->gmpre[m->gmn] = pr; m->gmn++; }
@@ -1057,7 +1184,7 @@ static void load_model(const char *line)
          * GMPC_PREWARM_MS > 0 at load (GPU): a warm handle (N 32, H 8, 1 iteration) run that long before each gated release */
         static const struct { const char *name; int N, H, nd, ns, hn; } gmpc_modes[] = {
             {"m1", 256, 25, 1, 2, 5}, {"m2", 512, 25, 2, 2, 5}, {"m3", 1024, 25, 4, 2, 5},
-            {"light", 512, 16, 2, 2, 4}, {"middle", 1024, 16, 2, 2, 4}, {"heavy", 2048, 25, 4, 2, 5}};
+            {"light", 512, 16, 2, 2, 4}, {"middle", 1024, 16, 2, 2, 4}, {"heavy", 2048, 25, 4, 2, 5}, {"m3v3", 512, 25, 4, 2, 5}};
         int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1, hn = 4;
         char mode[32] = "";
         if (sscanf(line, "model %31s %15s %31s", m->name, ty, mode) == 3 && mode[0] >= 'a' && mode[0] <= 'z') {
@@ -1077,6 +1204,18 @@ static void load_model(const char *line)
         c.cpu_threads = 1;          /* CPU: no own workers; the walker team runs the sample groups (gmpc_cpu_set_par) */
         if (ns > 0) c.nsub = ns;
         c.params[GP_JLIM] = (float)jl;
+        if (getenv("GMPC_P")) {        /* vq-integ: parameter overrides "IDX=VALUE,..." (GP_* indices), e.g. the controller's gait */
+            for (const char *q = getenv("GMPC_P"); *q;) {
+                const int ix = atoi(q);
+                const char *e = strchr(q, '=');
+                if (!e || ix < 0 || ix >= GMPC_NP) { fprintf(stderr, "k3mm: bad GMPC_P %s\n", getenv("GMPC_P")); exit(2); }
+                c.params[ix] = (float)atof(e + 1);
+                q = strchr(e, ',');
+                if (!q) break;
+                q++;
+            }
+            printf("GMPCPARAMS %s %s\n", m->name, getenv("GMPC_P"));
+        }
         const int64_t to = mm_now();
         m->gm = gmpc_open(&c);
         if (!m->gm) { fprintf(stderr, "k3mm: gmpc %s: open failed\n", m->name); exit(2); }
@@ -1104,6 +1243,7 @@ static void load_model(const char *line)
         m->gmdev = calloc(200000, 8); m->gmpre = calloc(200000, 8);
         m->type = MT_GMPC; m->qkind = m->gmcpu ? 0 : KIND_GPU; m->ng = 0;
         add_unit(m, U_GMPC, 0, 0, 0);
+        if (getenv("GMPC_SERVE") && !strcmp(getenv("GMPC_SERVE"), m->name)) gm_serve_open(m, hn + 1, c.map_n);
         printf("GMPCMODEL %s mode=%s backend=%s N=%d H=%d nd=%d nsub=%d rough=%d jlim=%d hnode=%d warm=%d open_ms=%.1f\n", m->name,
                mode[0] >= 'a' && mode[0] <= 'z' ? mode : "-", m->gmcpu ? "cpu" : "gpu", N, Hh, nd, c.nsub, rough, jl, hn,
                m->gmw != NULL, open_ms);

@@ -212,6 +212,8 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
 void xw_mode_request(int mode, int prewarm);
 /* vq-integ: per-epoch modes of the last mode run: mode, base (ns), latch time (ns), request time behind it (ns, 0 = none) */
 int xw_mode_trace(int g, int *mode, int64_t *base_ns, int64_t *latch_ns, int64_t *req_ns);
+/* vq-integ: raise the stop flag (the run drains as at its end; e.g. a board-in-the-loop client disconnected) */
+void xw_stop_request(void);
 /* hart of team member w (0 = master) */
 int xw_team_hart(const xw_team *T, int w);
 /* run tables in order with one walker per used slot; prints RESULT / MMSTAT lines; returns 0 or an error code */

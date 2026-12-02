@@ -437,6 +437,7 @@ static _Atomic int64_t g_mode_req_t;
 static _Atomic int g_mode_run;
 static _Atomic int64_t g_mode_last_latch;   /* highest latched epoch + 1 (main loop) */
 
+void xw_stop_request(void) { atomic_store(&g_stop, 1); }
 void xw_mode_request(int mode, int prewarm)
 {
     if (!atomic_load_explicit(&g_mode_run, memory_order_acquire)) return;
