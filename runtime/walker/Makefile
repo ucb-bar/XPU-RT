@@ -181,7 +181,8 @@ GML := $(if $(GM),$(GM)/build/libgmpc.a)
 EMF := $(if $(EM),-DXK_EMAP -I$(EM)/src)
 EML := $(if $(EM),$(EM)/build/libemap.a -fopenmp)
 SPF := $(if $(SP),-DXK_SPEECH -I$(XW)/../speech/src)
-SPL := $(if $(SP),-Wl,--start-group $(shell find $(SP) -name '*.a' 2>/dev/null) -Wl,--end-group -lstdc++ -lgomp)
+xwcomma := ,
+SPL := $(if $(SP),-Wl$(xwcomma)--start-group $(shell find $(SP) -name '*.a' 2>/dev/null) -Wl$(xwcomma)--end-group -lstdc++ -lgomp)
 ventuno_a9: build/xw_interp_vqa9
 	$(call alias,vqa9)
 build/xw_interp_vqa9: $(DEPS) build/o_a9/.done

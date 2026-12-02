@@ -621,6 +621,7 @@ static void run_vq_unit(mm_model *m, int type, int kind)
 }
 static void dump_vq_integ(mm_model *m, FILE *f, const char *prefix)
 {
+    if (!m->nexec) return;              /* never ran: no output state (emap / speech buffers do not exist yet) */
     if (m->type == MT_GMPC) {           /* NAME.out: nodes (hnode+1) x 12 | u0 12; NAME.in: the plan's gmpc_bench --in file */
 #ifdef XK_GMPC
         fwrite(m->gmnodes, 4, (size_t)m->steps * 12, f); fwrite(m->gmu0, 4, 12, f);
