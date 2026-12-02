@@ -553,6 +553,8 @@ static int mode_latch(int g)
     if (atomic_compare_exchange_strong_explicit(&g_mode_of[g], &exp, want, memory_order_acq_rel, memory_order_acquire)) {
         g_mode_latch[g] = xw_os_now_ns();
         g_mode_reqt[g] = want != pm ? rt : 0;
+        /* a switch: the executor may warm the new mode's devices now, mode_latch_ns before the boundary */
+        if (want != pm && g_ex->mode_prewarm) g_ex->mode_prewarm(g_ex->ctx, want);
         atomic_store_explicit(&g_mode_last_latch, g + 1, memory_order_release);
         return want;
     }

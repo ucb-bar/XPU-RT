@@ -134,8 +134,9 @@ typedef struct xw_exec {
      * walker spins to the gate if the executor returns early. */
     void (*release_wait)(void *ctx, int model, int kind, int64_t gate_ns);
     /* optional (vq-integ): a mode run latched a request for `mode` (xw_mode_request with prewarm set); called once, on the
-     * requesting thread, before the switch boundary: the executor may start non-blocking warm actions on the devices the
-     * new mode uses (GPU warm kernel flushed, NPU early-wakeup packet) */
+     * requesting thread, before the switch boundary, and again when a switch is latched (mode_latch_ns before the
+     * boundary): the executor may start non-blocking warm actions on the devices the new mode uses (GPU warm kernel
+     * flushed, NPU early-wakeup packet) */
     void (*mode_prewarm)(void *ctx, int mode);
 } xw_exec;
 
