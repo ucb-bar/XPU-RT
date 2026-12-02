@@ -166,6 +166,23 @@ $W/submit.sh run               # board: 3 tables x 3 runs
 python3 $W/plot.py $VQ_WALKER $W/results
 ```
 
+Two later runs add the diffusion policy and look inside each network on the NPU.
+
+- **Policy at 50 Hz** (`walker/results/gantt_loco.png`, `loco_response.png`): the xpurt_y10 table on one NPU lane,
+  plus the 5-step diffusion policy every 20 ms on a second lane, at QNN priority 200 or 100. The policy runs on fixed
+  inputs, so the run measures timing only.
+- **HMX and HVX** (`walker/results/hmx_hvx_share.png`, `hmx_hvx_timeline.png`): one QNN optrace run of each network,
+  split into time on the HMX matrix unit, the four HVX vector threads, or both. Tracing slows each network about
+  3.5 times, so the plots show shares rather than times.
+
+```sh
+$W/loco.sh                                                   # after plan.sh: policy files, fd_loco.models, two tables
+WALKER_ARMS="prio200 prio100" WALKER_MODELS=fd_loco.models WALKER_PROXY=16:7,17:6 $W/submit.sh run
+python3 $W/plot_loco.py $VQ_WALKER $W/results
+$W/optrace/build.sh && $W/optrace/submit.sh                 # optrace contexts; board run
+$W/optrace/view.sh && python3 $W/optrace/hmx_hvx.py $VQ_OPT && python3 $W/optrace/plot_hmx_hvx.py $VQ_OPT $W/results
+```
+
 ## Arms
 
 | arm | perception | safety layer | locomotion |

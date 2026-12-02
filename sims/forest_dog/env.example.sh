@@ -50,3 +50,7 @@ export VQ_WALKER_REMOTE=${VQ_WALKER_REMOTE:-/home/arduino/${USER}_walker}   # wa
 export VQ_TOOLS=${VQ_TOOLS:-/scratch2/dima/canon_walker/mb_main/harness_k3ir}    # ModelBlaster vq_tools.py / mm_tools.py
 export WALKER_MB=${WALKER_MB:-/scratch2/dima/canon_walker/board/stage_vq/src/mb}  # ModelBlaster interp tree the walker builds on
 export XPURT_PY=${XPURT_PY:-/scratch2/dima/k3_rt/venv/bin/python}       # python with the scheduler's packages
+export VQ_DLM=${VQ_DLM:-/scratch/dima/ventuno/models/dlm}                 # diffusion policy: dlm.onnx, ctx/dlm_fp16.bin, in/lat/*.raw
+export VQ_DLM_WIN=${VQ_DLM_WIN:-/scratch2/dima/mb_k3_ports/work/dlm}     # policy walker inputs: win_5.bin sched_5.bin temb.bin
+export VQ_OPT=${VQ_OPT:-$VQ_DATA/optrace}                                # HMX/HVX optrace work dir
+export VQ_OPT_REMOTE=${VQ_OPT_REMOTE:-/home/arduino/${USER}_opt}         # optrace runs on the board

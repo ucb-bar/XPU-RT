@@ -35,9 +35,10 @@ def solver(spec):   # the solver the scheduler's auto picker chose (plan.sh's so
 for _a, (_t, _g, _title) in list(ARMS.items()):
     ARMS[_a] = (_t, _g, _title.format(forest_dog_vq=solver("forest_dog_vq"), forest_dog_vq_y10=solver("forest_dog_vq_y10")))
 NETS = ["yolo", "clipseg", "da2", "viplanner"]
-LABEL = {"yolo": "YOLOv8n", "clipseg": "CLIPSeg", "da2": "Depth Anything V2", "viplanner": "ViPlanner"}
-SHORT = {"yolo": "YOLO", "clipseg": "CLIPSeg", "da2": "DA-V2", "viplanner": "ViPl"}
-COLOR = {"clipseg": "#257de0", "da2": "#f47230", "viplanner": "#00b894", "yolo": "#f2a600"}   # validated categorical
+ALL = NETS + ["loco"]
+LABEL = {"loco": "Diffusion policy (5 steps)", "yolo": "YOLOv8n", "clipseg": "CLIPSeg", "da2": "Depth Anything V2", "viplanner": "ViPlanner"}
+SHORT = {"loco": "DP", "yolo": "YOLO", "clipseg": "CLIPSeg", "da2": "DA-V2", "viplanner": "ViPl"}
+COLOR = {"loco": "#6a4ce2", "clipseg": "#257de0", "da2": "#f47230", "viplanner": "#00b894", "yolo": "#f2a600"}   # validated categorical
 INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
 LANE_NAME = {16: "NPU lane 16", 17: "NPU lane 17", 19: "NPU lane 19", 20: "NPU lane 20"}
 
@@ -120,9 +121,13 @@ def gantt_rows(ax_p, ax_m, arm, frames, trace_file):
 
 
 def legend(fig, y):
-    hs = [plt.Rectangle((0, 0), 1, 1, color=COLOR[n]) for n in NETS]
-    fig.legend(hs, [LABEL[n] for n in NETS], loc="upper center", bbox_to_anchor=(0.5, y), ncol=4, frameon=False,
+    ns = [n for n in ALL if n in LEG]
+    hs = [plt.Rectangle((0, 0), 1, 1, color=COLOR[n]) for n in ns]
+    fig.legend(hs, [LABEL[n] for n in ns], loc="upper center", bbox_to_anchor=(0.5, y), ncol=5, frameon=False,
                fontsize=8.5, labelcolor=INK, handlelength=1.2)
+
+
+LEG = set(NETS)
 
 
 def gantt(arms, frames, out, title):
