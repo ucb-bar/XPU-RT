@@ -608,12 +608,14 @@ static void gm_serve_open(mm_model *m, int K, int n)
     S->kw_us = getenv("GMPC_KEEPWARM_US") ? atof(getenv("GMPC_KEEPWARM_US")) : 300;
     /* vq-integ2: split form (NAME@S): the CPU team spins while the job waits for a request, ON us spinning then OFF us
      * waiting (the board cannot see the host's next release, so this stands in for the table runs' 3 ms team prewake;
-     * the off part keeps every core below the RT throttling share). GMPC_SERVE_TEAMSPIN_US=ON[,OFF], default 600,200;
+     * the off part keeps every core below the RT throttling share: the helpers spin --team-spin-us (200) of every off
+     * part too, so with 600 / 200 they never slept, hit the 95 % RT share and were throttled for 50 ms per second (12-42 ms
+     * plan outliers in a smoke session). GMPC_SERVE_TEAMSPIN_US=ON[,OFF], default 500,500 (helpers busy ~70 %);
      * 0 = off (the team sleeps between plans, as the CPU form) */
-    S->ts_on_us = 0; S->ts_off_us = 200;
+    S->ts_on_us = 0; S->ts_off_us = 500;
     if (m->gmsplit) {
         const char *e = getenv("GMPC_SERVE_TEAMSPIN_US");
-        S->ts_on_us = e ? atof(e) : 600;
+        S->ts_on_us = e ? atof(e) : 500;
         if (e && strchr(e, ',')) S->ts_off_us = atof(strchr(e, ',') + 1);
     }
 #ifdef XK_AOCL
