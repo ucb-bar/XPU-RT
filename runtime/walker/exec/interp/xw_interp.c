@@ -52,6 +52,9 @@
 #include "gmpc.h"                   /* runtime/gpu_mpc: sampling-MPC rollout engine on the Adreno 623 (vq-concurrent) */
 #include "gmpc_idx.h"
 #endif
+#ifdef XK_G16
+#include "dlm16.h"                  /* harness_gpu16: own fp16 OpenCL DiffuseLoco student on the Adreno 623 (gddpm) */
+#endif
 
 #define MM_MAXH XW_MAXH
 #define MM_MAXQ 16
@@ -69,10 +72,10 @@ static void fx_wake(_Atomic uint32_t *w) { xw_os_wake32(w); }
 static inline void rt_breath(void) { xw_breath(); }
 
 /* ---- models --------------------------------------------------------------------------------------- */
-enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC };
+enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM };
 enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
-       GL_X_IN };
+       GL_X_IN, GL_G_INIT };
 /* A9 (vsros sweep, 2026-11-29): own-kernel accelerator kinds. `model NAME hrun PLAN_PREFIX INPUT.bin` = the plan on the
  * htp kind (v75 NPU, harness_hexagon), `model NAME grun PLAN_PREFIX INPUT.bin` = the plan on the aocl kind (Adreno
  * OpenCL, harness_adreno). Units: the input glue, then one U_XOP per IR op; an entry's contiguous op units are issued as
@@ -82,6 +85,11 @@ enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH
  * vq-devices (2026-12-01): `model NAME hddpm PLAN_PREFIX WIN.bin SCHED.bin TEMB.bin [STEPS]` = a DDPM denoiser (the
  * DiffuseLoco student) on the htp kind: the ddpm glue of `ddpm` / `qddpm` (same arithmetic as harness_hexagon's
  * `htp ddpm`) around STEPS x the htp graph (one U_XOP per op, so a job can be cut at any op boundary of any step).
+ * vq-gpu-f16 (2026-12-01): `model NAME gddpm WEIGHTS.w WIN.bin SCHED.bin TEMB.bin` = the DiffuseLoco student on the GPU kind
+ * with our own fp16 OpenCL kernels (harness_gpu16 dlm16, -DXK_G16): units = the window glue, then one U_XOP per DDPM step;
+ * contiguous step units run as one device range (dlm16_action_run: per step one persistent launch + the glue kernel on the
+ * device, one blocking read per range; a launch whose two work-groups were not co-resident is recomputed by dlm16's
+ * multi-kernel chain), so a table may cut a job between steps. Same window record / schedule / temb files as hddpm.
  * `env K=V ...` lines set (V empty: unset) process environment variables for the model lines after them (per-plan
  * htp flags such as HTP_Q8X / HTP_SDPA_HMX are read at htp_load / htp_prepare); the values stay set afterwards.
  * vq-concurrent (2026-12-02): `model NAME hchunk V_PREFIX P_PREFIX S_PREFIX OBS.bin TEMB.bin [STEPS]` = a SmolVLA action
@@ -295,6 +303,11 @@ static void run_glue(mm_model *m, int id, int s)
 #endif
         break;
     }
+#ifdef XK_G16
+    case GL_G_INIT:
+        dlm16_action_begin((dlm16_ctx *)m->xg, m->win);
+        break;
+#endif
     case GL_DD_POST: {
         const double *cc = m->sch + s * 6;
 #ifdef XK_HTP
@@ -451,6 +464,11 @@ static void run_xops(mm_model *m, int gi, int i0, int i1)
 #ifdef XK_AOCL
     if (m->type == MT_GRUN) xk_aocl_exec_ops((xk_aocl_graph *)m->xg, i0, i1);
 #endif
+#ifdef XK_G16
+    if (m->type == MT_GDDPM && dlm16_action_run((dlm16_ctx *)m->xg, i0, i1, m->x)) {
+        fprintf(stderr, "k3mm: %s gddpm run failed\n", m->name); _exit(5);
+    }
+#endif
     (void)m; (void)gi; (void)i0; (void)i1;
     m->nexec++;
 }
@@ -489,7 +507,7 @@ static void run_gmpc(mm_model *m)
 }
 static void run_units(mm_model *m, int kind, int u0, int u1)
 {
-    if (m->type == MT_HRUN || m->type == MT_GRUN || m->type == MT_HDDPM || m->type == MT_HCHUNK) {   /* contiguous op units -> one device range */
+    if (m->type == MT_HRUN || m->type == MT_GRUN || m->type == MT_HDDPM || m->type == MT_HCHUNK || m->type == MT_GDDPM) {   /* contiguous op units -> one device range */
         for (int u = u0; u < u1;) {
             const uint64_t t0 = g_optime ? mbpi_now_ns() : 0;
             int v = u + 1;
@@ -677,7 +695,7 @@ static void load_model(const char *line)
     memset(a, 0, sizeof a);
     int n = sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %511s %d", m->name, ty, &m->attn,
                    &m->rowq, a[0], a[1], a[2], a[3], a[4], a[5], &steps);
-    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "gmpc") ||
+    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "gmpc") || !strcmp(ty, "gddpm") ||
                               !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
     int64_t sz;
     if (!strcmp(ty, "run")) {
@@ -914,6 +932,32 @@ static void load_model(const char *line)
         printf("GMPCMODEL %s N=%d H=%d nd=%d nsub=%d rough=%d jlim=%d hnode=%d warm=%d\n", m->name, N, Hh, nd, c.nsub, rough, jl, hn, m->gmw != NULL);
 #else
         fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
+#endif
+    } else if (!strcmp(ty, "gddpm")) {
+#ifdef XK_G16
+        /* model NAME gddpm WEIGHTS.w WIN.bin SCHED.bin TEMB.bin: re-scan (no ATTN / ROWQ fields); one dlm16 context per model */
+        memset(a, 0, sizeof a);
+        if (sscanf(line, "model %31s %15s %511s %511s %511s %511s", m->name, ty, a[0], a[1], a[2], a[3]) != 6) {
+            fprintf(stderr, "k3mm: bad gddpm line: %s\n", line); exit(2);
+        }
+        dlm16_ctx *G = dlm16_open(a[0], getenv("G16_OPTS"));
+        if (!G) { fprintf(stderr, "k3mm: gddpm %s: dlm16_open failed\n", m->name); exit(2); }
+        int64_t sb, tbz;
+        m->win = mbpi_read_file(a[1], &sz);
+        m->sch = mbpi_read_file(a[2], &sb);
+        m->temb = mbpi_read_file(a[3], &tbz);
+        m->steps = (int)(sb / (6 * 8));
+        m->n = 192; m->ne = 256; m->nc = 360;
+        if ((size_t)sz < (m->nc + m->n + (size_t)m->steps * m->n) * 4) { fprintf(stderr, "k3mm: gddpm %s: short window file\n", m->name); exit(2); }
+        if (dlm16_set_sched(G, m->sch, m->steps, m->temb, (int)(tbz / (m->ne * 4)))) exit(2);
+        m->x = malloc(m->n * 4);
+        m->xg = G; m->type = MT_GDDPM; m->qkind = KIND_GPU; m->ng = 0;
+        m->xn_in = 0; m->xn_out = 0;
+        add_unit(m, U_GLUE, 0, 0, GL_G_INIT);
+        for (int st = 0; st < m->steps; st++) add_unit(m, U_XOP, 0, st, 0);
+        printf("G16MODEL %s gddpm steps=%d units=%d\n", m->name, m->steps, m->nu);
+#else
+        fprintf(stderr, "k3mm: gddpm model %s needs -DXK_G16\n", m->name); exit(2);
 #endif
     } else if (!strcmp(ty, "hrun") || !strcmp(ty, "grun")) {
         char pp[3][560];
@@ -1488,7 +1532,7 @@ int mbpi_mm_main(int argc, char **argv)
             snprintf(p, sizeof p, "%s.%s.out", mbpi_argval(argc, argv, "--dump", NULL), m->name);
             FILE *f = fopen(p, "wb");
             if (!f) continue;
-            if (m->type == MT_DDPM || m->type == MT_QDDPM || m->type == MT_HDDPM) fwrite(m->x, 4, m->n, f);
+            if (m->type == MT_DDPM || m->type == MT_QDDPM || m->type == MT_HDDPM || m->type == MT_GDDPM) fwrite(m->x, 4, m->n, f);
             else if (m->type == MT_HCHUNK) fwrite(m->x, 1, m->noise, f);
 #ifdef XK_QNN
             else if (m->type == MT_QRUN || m->type == MT_QSEQ) {
