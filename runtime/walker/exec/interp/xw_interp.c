@@ -1235,7 +1235,8 @@ static void load_model(const char *line)
         m->gmcpu = !(at && at[1] == 'G');
         /* vq-integ2: NAME@S = the CPU+GPU split (backend GMPC_SPLIT, Q541): placed on a CPU team entry (the solver's
          * GPU + A78C x4 device), its sample range [ng, N] over the entry's team, [0, ng) on the GPU with the launch / flag
-         * poll on a proxy thread pinned to GMPC_SPLIT_PROXY (default CPU 6, an A55, at the walker's --fifo priority).
+         * poll on a proxy thread pinned to GMPC_SPLIT_PROXY (default CPU 6, an A55, at the walker's --fifo priority; "off" =
+         * inline on the team master, an A78C, as the standalone bench without a proxy).
          * ng fixed per mode for reproducible plans: the mode form's 3rd number, else GMPC_SPLIT_NG, else by N
          * (N128 64, N256 128, N512 272, N1024 544: the best fixed shares of the C730 sweep, near 64-sample GPU rounds).
          * GMPC_SPLIT_PREWAKE_MS (default 3; 0 = off): in table runs the team is opened and spins that long before each
@@ -1267,6 +1268,7 @@ static void load_model(const char *line)
             const int ng = sng >= 0 ? sng : env_ng ? atoi(env_ng) : N <= 128 ? 64 : N <= 256 ? 128 : N <= 512 ? 272 : 544;
             snprintf(v, sizeof v, "%d", ng); setenv("GMPC_SPLIT_NG", v, 1);
             if (!env_px) setenv("GMPC_SPLIT_PROXY", "6", 1);
+            else if (!strcmp(env_px, "off")) unsetenv("GMPC_SPLIT_PROXY");   /* inline: the team master launches / polls */
             if (!env_pf && g_fifo > 0) { snprintf(v, sizeof v, "%d", g_fifo); setenv("GMPC_SPLIT_PROXY_FIFO", v, 1); }
         }
         const int64_t to = mm_now();
@@ -1276,6 +1278,7 @@ static void load_model(const char *line)
         if (m->gmsplit) {           /* restore the caller's environment */
             if (env_ng) setenv("GMPC_SPLIT_NG", env_ng, 1); else unsetenv("GMPC_SPLIT_NG");
             if (!env_px) unsetenv("GMPC_SPLIT_PROXY");
+            else setenv("GMPC_SPLIT_PROXY", env_px, 1);
             if (!env_pf) unsetenv("GMPC_SPLIT_PROXY_FIFO");
         }
         const int px_env = env_px != NULL;
