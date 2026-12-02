@@ -6,7 +6,7 @@ H=$(cd "$(dirname "$0")" && pwd)
 : ${K3_DATA:?} ${K3_SOCK:?} ${K3_REMOTE:?} ${K3IR_BIN:?} ${K3_TABLE:?}
 mkdir -p $K3_DATA/jobs; J=$K3_DATA/jobs/serve_mm_$(date +%Y%m%d_%H%M%S).sh
 { echo '#!/bin/bash'
-  for v in K3_DATA K3_SOCK K3_REMOTE K3IR_BIN K3_TABLE; do printf 'export %s=%q\n' $v "${!v}"; done
+  for v in K3_DATA K3_SOCK K3_REMOTE K3IR_BIN K3_TABLE K3_SERVE_SCRIPT K3_MODELS K3_SPEC K3_FIFO K3_SHED; do printf 'export %s=%q\n' $v "${!v}"; done
   echo "exec bash $H/serve_mm.sh"; } > $J
 chmod a+r $J
 exec ${ARBITER:-arbiter} submit k3 -t ${1:-3600} --title k3mmloop -f $J

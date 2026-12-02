@@ -8,6 +8,6 @@ H=$(cd "$(dirname "$0")" && pwd)
 bash $H/stage_mm.sh
 rm -f $K3_SOCK
 echo "SERVING on $K3_SOCK $(date -Is)"
-socat UNIX-LISTEN:$K3_SOCK,mode=666 EXEC:$H/k3mmserve_remote.sh
+socat UNIX-LISTEN:$K3_SOCK,mode=666 EXEC:$H/${K3_SERVE_SCRIPT:-k3mmserve_remote.sh}
 rm -f $K3_SOCK
 echo "SESSION ENDED $(date -Is)"

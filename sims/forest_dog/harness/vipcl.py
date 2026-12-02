@@ -136,6 +136,9 @@ ap.add_argument("--vip_dump_every", type=float, default=2.0)
 ap.add_argument("--vip_dump_envs", default="", help="comma list of envs to dump (default all vip envs)")
 ap.add_argument("--board", default="", help="board in the loop (vip_board.py): command that starts vqserve on the board "
                 "with models clip (prompt set of the arms), da2 (the arms' dhw), vipl, yolo; empty = networks on this GPU")
+ap.add_argument("--board_periodic", default="", help="periodic board in the loop (XPU-RT runtime/walker mm --serve-periodic): "
+                "command reaching the session. Every network incl. the locomotion student (loco kind 'board') runs on the board "
+                "at the table's rates; sim and board exchange once per 20 ms window; outputs apply at their board finish time")
 ap.add_argument("--board_delay", type=int, default=1, help="1: apply each plan / person detection after the board's measured "
                 "time in sim time: seg, depth and YOLO run concurrently on the board, then the planner; 0: zero delay as on the GPU")
 ap.add_argument("--vip_semfilter", default="vip:*", help="camera semantic_filter")
@@ -339,13 +342,15 @@ rob.write_root_velocity_to_sim(torch.zeros(N, 6, device=rob.device))
 rob.write_joint_state_to_sim(rob.data.default_joint_pos.clone(), torch.zeros_like(rob.data.default_joint_vel))
 uenv.scene.write_data_to_sim(); uenv.sim.forward(); uenv.scene.update(dt=0.0)
 DOG = [dict(dict(delay=0, loco="student"), **a.get("dog", {})) for a in arm_of]
+if args.board_periodic:      # the student runs on the board (go1_forest.Loco kind "board")
+    for d_ in DOG: d_["loco"] = "board"
 LA = None
 mode_t = torch.zeros(N, 3, device=dev)      # seconds spent in right / straight / left mode
 mode_log = [[] for _ in range(N)]
 FEET = rob.find_bodies('.*_foot')[0]; foot_low = [[] for _ in range(N)]
 _TCK = json.load(open(args.teachers[1:])) if args.teachers.startswith("@") else json.loads(args.teachers)
 TEA = {k: G1P.Teacher(v.split("@")[0], v.split("@")[1] if "@" in v else k, ndev) for k, v in _TCK.items()} if any(d["loco"] == "teacher" for d in DOG) else {}
-STU = G1P.Student(args.student, args.dl_repo, device=ndev, seed=args.dl_seed) if any(d["loco"] == "student" for d in DOG) else None
+STU = G1P.Student(args.student, args.dl_repo, device=ndev, seed=args.dl_seed) if any(d["loco"] in ("student", "board") for d in DOG) else None
 ctl = G1F.Loco(rob, N, [d["loco"] for d in DOG], [d["delay"] for d in DOG], TEA, STU, pdev=ndev, seed=args.dl_seed)
 cmd_log = [[] for _ in range(N)]
 M_KIN = torch.tensor([d["loco"] == "kin" for d in DOG], device=dev)
@@ -373,9 +378,9 @@ if VIPA:
     VSPEC = {i: dict(dict(sem="gt", depth="gt", prompts="p1", dhw=[252, 448], hz=args.vip_hz), **arm_of[i].get("vip", {})) for i in VIP_IDX}
     VSEG, VDEP = {}, {}
     BRD = None
-    if args.board:      # networks on the VENTUNO Q (vip_board.py); pre/post-processing stays here
+    if args.board or args.board_periodic:      # networks on a board (vip_board.py); pre/post-processing stays here
         import vip_board as VB
-        BRD = VB.BoardClient(args.board, log=lambda s: print(s, flush=True))
+        BRD = (VB.PeriodicClient if args.board_periodic else VB.BoardClient)(args.board_periodic or args.board, log=lambda s: print(s, flush=True))
         VIPM = VB.BoardVIP(VIPM, BRD)
     for i in VIP_IDX:
         sp_ = VSPEC[i]
@@ -407,6 +412,78 @@ if VIPA:
     # board in the loop: per env, results waiting for their release time (sim s): ("plan", path) / ("gate", fn)
     BPEND = {i: [] for i in VIP_IDX}
     BLOG = {i: dict(lat_ms=[], ms=dict(seg=0.0, dep=0.0, yolo=0.0, vip=0.0, par=0.0), n=0, concurrent=True) for i in VIP_IDX} if BRD is not None else {}
+    BP_LAT = {i: dict(C=None, D=None) for i in VIP_IDX}      # periodic: latest completed semantics / scaled depth
+    BP_JOBS = {i: [] for i in VIP_IDX}                       # periodic: (name, instance, status, v_start, v_end) per job
+    BP_CTX = {i: {} for i in VIP_IDX}                        # periodic: release context per (name, instance), until it completes
+    def bp_window(kw, t_):
+        """periodic board: send the jobs released in window kw (sim [kw W, (kw+1) W)), queue the completions at their
+        board finish times. Releases are at multiples of each node's period (all multiples of the window)."""
+        assert len(VIP_IDX) == 1, "--board_periodic runs one robot (one arm, --reps 1)"
+        i = VIP_IDX[0]
+        if done[i]: return
+        W_ms = ctl_every * dt * 1e3; t0_ms = kw * W_ms
+        due_ = {n: int(round(t0_ms / BRD.period[n])) for n in BRD.period if abs(t0_ms / BRD.period[n] - round(t0_ms / BRD.period[n])) < 1e-6}
+        cam_ = uenv.scene["fpv_camera"]; _K = cam_.data.intrinsic_matrices[0].cpu().numpy()
+        rgb_ = camera_rgb()[i:i + 1].to(ndev)
+        if rgb_.dtype != torch.uint8: rgb_ = (rgb_.float() * (255.0 if rgb_.float().max() <= 1.5 else 1.0)).clamp(0, 255).to(torch.uint8)
+        cq_ = q[i:i + 1].to(ndev).float()
+        cpos_ = p[i:i + 1].to(ndev).float() + _qa(cq_, torch.tensor([_cp], device=ndev, dtype=torch.float32))
+        sk_, dk_ = VSPEC[i]["sem_key"], VSPEC[i]["dep_key"]
+        seg_, dep_ = VSEG[sk_], VDEP[dk_]
+        det_ = GATE.dets[GATE.spec[i]["det"]] if GATE is not None and i in GATE.spec else None
+        jobs, ctx = [], BP_CTX[i]
+        for n, g in due_.items():
+            if n == "clip": jobs.append((n, g, seg_.request(rgb_)[1]))
+            elif n == "da2": jobs.append((n, g, dep_.request(rgb_)[1]))
+            elif n == "yolo" and det_ is not None: jobs.append((n, g, det_.request(rgb_)[1]))
+            elif n == "loco": jobs.append((n, g, [ctl.bd_rec[i:i + 1]]))
+            elif n == "vipl":
+                L_ = BP_LAT[i]
+                sp_, _ = progress(p[i:i + 1][:, :2]); g_ = point_at(sp_ + args.vip_goal).to(ndev)
+                gd_ = torch.cat([g_, cpos_[:, 2:3]], -1) - cpos_; gd_[:, 2] = 0.0
+                gcam_ = _qa(_qi(cq_), gd_)
+                if L_["C"] is None or L_["D"] is None:      # no perception yet: the job runs on a blank input, ignored
+                    ctx[(n, g)] = None
+                    jobs.append((n, g, VIPM.request(torch.zeros(1, 1, 360, 640, device=ndev), torch.zeros(1, 3, 360, 640, device=ndev), gcam_)[1]))
+                else:
+                    S_ = _PAL[L_["C"].long()].permute(0, 3, 1, 2)
+                    ctx[(n, g)] = (L_["D"].clone(), S_, gcam_, cq_.clone(), cpos_.clone())
+                    jobs.append((n, g, VIPM.request(L_["D"][:, None], S_, gcam_)[1]))
+            ctx.setdefault((n, g), (rgb_.clone(), cq_.clone(), cpos_.clone()))
+        for n, g, st_, vs_, ve_, outs_ in BRD.window(kw, jobs):
+            BP_JOBS[i].append((n, g, int(st_), round(vs_, 3), round(ve_, 3)))
+            c_ = ctx.pop((n, g), None); t_app = ve_ / 1e3
+            if n != "loco" and n != "vipl" and c_ is None:
+                continue      # no release context (not sent by this run)
+            if n == "loco":
+                f_ = (lambda o_=outs_: ctl.apply_board(i, STU.board_action(o_[0])))
+            elif n == "clip":
+                def f_(o_=outs_, c_=c_): seg_.put(o_, 0.0); BP_LAT[i]["C"] = seg_(c_[0])
+            elif n == "da2":
+                def f_(o_=outs_, c_=c_):
+                    dep_.put(o_, 0.0); D_ = dep_(c_[0])
+                    if VSPEC[i].get("dscale", "ground") == "ground":
+                        _c = c_[2][0].cpu().numpy(); _hc = float(_c[2] - sinfo.ground_z(np.array([_c[0]]), np.array([_c[1]]))[0])
+                        D_ = D_ * VP.ground_scale(D_[0].cpu().numpy(), _K, quat_R(c_[1].cpu())[0].numpy(), _hc)
+                    BP_LAT[i]["D"] = D_
+            elif n == "yolo":
+                def f_(o_=outs_, c_=c_, tf_=t_app):
+                    if BP_LAT[i]["D"] is None: return
+                    det_.put(o_, 0.0); det_.prefetched = det_.detect(c_[0], GATE.spec[i]["conf"])
+                    GATE.observe(tf_, [i], c_[0], BP_LAT[i]["D"], _K)
+            elif n == "vipl":
+                if c_ is None: continue
+                def f_(o_=outs_, c_=c_, tf_=t_app):
+                    VIPM.put(o_, 0.0); kp_, path_, fear_ = VIPM.plan(c_[0][:, None], c_[1], c_[2])
+                    pw_ = _qa(c_[3][:, None, :].repeat(1, path_.shape[1], 1), path_) + c_[4][:, None, :]
+                    vip_path[i] = pw_[0].cpu().numpy(); L_ = VIPLOG[i]; L_["n"] += 1
+                    L_["fear_max"] = max(L_["fear_max"], float(fear_.view(-1)[0]))
+                    if len(L_["plan"]) < 3000:
+                        L_["plan"].append((round(tf_, 2), [round(float(v_), 2) for v_ in c_[2][0]], round(float(fear_.view(-1)[0]), 3),
+                                           [[round(float(v_), 2) for v_ in r_[:2]] for r_ in kp_[0].cpu().numpy()]))
+            else:
+                continue
+            BPEND[i].append((t_app, "fn", f_))
     VDUMP = [int(x_) for x_ in args.vip_dump_envs.split(",") if x_ != ""] or VIP_IDX
     _vdump_next = {i: 0.0 for i in VIP_IDX}
     def _vt():
@@ -1017,7 +1094,7 @@ for k in range(S - 1):
     for i, c3 in fsn_cmd.items():
         vf[i] = c3[0]; vlat[i] = c3[1]; om_tot[i] = c3[2]
     # ---- ViPlanner arms: perception + planner at VSPEC hz (zero delay), path follower at 50 Hz
-    if VIPA and t >= 0.3:
+    if VIPA and t >= 0.3 and not args.board_periodic:
         due = [i for i in VIP_IDX if not done[i] and k % VIP_EVERY[i] == 0]
         if due:
             cam_ = uenv.scene["fpv_camera"]; dv_ = camera_rgb().device
@@ -1122,6 +1199,7 @@ for k in range(S - 1):
                         arm=arm_of[i]["name"], trail_seed=args.trail_seed)
     if VIPA and BRD is not None:      # release board results whose chain time has elapsed (FIFO per env)
         for i in VIP_IDX:
+            if args.board_periodic: BPEND[i].sort(key=lambda e_: e_[0])
             while BPEND[i] and BPEND[i][0][0] <= t + 1e-9:
                 _, kind_, v_ = BPEND[i].pop(0)
                 if kind_ == "plan": vip_path[i] = v_
@@ -1141,6 +1219,8 @@ for k in range(S - 1):
         wz_ = om_tot + torch.where(M_PS, torch.zeros_like(vlat), torch.atan2(vlat, vf.clamp_min(0.15)))
         if not bool(M_KIN.all()):
             ctl.step(vf.clamp(0.0, V), wz_, dt=ctl_every * dt, live=~done)
+        if args.board_periodic and VIPA:
+            bp_window(k // ctl_every, t)
         if (k // ctl_every) % 5 == 0:      # 10 Hz log: t, commanded (vx, wz) after the skill clamp, skill id, measured vx, wz (body)
             _vb = rob.data.root_lin_vel_b[:, 0].cpu(); _wb = rob.data.root_ang_vel_b[:, 2].cpu(); _c = ctl.cmd.cpu(); _s = ctl.skill.cpu()
             for i_ in torch.nonzero(~done).view(-1).tolist():
@@ -1337,7 +1417,7 @@ with open(args.out, "a") as fo:
                                  hfov_deg=math.degrees(HFOV), fm=FMCFG if bool(M_FMIMG[i] | M_E2E[i]) else None,
                                  fm_dz=fm_diag[i]["dz"], fm_pdet=fm_diag[i]["pdet"],
                                  e2e=E2E[i].log if i in E2E else None, env=i,
-                                 vip=(dict(VIPLOG[i], unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
+                                 vip=(dict(VIPLOG[i], unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay), periodic=(dict(period_ms=BRD.period, jobs=BP_JOBS[i]) if args.board_periodic else None)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
                                            mae_yaw=fsn_stat[i]["ey"] / max(1, fsn_stat[i]["n"]),
                                            mae_speed=fsn_stat[i]["ev"] / max(1, fsn_stat[i]["n"]),
                                            ms_per_tick=fsn_stat[i]["ms"] / max(1, fsn_stat[i]["n"])) if i in FSN else None))) + "\n")
