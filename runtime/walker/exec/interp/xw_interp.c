@@ -470,7 +470,7 @@ static void run_ort(mm_model *m)
 static void gmpc_one(mm_model *m, void *h, double *dev, double *pre)
 {
     gmpc_input *in = m->gmin;
-    memcpy(m->gmnodes, m->gmnodes0, sizeof(float) * 5 * 12);
+    memcpy(m->gmnodes, m->gmnodes0, sizeof(float) * (size_t)m->steps * 12);
     in->seed = (unsigned)(1000 + m->nexec);
     gmpc_output o = {m->gmnodes, m->gmu0, NULL, 0, 0, 0, 0, 0, 0, 0};
     if (gmpc_plan(h, in, &o)) { fprintf(stderr, "k3mm: %s gmpc plan failed\n", m->name); _exit(5); }
@@ -875,16 +875,16 @@ static void load_model(const char *line)
 #endif
     } else if (!strcmp(ty, "gmpc")) {
 #ifdef XK_GMPC
-        /* model NAME@G gmpc N H ND [NSUB] [ROUGH 0|1] [JLIM 0|1] (vq-concurrent): one full-order Go1 sampling-MPC plan per
-         * job on the GPU kind (runtime/gpu_mpc, Hnode 4, the gmpc_bench input: standing Go1, vx 0.5, flat or rough patch);
+        /* model NAME@G gmpc N H ND [NSUB] [ROUGH 0|1] [JLIM 0|1] [HNODE] (vq-concurrent): one full-order Go1 sampling-MPC plan per
+         * job on the GPU kind (runtime/gpu_mpc, Hnode default 4, the gmpc_bench input: standing Go1, vx 0.5, flat or rough patch);
          * GMPC_PREWARM_MS > 0 at load: a warm handle (N 32, H 8, 1 iteration) run that long before each gated release */
-        int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1;
-        if (sscanf(line, "model %31s %15s %d %d %d %d %d %d", m->name, ty, &N, &Hh, &nd, &ns, &rough, &jl) < 5) {
+        int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1, hn = 4;
+        if (sscanf(line, "model %31s %15s %d %d %d %d %d %d %d", m->name, ty, &N, &Hh, &nd, &ns, &rough, &jl, &hn) < 5 || hn < 1 || hn > GMPC_MAXHN) {
             fprintf(stderr, "k3mm: bad gmpc line: %s\n", line); exit(2);
         }
         gmpc_cfg c;
         gmpc_default_cfg(&c, GMPC_FULL);
-        c.backend = GMPC_GPU; c.nsample = N; c.horizon = Hh; c.hnode = 4; c.ndiffuse = nd; c.wait_mode = 3;
+        c.backend = GMPC_GPU; c.nsample = N; c.horizon = Hh; c.hnode = hn; c.ndiffuse = nd; c.wait_mode = 3;
         if (ns > 0) c.nsub = ns;
         c.params[GP_JLIM] = (float)jl;
         m->gm = gmpc_open(&c);
@@ -900,9 +900,10 @@ static void load_model(const char *line)
         gmpc_input *in = calloc(1, sizeof *in);
         float *st = calloc(37, 4);
         memcpy(st, STAND, sizeof STAND);
-        m->gmnodes0 = calloc(5 * 12, 4); m->gmnodes = calloc(5 * 12, 4); m->gmu0 = calloc(12, 4);
+        m->gmnodes0 = calloc((size_t)(hn + 1) * 12, 4); m->gmnodes = calloc((size_t)(hn + 1) * 12, 4); m->gmu0 = calloc(12, 4);
+        m->steps = hn + 1;
         for (int j = 0; j < 12; j++)
-            for (int k = 0; k < 5; k++) m->gmnodes0[k * 12 + j] = 2 * (STAND[7 + j] - lo[j % 3]) / (hi[j % 3] - lo[j % 3]) - 1;
+            for (int k = 0; k <= hn; k++) m->gmnodes0[k * 12 + j] = 2 * (STAND[7 + j] - lo[j % 3]) / (hi[j % 3] - lo[j % 3]) - 1;
         m->gmpatch = calloc((size_t)c.map_n * c.map_n, 4);
         if (rough) { srand(1); for (int i = 0; i < c.map_n * c.map_n; i++) m->gmpatch[i] = 0.06f * (float)(rand() % 1000) / 1000; }
         in->state = st; in->patch = m->gmpatch; in->vx = 0.5f; in->seed = 1;
@@ -910,7 +911,7 @@ static void load_model(const char *line)
         m->gmdev = calloc(200000, 8); m->gmpre = calloc(200000, 8);
         m->type = MT_GMPC; m->qkind = KIND_GPU; m->ng = 0;
         add_unit(m, U_GMPC, 0, 0, 0);
-        printf("GMPCMODEL %s N=%d H=%d nd=%d nsub=%d rough=%d jlim=%d warm=%d\n", m->name, N, Hh, nd, c.nsub, rough, jl, m->gmw != NULL);
+        printf("GMPCMODEL %s N=%d H=%d nd=%d nsub=%d rough=%d jlim=%d hnode=%d warm=%d\n", m->name, N, Hh, nd, c.nsub, rough, jl, hn, m->gmw != NULL);
 #else
         fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
 #endif
