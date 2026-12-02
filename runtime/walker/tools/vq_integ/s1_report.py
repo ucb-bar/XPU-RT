@@ -11,7 +11,9 @@ import sys
 sys.path.insert(0, "/scratch2/dima/vq_integ/XPU-RT/runtime/walker/tools")
 import xw_table as xt  # noqa: E402
 W = "/scratch2/dima/vq_integ"
-TABS = [xt.read_table(f"{W}/tabs/s1/M{i}.table") for i in range(4)]
+import os
+TD = os.environ.get("S1TABS", "s1")
+TABS = [xt.read_table(f"{W}/tabs/{TD}/M{i}.table") for i in range(4)]
 res = {}
 for pre in sys.argv[1:]:
     log = open(f"{W}/out/s1/{pre}.log").read()
@@ -68,4 +70,4 @@ for pre in sys.argv[1:]:
     print(pre, json.dumps({k: v for k, v in out.items() if k != "resp"}))
     for k, v in out["resp"].items():
         print("   ", k, "steady", v["steady_median"], "first", v["first_median"], "ratio", v["ratio"], "n_first", len(v["first_after_switch"]))
-json.dump(res, open(f"{W}/results/s1_modes.json", "w"), indent=1)
+json.dump(res, open(f"{W}/results/{TD}_modes.json", "w"), indent=1)
