@@ -103,6 +103,11 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
 #endif
     const int lid = get_local_id(0), gid = get_global_id(0);
     const int L = gid & 3, n0 = gid >> 2, act = n0 <= NSAMP, n = act ? n0 : NSAMP;
+#if OCC_PROBE
+    volatile __global atomic_int *occ = (volatile __global atomic_int *)(Ys + (size_t)(NSAMP + 1) * NK);
+    if (lid == 0) { int a = atomic_fetch_add_explicit(occ, 1, memory_order_relaxed, memory_scope_device) + 1;
+                    atomic_fetch_max_explicit(occ + 1, a, memory_order_relaxed, memory_scope_device); }
+#endif
     const int XB = lid * XS, xb0 = (lid & ~3) * XS;
     const float SX = L >= 2 ? -1.0f : 1.0f, SY = (L & 1) ? -1.0f : 1.0f;
     const float PHS = L == 0 ? PRM(GP_PH0) : (L == 1 ? PRM(GP_PH1) : (L == 2 ? PRM(GP_PH2) : PRM(GP_PH3)));
@@ -226,6 +231,9 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
     }
     xch[XB] = racc;
     barrier(CLK_LOCAL_MEM_FENCE);
+#if OCC_PROBE
+    if (lid == 0) atomic_fetch_sub_explicit(occ, 1, memory_order_relaxed, memory_scope_device);
+#endif
     if (L == 0 && act)
         rew[n] = (xch[xb0] + xch[xb0 + XS] + xch[xb0 + 2 * XS] + xch[xb0 + 3 * XS]) * (1.0f / HZ);
 }

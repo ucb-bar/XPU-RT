@@ -28,6 +28,7 @@ typedef struct {
     cl_mem Pb, x0, patch, img, imgb, Yb[2], Bm, sig, Ys, rew, traj, part, cnt, hout, con, pf;
     float *hp, *tp;                     /* persistently mapped host-visible outputs (hout: nodes | info | flag; traj) */
     int seq; long nflag_fallback;
+    int prof; double pt[3]; long pn;     /* GMPC_PROF=1: summed kernel times (maps, rollouts, updates) and plans */
     size_t groll, lroll, gupd, lupd, gmaps;
     int wg, uwg, ch, nchunk, wait;
     double build_ms;
@@ -59,25 +60,32 @@ static int gpu_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     CK(clEnqueueWriteBuffer(G->q, G->x0, CL_FALSE, 0, ns * 4, in->state, 0, NULL, NULL), "write x0");
     CK(clEnqueueWriteBuffer(G->q, G->Yb[0], CL_FALSE, 0, K * 48, out->nodes, 0, NULL, NULL), "write nodes");
     cl_event e0 = NULL, e1 = NULL;
+    cl_event evk[2 * GMPC_MAXND + 2]; int evt[2 * GMPC_MAXND + 2], nev = 0;
     if (full) {
         CK(clEnqueueWriteBuffer(G->q, G->patch, CL_FALSE, 0, (size_t)g->c.map_n * g->c.map_n * 4, in->patch, 0, NULL, NULL), "write patch");
         CK(clEnqueueNDRangeKernel(G->q, G->kmaps, 1, NULL, &G->gmaps, NULL, 0, NULL, &e0), "k_maps");
+        if (G->prof) evk[nev] = e0, evt[nev++] = 0;
     } else {
         CK(clEnqueueWriteBuffer(G->q, G->con, CL_FALSE, 0, (size_t)H * 16, in->contact, 0, NULL, NULL), "write con");
         CK(clEnqueueWriteBuffer(G->q, G->pf, CL_FALSE, 0, (size_t)H * 48, in->feet, 0, NULL, NULL), "write feet");
     }
     unsigned seed = in->seed;
     int narg = 10, NK = K * 12;
+
     int seqv = ++G->seq;
     for (int i = 0; i < nd; i++) {
         cl_mem yi = G->Yb[i & 1], yo = i == nd - 1 ? G->hout : G->Yb[(i + 1) & 1];
         CK(clSetKernelArg(G->kroll, full ? 4 : 2, sizeof(cl_mem), &yi), "arg");
         CK(clSetKernelArg(G->kroll, narg, sizeof seed, &seed), "arg");
         CK(clSetKernelArg(G->kroll, narg + 1, sizeof i, &i), "arg");
-        CK(clEnqueueNDRangeKernel(G->q, G->kroll, 1, NULL, &G->groll, &G->lroll, 0, NULL, (!full && i == 0) ? &e0 : NULL), "roll");
+        cl_event er = NULL;
+        CK(clEnqueueNDRangeKernel(G->q, G->kroll, 1, NULL, &G->groll, &G->lroll, 0, NULL, (!full && i == 0) ? &e0 : (G->prof ? &er : NULL)), "roll");
+        if (G->prof) evk[nev] = (!full && i == 0) ? e0 : er, evt[nev++] = 1;
         CK(clSetKernelArg(G->kupd, 3, sizeof(cl_mem), &yo), "arg");
         CK(clSetKernelArg(G->kupd, 4, sizeof seqv, &seqv), "arg");
-        CK(clEnqueueNDRangeKernel(G->q, G->kupd, 1, NULL, &G->gupd, &G->lupd, 0, NULL, i == nd - 1 ? &e1 : NULL), "upd");
+        cl_event eu = NULL;
+        CK(clEnqueueNDRangeKernel(G->q, G->kupd, 1, NULL, &G->gupd, &G->lupd, 0, NULL, i == nd - 1 ? &e1 : (G->prof ? &eu : NULL)), "upd");
+        if (G->prof) evk[nev] = i == nd - 1 ? e1 : eu, evt[nev++] = 2;
     }
     out->t_enq_ms = gmpc_now_ms() - t0;
     volatile int *flag = (volatile int *)(G->hp + NK + 3);
@@ -95,6 +103,16 @@ static int gpu_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     if (out->traj) memcpy(out->traj, G->tp, (size_t)H * ns * 4);
     out->t_wall_ms = gmpc_now_ms() - t0;
     clWaitForEvents(1, &e1);
+    if (G->prof) {
+        for (int i = 0; i < nev; i++) {
+            cl_ulong a = 0, b = 0;
+            clGetEventProfilingInfo(evk[i], CL_PROFILING_COMMAND_START, sizeof a, &a, NULL);
+            clGetEventProfilingInfo(evk[i], CL_PROFILING_COMMAND_END, sizeof b, &b, NULL);
+            G->pt[evt[i]] += (b - a) * 1e-6;
+            if (evk[i] != e0 && evk[i] != e1) clReleaseEvent(evk[i]);
+        }
+        G->pn++;
+    }
     cl_ulong s = 0, en = 0, qw = 0;
     clGetEventProfilingInfo(e0, CL_PROFILING_COMMAND_START, sizeof s, &s, NULL);
     clGetEventProfilingInfo(e1, CL_PROFILING_COMMAND_END, sizeof en, &en, NULL);
@@ -131,6 +149,13 @@ static int gpu_last(struct gmpc *g, float *rew, float *Ys)
 static void gpu_close(struct gmpc *g)
 {
     gpu *G = (gpu *)g->impl;
+    if (G && G->Ys && getenv("GMPC_OPTS") && strstr(getenv("GMPC_OPTS"), "OCC_PROBE")) {
+        int oc[2] = {0, 0};
+        clEnqueueReadBuffer(G->q, G->Ys, CL_TRUE, (size_t)(g->N + 1) * (g->HN + 1) * 48, 8, oc, 0, NULL, NULL);
+        fprintf(stderr, "gmpc: OCC max co-resident rollout work-groups %d (wg %d), active at close %d\n", oc[1], G->wg, oc[0]);
+    }
+    if (G && G->prof && G->pn)
+        fprintf(stderr, "gmpc: PROF per plan (ms): maps %.3f rollouts %.3f updates %.3f (%ld plans)\n", G->pt[0] / G->pn, G->pt[1] / G->pn, G->pt[2] / G->pn, G->pn);
     if (G) {
         cl_mem *m[] = {&G->Pb, &G->x0, &G->patch, &G->img, &G->imgb, &G->Yb[0], &G->Yb[1], &G->Bm, &G->sig, &G->Ys, &G->rew, &G->traj,
                        &G->part, &G->cnt, &G->hout, &G->con, &G->pf};
@@ -230,6 +255,7 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
     cl_queue_properties qp[] = {CL_QUEUE_PROPERTIES, CL_QUEUE_PROFILING_ENABLE, 0};
     G->q = clCreateCommandQueueWithProperties(G->ctx, G->d, qp, &e); CKN(e, "queue");
     G->wait = c->wait_mode;
+    G->prof = getenv("GMPC_PROF") && atoi(getenv("GMPC_PROF"));
     G->wg = getenv("GMPC_WG") ? atoi(getenv("GMPC_WG")) : (full ? 64 : 128);
     G->uwg = 64;
     G->ch = getenv("GMPC_CH") ? atoi(getenv("GMPC_CH")) : 256;
@@ -280,7 +306,7 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
     memset(G->hp, 0, (NK + 8) * 4);
     G->Bm = clCreateBuffer(G->ctx, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, (size_t)H * K * 4, g->Bf, &e); CKN(e, "buf");
     G->sig = clCreateBuffer(G->ctx, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, sizeof g->sig, g->sig, &e); CKN(e, "buf");
-    G->Ys = mk(G, (size_t)N1 * NK * 4, &e); CKN(e, "buf");
+    G->Ys = mk(G, (size_t)N1 * NK * 4 + 64, &e); CKN(e, "buf");     /* + 64 B: OCC_PROBE counters */
     G->rew = mk(G, (size_t)N1 * 4, &e); CKN(e, "buf");
     G->traj = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, (size_t)H * 37 * 4, NULL, &e); CKN(e, "buf");
     G->tp = clEnqueueMapBuffer(G->q, G->traj, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, 0, (size_t)H * 37 * 4, 0, NULL, NULL, &e); CKN(e, "map");
