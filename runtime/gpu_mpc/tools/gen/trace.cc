@@ -69,13 +69,14 @@ H4 hmap(MAPT m, CP float *P, V x, V y)
 }
 
 // ---- emitter
+static bool g_vec2 = false;      // emit the block for two samples per work-item (float2; scalars broadcast)
 static bool g_half = false;      // emit the block in half precision (inputs / map reads / constants converted)
 static std::string ref(int i)
 {
     const TNode &n = g_nodes[i];
     char b[96];
-    if (n.op == 'k') { snprintf(b, sizeof b, g_half ? "((half)%.6ef)" : "%.9ef", n.v); return b; }
-    if (n.op == 'i') return g_half ? "((half)(" + n.s + "))" : n.s;
+    if (n.op == 'k') { snprintf(b, sizeof b, g_vec2 ? "((float2)(%.9ef))" : (g_half ? "((half)%.6ef)" : "%.9ef"), n.v); return b; }
+    if (n.op == 'i') return g_vec2 ? "((float2)(" + n.s + "))" : (g_half ? "((half)(" + n.s + "))" : n.s);
     if (n.op == 'e') { static const char *c = "xyzw"; snprintf(b, sizeof b, g_half ? "((half)h%d.%c)" : "h%d.%c", n.a, c[(int)n.v]); return b; }
     snprintf(b, sizeof b, "t%d", i);
     return b;
@@ -91,9 +92,13 @@ static void emit(const Block &B, int first)
     if (B.name.rfind("GEN_FO", 0) == 0 || B.name == "GEN_SRBD") {
         Block H = B; H.name += "_H"; g_half = true; emit1(H, first); g_half = false;
     }
+    if (B.name.rfind("GEN_FO", 0) == 0) {     // two samples per work-item (float2): _V2
+        Block V2 = B; V2.name += "_V2"; g_vec2 = true; emit1(V2, first); g_vec2 = false;
+    }
     if (B.name.rfind("GEN_FO", 0) == 0) {     // order variants (same arithmetic): _D ASAP, _L ALAP
         Block D = B; D.name += "_D"; g_order = 1; emit1(D, first);
-        Block A = B; A.name += "_L"; g_order = 2; emit1(A, first); g_order = 0;
+        Block A = B; A.name += "_L"; g_order = 2; emit1(A, first);
+        Block Rm = B; Rm.name += "_R"; g_order = 3; emit1(Rm, first); g_order = 0;
     }
 }
 static void emit1(const Block &B, int first)
@@ -117,6 +122,32 @@ static void emit1(const Block &B, int first)
     }
     int maxh = 0;
     for (int i : ord) maxh = std::max(maxh, hgt[i]);
+    if (g_order == 3) {          // greedy register-minimising list schedule: prefer ready nodes that end operand lifetimes
+        std::map<int, int> pos; for (size_t k = 0; k < ord.size(); k++) pos[ord[k]] = (int)k;
+        std::vector<std::vector<int>> users(g_nodes.size());
+        std::vector<int> nops_(g_nodes.size(), 0), remain(g_nodes.size(), 0);
+        auto opnds = [&](int i) { const TNode &n = g_nodes[i]; std::vector<int> v;
+            for (int a : {n.a, n.b, n.op == '?' ? n.c : -1}) if (a >= first && used[a] && g_nodes[a].op != 'k' && g_nodes[a].op != 'i') v.push_back(a);
+            std::sort(v.begin(), v.end()); v.erase(std::unique(v.begin(), v.end()), v.end()); return v; };
+        for (int i : ord) for (int a : opnds(i)) { users[a].push_back(i); nops_[i]++; }
+        for (int i : ord) remain[i] = (int)users[i].size();
+        std::vector<char> done(g_nodes.size(), 0);
+        std::vector<int> ready, out_;
+        for (int i : ord) if (nops_[i] == 0) ready.push_back(i);
+        while (!ready.empty()) {
+            int best = -1, bs = -1000000;
+            for (size_t r = 0; r < ready.size(); r++) {
+                int i = ready[r], sc = 0;
+                for (int a : opnds(i)) if (remain[a] == 1) sc++;
+                sc = sc * 4096 - pos[i] / 1;          // tie: trace order
+                if (sc > bs) { bs = sc; best = (int)r; }
+            }
+            int i = ready[best]; ready.erase(ready.begin() + best); out_.push_back(i); done[i] = 1;
+            for (int a : opnds(i)) remain[a]--;
+            for (int u : users[i]) if (--nops_[u] == 0) ready.push_back(u);
+        }
+        ord = out_;
+    }
     if (g_order == 1) std::stable_sort(ord.begin(), ord.end(), [&](int x, int y) { return dpt[x] < dpt[y]; });
     if (g_order == 2) std::stable_sort(ord.begin(), ord.end(), [&](int x, int y) { return maxh - hgt[x] < maxh - hgt[y]; });
     for (int i : ord) {
@@ -124,12 +155,12 @@ static void emit1(const Block &B, int first)
         std::string a = n.a >= 0 ? ref(n.a) : "", b = n.b >= 0 ? ref(n.b) : "";
         switch (n.op) {
         case 'k': case 'i': case 'e': continue;
-        case 'H': s << "    H4 h" << i << " = hmap(" << g_mapname[n.c] << ", P, " << a << ", " << b << "); \\\n"; continue;
-        case '<': s << "    const int t" << i << " = " << a << " < " << b << "; \\\n"; continue;
-        case 'l': s << "    const int t" << i << " = " << a << " <= " << b << "; \\\n"; continue;
-        case '&': s << "    const int t" << i << " = " << a << " & " << b << "; \\\n"; continue;
+        case 'H': s << (g_vec2 ? "    H4V2 h" : "    H4 h") << i << (g_vec2 ? " = hmap2(" : " = hmap(") << g_mapname[n.c] << ", P, " << a << ", " << b << "); \\\n"; continue;
+        case '<': s << (g_vec2 ? "    const int2 t" : "    const int t") << i << " = " << a << " < " << b << "; \\\n"; continue;
+        case 'l': s << (g_vec2 ? "    const int2 t" : "    const int t") << i << " = " << a << " <= " << b << "; \\\n"; continue;
+        case '&': s << (g_vec2 ? "    const int2 t" : "    const int t") << i << " = " << a << " & " << b << "; \\\n"; continue;
         }
-        s << (g_half ? "    const half t" : "    const float t") << i << " = ";
+        s << (g_vec2 ? "    const float2 t" : (g_half ? "    const half t" : "    const float t")) << i << " = ";
         switch (n.op) {
         case '+': s << a << " + " << b; break;
         case '-': s << a << " - " << b; break;
@@ -141,13 +172,13 @@ static void emit1(const Block &B, int first)
         case 'm': s << "fmin(" << a << ", " << b << ")"; break;
         case 'f': s << "floor(" << a << ")"; break;
         case 'a': s << "fabs(" << a << ")"; break;
-        case '?': s << "(" << a << " ? " << b << " : " << ref(n.c) << ")"; break;
+        case '?': if (g_vec2) s << "select(" << ref(n.c) << ", " << b << ", " << a << ")"; else s << "(" << a << " ? " << b << " : " << ref(n.c) << ")"; break;
         default: fprintf(stderr, "op %c\n", n.op); exit(1);
         }
         s << "; \\\n";
         nops++;
     }
-    for (size_t k = 0; k < B.out.size(); k++) s << "    const float o" << k << " = (float)" << ref(B.out[k].second) << "; \\\n";
+    for (size_t k = 0; k < B.out.size(); k++) s << (g_vec2 ? "    const float2 o" : "    const float o") << k << (g_vec2 ? " = " : " = (float)") << ref(B.out[k].second) << "; \\\n";
     for (size_t k = 0; k < B.out.size(); k++) s << "    " << B.out[k].first << " = o" << k << "; \\\n";
     s << "}\n";
     // critical path (longest dependency chain, every operation 1; map reads count 1) and ILP = operations / path
@@ -221,6 +252,34 @@ int main()
         fo_leg_phase2(-1, &W, a0, qdd);
         fo_base_integrate(&B, R, v0 + 3, a0, dts);
         Block b{"GEN_FO_P2", {}};
+        base_out(b, B);
+        for (int i = 0; i < 3; i++) {
+            V nqd = qd[i] + dts * qdd[i];
+            V nq = q[i] + dts * nqd;
+            b.out.push_back({nm("qd", i), nqd.id}); b.out.push_back({nm("q", i), nq.id});
+        }
+        emit(b, first);
+    }
+    /* ---- phase 2, register-lean variant: joint cos / sin recomputed from q (not carried across the exchange) */
+    {
+        int first = (int)g_nodes.size(); g_hash.clear();
+        Base B; base_in(B);
+        V q[3], qd[3], R[9], v0[6], IA[21], pA[6], a0[6], qdd[3];
+        for (int i = 0; i < 3; i++) { q[i] = tin(nm("q", i)); qd[i] = tin(nm("qd", i)); }
+        LegW W;
+        for (int k = 0; k < 3; k++) {
+            sincos_v(q[k], &W.s[k], &W.c[k]); W.Dinv[k] = tin(nm("wDi", k)); W.u[k] = tin(nm("wu", k));
+            for (int i = 0; i < 6; i++) { W.U[k][i] = tin(nm2("wU", k, i)); W.cb[k][i] = tin(nm2("wcb", k, i)); }
+        }
+        V dts = tin("DTS");
+        fo_base_frame(&B, R, v0);
+        fo_trunk_init(v0, IA, pA);
+        for (int i = 0; i < 21; i++) IA[i] += tin(nm("IS", i));
+        for (int i = 0; i < 6; i++) pA[i] += tin(nm("PS", i));
+        fo_trunk_solve(IA, pA, a0);
+        fo_leg_phase2(-1, &W, a0, qdd);
+        fo_base_integrate(&B, R, v0 + 3, a0, dts);
+        Block b{"GEN_FO_P2R", {}};
         base_out(b, B);
         for (int i = 0; i < 3; i++) {
             V nqd = qd[i] + dts * qdd[i];

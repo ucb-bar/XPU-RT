@@ -28,7 +28,8 @@ typedef struct {
     cl_mem Pb, x0, patch, img, imgb, Yb[2], Bm, sig, Ys, rew, traj, part, cnt, hout, con, pf;
     float *hp, *tp;                     /* persistently mapped host-visible outputs (hout: nodes | info | flag; traj) */
     int seq; long nflag_fallback;
-    int prof; double pt[3]; long pn;     /* GMPC_PROF=1: summed kernel times (maps, rollouts, updates) and plans */
+    int prof; double pt[3]; long pn;
+    int ilp2;     /* GMPC_PROF=1: summed kernel times (maps, rollouts, updates) and plans */
     size_t groll, lroll, gupd, lupd, gmaps;
     int wg, uwg, ch, nchunk, wait;
     double build_ms;
@@ -200,10 +201,12 @@ int gmpc_gpu_probe(const gmpc_cfg *c)
     unsetenv("GMPC_PROBE_BUILD");
     if (!g) return -1;
     gpu *G = (gpu *)g->impl;
-    const char *names[] = {"k_probe_phase1", "k_probe_solve", "k_probe_phase2", "k_probe_reward", c->model == GMPC_FULL ? "k_fo_roll" : "k_srbd_roll", "k_upd"};
+    const char *names[] = {"k_probe_phase1", "k_probe_solve", "k_probe_phase2", "k_probe_reward", c->model == GMPC_FULL ? "k_fo_roll" : "k_srbd_roll", "k_upd",
+                           "k_probe_gp1", "k_probe_gp2"};
     size_t n = getenv("GMPC_PROBE_N") ? atol(getenv("GMPC_PROBE_N")) : 16384;
     cl_int e;
-    cl_mem in = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, 256 * 64 * 4, NULL, &e), out = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, n * 4, NULL, &e);
+    cl_mem in = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, 256 * 64 * 4, NULL, &e), out = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, n * 4 * 100, NULL, &e);
+    { int z = 0; clEnqueueFillBuffer(G->q, out, &z, 4, 0, n * 4 * 100, 0, NULL, NULL); }
     float *h = malloc(256 * 64 * 4);
     for (int i = 0; i < 256 * 64; i++) h[i] = 0.01f * (float)((i * 37) % 101) - 0.3f;
     clEnqueueWriteBuffer(G->q, in, CL_TRUE, 0, 256 * 64 * 4, h, 0, NULL, NULL);
@@ -229,8 +232,9 @@ int gmpc_gpu_probe(const gmpc_cfg *c)
             for (int a = 0; a < 9; a++) for (int b = a + 1; b < 9; b++) if (t[b] < t[a]) { double x = t[a]; t[a] = t[b]; t[b] = x; }
             tmed = t[4];
         }
+        int reps = !strncmp(names[i], "k_probe_gp", 10) ? 1 : 16;      /* the split probes run their phase once */
         printf("PROBE %s private=%llu wgmax=%zu n=%zu t_ms=%.3f ns_per_call=%.1f\n", names[i], (unsigned long long)pm, wgm, n, tmed,
-               tmed > 0 ? tmed * 1e6 / (n * 16.0) : -1.0);
+               tmed > 0 ? tmed * 1e6 / (n * (double)reps) : -1.0);
         clReleaseKernel(k);
     }
     clReleaseMemObject(in); clReleaseMemObject(out); free(h);
@@ -278,6 +282,8 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
     }
     if (getenv("GMPC_OPTS")) o += sprintf(o, " %s", getenv("GMPC_OPTS"));
     if (getenv("GMPC_PROBE_BUILD")) o += sprintf(o, " -DPROBE");
+    G->ilp2 = full && getenv("GMPC_ILP2") && atoi(getenv("GMPC_ILP2"));
+    if (G->ilp2) o += sprintf(o, " -DFO_ILP2=1");
     char *m1 = inline_includes(gmpc_model_h_src);
     const char *srcs[3] = {m1, gmpc_gen_h_src, gmpc_cl_src};
     if (getenv("GMPC_DUMPSRC")) {
@@ -330,7 +336,8 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
         /* k_fo_roll(P, mapa, mapb, x0, Yb, Bm, sig, Ys, rew, traj, seed, it) */
         cl_mem a[] = {G->Pb, G->img, G->imgb, G->x0, G->Yb[0], G->Bm, G->sig, G->Ys, G->rew, G->traj};
         for (int i = 0; i < 10; i++) CKN(clSetKernelArg(G->kroll, i, sizeof(cl_mem), &a[i]), "arg");
-        G->groll = (size_t)((4 * N1 + G->wg - 1) / G->wg) * G->wg;
+        int nw = G->ilp2 ? (N1 + 1) / 2 : N1;      /* GMPC_ILP2: two samples per work-item (opt-in) */
+        G->groll = (size_t)((4 * nw + G->wg - 1) / G->wg) * G->wg;
     } else {
         G->con = mk(G, (size_t)H * 16, &e); CKN(e, "buf");
         G->pf = mk(G, (size_t)H * 48, &e); CKN(e, "buf");
