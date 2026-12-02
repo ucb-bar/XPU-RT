@@ -314,6 +314,8 @@ gmpc *gmpc_split_open(const gmpc_cfg *c)
         if (pthread_create(&S->pth, NULL, proxy_main, S)) goto fail;
         S->proxy_on = 1;
     }
+    /* vq-integ2: the flag poll spins on the proxy (its own A55, SCHED_OTHER), bounded on the inline master */
+    gmpc_gpu_split_wspin(S->gg, S->proxy_on ? -1 : S->wspin_ms);
     return g;
 fail:
     split_close(g);
