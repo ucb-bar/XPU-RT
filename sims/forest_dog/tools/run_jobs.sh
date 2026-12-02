@@ -8,7 +8,7 @@
 #   - ~/hb is touched every 60 s while jobs run (for a host idle guard, see tools/guard.sh).
 set -uo pipefail
 JOBS=$1; PAR=${2:-3}; ARMS=$(readlink -f "$3"); RUNS=$(readlink -f "$4")
-HARNESS=$(dirname "$(readlink -f "$0")")/../harness/vipcl.py
+HARNESS=${HARNESS:-$(dirname "$(readlink -f "$0")")/../harness/vipcl.py}
 mkdir -p "$RUNS/logs"
 ( while true; do touch ~/hb; sleep 60; done ) & HB=$!
 trap 'kill $HB 2>/dev/null' EXIT

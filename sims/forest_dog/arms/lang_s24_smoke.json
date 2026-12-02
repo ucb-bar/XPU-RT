@@ -1,0 +1,288 @@
+[
+ {
+  "name": "LVs",
+  "plan": "vip",
+  "persons": "none",
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "dscale": "ground",
+   "npu_ms": 56.1,
+   "yolo_ms": 0.565,
+   "seg_size": 352,
+   "prompts": "p5"
+  },
+  "dog": {
+   "loco": "student"
+  },
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "halt_m": 1.5,
+   "slow_m": 3.0,
+   "corridor_m": 0.45,
+   "hold_s": 0.5
+  },
+  "lang": {
+   "events": "speech",
+   "false_rate": 1.0,
+   "asr": "asr_cpu",
+   "parse_ms": 1000.0,
+   "ground_ms": 0.0,
+   "ground_hz": 2.0,
+   "det_thr": 0.3
+  }
+ },
+ {
+  "name": "OVs",
+  "plan": "vip",
+  "persons": "none",
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "dscale": "ground",
+   "npu_ms": 56.1,
+   "yolo_ms": 0.565,
+   "seg_size": 352,
+   "prompts": "p5"
+  },
+  "dog": {
+   "loco": "student"
+  },
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "halt_m": 1.5,
+   "slow_m": 3.0,
+   "corridor_m": 0.45,
+   "hold_s": 0.5
+  },
+  "lang": {
+   "events": "speech",
+   "false_rate": 1.0,
+   "asr": "asr_cpu",
+   "parse_ms": 1000.0,
+   "ground_ms": 0.0,
+   "ground_hz": 2.0,
+   "oracle": "full",
+   "det_thr": 0.3
+  }
+ },
+ {
+  "name": "STOPs",
+  "plan": "vip",
+  "persons": "none",
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "dscale": "ground",
+   "npu_ms": 56.1,
+   "yolo_ms": 0.565,
+   "seg_size": 352,
+   "prompts": "p5"
+  },
+  "dog": {
+   "loco": "student"
+  },
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "halt_m": 1.5,
+   "slow_m": 3.0,
+   "corridor_m": 0.45,
+   "hold_s": 0.5
+  },
+  "lang": {
+   "events": "speech",
+   "false_rate": 0.5,
+   "asr": "asr_cpu",
+   "parse_ms": 1000.0,
+   "ground_ms": 0.0,
+   "ground_hz": 2.0,
+   "cmd": "stop",
+   "det_thr": 0.3
+  }
+ },
+ {
+  "name": "LVs_tab",
+  "plan": "vip",
+  "persons": "none",
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "dscale": "ground",
+   "npu_ms": 56.1,
+   "yolo_ms": 0.565,
+   "seg_size": 352,
+   "prompts": "p5"
+  },
+  "dog": {
+   "loco": "student"
+  },
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "halt_m": 1.5,
+   "slow_m": 3.0,
+   "corridor_m": 0.45,
+   "hold_s": 0.5
+  },
+  "lang": {
+   "events": "speech",
+   "false_rate": 1.0,
+   "asr": "asr_cpu",
+   "parse_ms": 1000.0,
+   "ground_ms": 0.0,
+   "ground_hz": 2.0,
+   "policy": "table",
+   "modes": {
+    "full": {
+     "npu_ms": 56.1
+    },
+    "light": {
+     "npu_ms": 33.6
+    }
+   },
+   "policy_table": {
+    "vad_onset": "light",
+    "intent_none": "full",
+    "goal": "full"
+   },
+   "switch_ms": 0.0,
+   "det_thr": 0.3
+  }
+ },
+ {
+  "name": "LVs_tp",
+  "plan": "vip",
+  "persons": "none",
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "dscale": "ground",
+   "npu_ms": 56.1,
+   "yolo_ms": 0.565,
+   "seg_size": 352,
+   "prompts": "p5"
+  },
+  "dog": {
+   "loco": "student"
+  },
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "halt_m": 1.5,
+   "slow_m": 3.0,
+   "corridor_m": 0.45,
+   "hold_s": 0.5
+  },
+  "lang": {
+   "events": "speech",
+   "false_rate": 1.0,
+   "asr": "asr_cpu",
+   "parse_ms": 1000.0,
+   "ground_ms": 0.0,
+   "ground_hz": 2.0,
+   "asr_model": "tiny_prompt",
+   "det_thr": 0.3
+  }
+ },
+ {
+  "name": "LVs_base",
+  "plan": "vip",
+  "persons": "none",
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "dscale": "ground",
+   "npu_ms": 56.1,
+   "yolo_ms": 0.565,
+   "seg_size": 352,
+   "prompts": "p5"
+  },
+  "dog": {
+   "loco": "student"
+  },
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "halt_m": 1.5,
+   "slow_m": 3.0,
+   "corridor_m": 0.45,
+   "hold_s": 0.5
+  },
+  "lang": {
+   "events": "speech",
+   "false_rate": 1.0,
+   "asr": "asr_base_cpu",
+   "parse_ms": 1000.0,
+   "ground_ms": 0.0,
+   "ground_hz": 2.0,
+   "asr_model": "base",
+   "det_thr": 0.3
+  }
+ },
+ {
+  "name": "LVs_bp",
+  "plan": "vip",
+  "persons": "none",
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "dscale": "ground",
+   "npu_ms": 56.1,
+   "yolo_ms": 0.565,
+   "seg_size": 352,
+   "prompts": "p5"
+  },
+  "dog": {
+   "loco": "student"
+  },
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "halt_m": 1.5,
+   "slow_m": 3.0,
+   "corridor_m": 0.45,
+   "hold_s": 0.5
+  },
+  "lang": {
+   "events": "speech",
+   "false_rate": 1.0,
+   "asr": "asr_base_cpu",
+   "parse_ms": 1000.0,
+   "ground_ms": 0.0,
+   "ground_hz": 2.0,
+   "asr_model": "base_prompt",
+   "det_thr": 0.3
+  }
+ }
+]
