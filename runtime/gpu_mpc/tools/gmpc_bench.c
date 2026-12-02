@@ -88,6 +88,12 @@ int main(int argc, char **argv)
             c.params[GP_JLIM] = (float)jlim;
             c.params[GP_COSTV1] = (float)costv1;
             c.params[GP_WCLR] = wclr; c.params[GP_PENMAX] = penmax; c.params[GP_SLOPEMAX] = slopemax;
+            for (const char *ps = getenv("GMPC_P"); ps && *ps; ) {      /* idle-opt: GMPC_P="idx=v,..." as the walker */
+                int ix = atoi(ps); const char *eq = strchr(ps, '=');
+                if (!eq) break;
+                if (ix >= 0 && ix < GMPC_NP) c.params[ix] = (float)atof(eq + 1);
+                ps = strchr(eq, ','); if (ps) ps++; else break;
+            }
             int maxd = 0;
             for (int d = 0; d < nD; d++) if (Ds[d] > maxd) maxd = Ds[d];
             c.ndiffuse = maxd;
@@ -205,6 +211,10 @@ int main(int argc, char **argv)
                                    trel[it] = per > 0 ? tn : t_s; tst[it] = t_s; ten[it] = tlast; }
                     rm = o.rew_mean;
                 }
+                if (getenv("GMPC_DUMP")) {                     /* idle-opt: last plan's nodes + u0 (split-invariance check) */
+                    FILE *fd = fopen(getenv("GMPC_DUMP"), "ab");
+                    if (fd) { fwrite(nodes, 4, K * 12, fd); fwrite(u0, 4, 12, fd); fclose(fd); }
+                }
                 if (ftrace) {                                  /* vq-concurrent: per-plan trace (before the sorts) */
                     FILE *ft = fopen(ftrace, "a");
                     fprintf(ft, "# model=%s be=%s N=%d H=%d nd=%d nsub=%d period=%.3f prewarm=%.3f keepwarm=%.3f pin=%d fifo=%d\n",
@@ -220,6 +230,8 @@ int main(int argc, char **argv)
                 double steps = (double)Ds[d] * (c.nsample + 1) * H;       /* sample-ticks per plan */
                 double fl = steps * gmpc_tick_flops(&c);
                 double med = tw[iters / 2];
+                printf("GMPC_PCT N=%d nd=%d mode=%s wall_p50=%.3f wall_p99=%.3f wall_max=%.3f\n", c.nsample, Ds[d], per > 0 ? "periodic" : "b2b",
+                       med, tw[(int)(iters * 0.99) < iters ? (int)(iters * 0.99) : iters - 1], tw[iters - 1]);
                 printf("GMPC model=%s be=%s jlim=%d costv1=%d wclr=%g penmax=%g slopemax=%g N=%d H=%d nd=%d nsub=%d hn=%d mode=%s period=%.1f wait=%d thr=%d wall_med=%.3f wall_p10=%.3f wall_p90=%.3f wall_max=%.3f dev_med=%.3f enq_med=%.3f pre_med=%.3f tail_med=%.3f rollouts_per_s=%.0f ticks_per_s=%.0f gflops=%.1f open_ms=%.0f rew=%.5f\n",
                        model == GMPC_FULL ? "full" : "srbd", backend == GMPC_CPU ? "cpu" : "gpu", jlim, costv1, wclr, penmax, slopemax, c.nsample, H, Ds[d], c.nsub, hn,
                        per > 0 ? "periodic" : "b2b", per, wait, threads, med, tw[iters / 10], tw[iters * 9 / 10], tw[iters - 1], td[iters / 2], te[iters / 2], tp[iters / 2], tt[iters / 2],
