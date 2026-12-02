@@ -73,6 +73,157 @@ __kernel void k_maps(__global const float *patch, __write_only image2d_t ima, __
 #define D12(p) float p##0, p##1, p##2, p##3, p##4, p##5, p##6, p##7, p##8, p##9, p##10, p##11
 
 #if FULL
+#if FO_ILP2
+/* ---- full order, two samples per work-item (float2: .x sample 2p, .y sample 2p + 1): 4 work-items per sample pair,
+ * generated blocks _V2; opt-in (GMPC_ILP2=1), same arithmetic per sample as k_fo_roll */
+typedef struct { float2 x, y, z, w; } H4V2;
+INL H4V2 hmap2(MAPT m, CP float *P, float2 x, float2 y)
+{
+    H4 a = hmap(m, P, x.x, y.x), b = hmap(m, P, x.y, y.y);
+    H4V2 r = {(float2)(a.x, b.x), (float2)(a.y, b.y), (float2)(a.z, b.z), (float2)(a.w, b.w)};
+    return r;
+}
+#undef GEN_P1
+#undef GEN_P2
+#undef GEN_RW
+#undef GEN_HIPX
+#define GEN_P1 GEN_FO_P1_V2
+#define GEN_P2 GEN_FO_P2_V2
+#define GEN_RW GEN_FO_RW_V2
+#define GEN_HIPX GEN_FO_HIP_V2
+#define GEN_RW1X GEN_FO_RW1_V2
+#define F2(p) float2 p##0, p##1, p##2
+#define F4(p) float2 p##0, p##1, p##2, p##3
+#define F6(p) float2 p##0, p##1, p##2, p##3, p##4, p##5
+#define YL2(j) float2 y##j##_0 = (float2)(Ya[(j) * 12 + 3 * L], Yb2[(j) * 12 + 3 * L]), \
+    y##j##_1 = (float2)(Ya[(j) * 12 + 3 * L + 1], Yb2[(j) * 12 + 3 * L + 1]), y##j##_2 = (float2)(Ya[(j) * 12 + 3 * L + 2], Yb2[(j) * 12 + 3 * L + 2])
+#define TGT2(c, a) (VS(PRM(GP_JLO##c)) + (clamp(a, -1.0f, 1.0f) + 1.0f) * 0.5f * (VS(PRM(GP_JHI##c)) - VS(PRM(GP_JLO##c))))
+#define XS2 28
+#define XSUM2(i) const float2 IS##i = xch[xb0 + (i)] + xch[xb0 + XS2 + (i)] + xch[xb0 + 2 * XS2 + (i)] + xch[xb0 + 3 * XS2 + (i)]
+#define PSUM2(i) const float2 PS##i = xch[xb0 + 21 + (i)] + xch[xb0 + XS2 + 21 + (i)] + xch[xb0 + 2 * XS2 + 21 + (i)] + xch[xb0 + 3 * XS2 + 21 + (i)]
+#define NPAIR ((NSAMP + 2) / 2)
+#define BU(j, c) (Bk[j] * y##j##_##c)
+__kernel __attribute__((reqd_work_group_size(WG, 1, 1)))
+void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only image2d_t mapb, __global const float *x0,
+               __global const float *Yb, __global const float *Bm, __global const float *sig, __global float *Ys,
+               __global float *rew, __global float *traj, unsigned seed, int it)
+{
+    __local float2 xch[WG * XS2];
+    const int lid = get_local_id(0), gid = get_global_id(0);
+    const int L = gid & 3, p0 = gid >> 2, pact = p0 < NPAIR, p = pact ? p0 : NPAIR - 1;
+    const int na = 2 * p, nb0 = 2 * p + 1, actb = pact && nb0 <= NSAMP, nb = nb0 <= NSAMP ? nb0 : NSAMP;
+    const int XB = lid * XS2, xb0 = (lid & ~3) * XS2;
+    const float SX = L >= 2 ? -1.0f : 1.0f, SY = (L & 1) ? -1.0f : 1.0f;
+    const float PHS = L == 0 ? PRM(GP_PH0) : (L == 1 ? PRM(GP_PH1) : (L == 2 ? PRM(GP_PH2) : PRM(GP_PH3)));
+    for (int s2 = 0; s2 < 2; s2++) {
+        int n = s2 ? nb : na, act = s2 ? actb : pact;
+        __global float *Yw = Ys + (size_t)n * NK;
+        for (int j = 0; j < K; j++)
+            for (int c = 0; c < 3; c++) {
+                int idx = j * 12 + 3 * L + c;
+                float y = Yb[idx];
+                if (j > 0 && n < NSAMP) y += sig[it * K + j] * gm_normal(seed, (unsigned)it, (unsigned)n, (unsigned)idx);
+                y = clamp(y, -1.0f, 1.0f);
+                if (act) Yw[idx] = y;
+            }
+    }
+    barrier(CLK_GLOBAL_MEM_FENCE);
+    __global const float *Ya = pact ? (__global const float *)(Ys + (size_t)na * NK) : Yb;
+    __global const float *Yb2 = actb ? (__global const float *)(Ys + (size_t)nb * NK) : Yb;
+    YL2(0); YL2(1); YL2(2);
+#if K > 3
+    YL2(3);
+#endif
+#if K > 4
+    YL2(4);
+#endif
+#if K > 5
+    YL2(5);
+#endif
+#if K > 6
+    YL2(6);
+#endif
+#if K > 7
+    YL2(7);
+#endif
+#if K > 8
+    YL2(8);
+#endif
+    if (!pact) { y0_0 = clamp(y0_0, -1.0f, 1.0f); y0_1 = clamp(y0_1, -1.0f, 1.0f); y0_2 = clamp(y0_2, -1.0f, 1.0f); }
+    if (!actb) { y0_0.y = clamp(y0_0.y, -1.0f, 1.0f); y0_1.y = clamp(y0_1.y, -1.0f, 1.0f); y0_2.y = clamp(y0_2.y, -1.0f, 1.0f); }
+    F2(bp); F4(bq); F2(bv); F2(bw); F2(q); F2(qd); F2(tg);
+    F2(wc); F2(ws); F2(wDi); F2(wu); F6(wU0_); F6(wU1_); F6(wU2_); F6(wcb0_); F6(wcb1_); F6(wcb2_);
+    bp0 = x0[0]; bp1 = x0[1]; bp2 = x0[2]; bq0 = x0[3]; bq1 = x0[4]; bq2 = x0[5]; bq3 = x0[6];
+    bv0 = x0[19]; bv1 = x0[20]; bv2 = x0[21]; bw0 = x0[22]; bw1 = x0[23]; bw2 = x0[24];
+    q0 = x0[7 + 3 * L]; q1 = x0[8 + 3 * L]; q2 = x0[9 + 3 * L]; qd0 = x0[25 + 3 * L]; qd1 = x0[26 + 3 * L]; qd2 = x0[27 + 3 * L];
+    const float DTS = PRM(GP_DT) / NSUB;
+    float2 racc = 0.0f;
+    for (int k = 0; k < HZ; k++) {
+        __global const float *Bk = Bm + k * K;
+        float2 a0 = BU(0, 0) + BU(1, 0) + BU(2, 0), a1 = BU(0, 1) + BU(1, 1) + BU(2, 1), a2 = BU(0, 2) + BU(1, 2) + BU(2, 2);
+#if K > 3
+        a0 += BU(3, 0); a1 += BU(3, 1); a2 += BU(3, 2);
+#endif
+#if K > 4
+        a0 += BU(4, 0); a1 += BU(4, 1); a2 += BU(4, 2);
+#endif
+#if K > 5
+        a0 += BU(5, 0); a1 += BU(5, 1); a2 += BU(5, 2);
+#endif
+#if K > 6
+        a0 += BU(6, 0); a1 += BU(6, 1); a2 += BU(6, 2);
+#endif
+#if K > 7
+        a0 += BU(7, 0); a1 += BU(7, 1); a2 += BU(7, 2);
+#endif
+#if K > 8
+        a0 += BU(8, 0); a1 += BU(8, 1); a2 += BU(8, 2);
+#endif
+        tg0 = TGT2(0, a0); tg1 = TGT2(1, a1); tg2 = TGT2(2, a2);
+        for (int s = 0; s < NSUB; s++) {
+            GEN_P1
+            barrier(CLK_LOCAL_MEM_FENCE);
+            XSUM2(0); XSUM2(1); XSUM2(2); XSUM2(3); XSUM2(4); XSUM2(5); XSUM2(6); XSUM2(7); XSUM2(8); XSUM2(9); XSUM2(10);
+            XSUM2(11); XSUM2(12); XSUM2(13); XSUM2(14); XSUM2(15); XSUM2(16); XSUM2(17); XSUM2(18); XSUM2(19); XSUM2(20);
+            PSUM2(0); PSUM2(1); PSUM2(2); PSUM2(3); PSUM2(4); PSUM2(5);
+            barrier(CLK_LOCAL_MEM_FENCE);
+            GEN_P2
+        }
+        const float TT = PRM(GP_T0) + (k + 1) * PRM(GP_DT);
+        float2 RL = 0.0f, RB = 0.0f, HIP;
+#if COSTV1
+        GEN_RW1X
+#else
+        GEN_HIPX
+        xch[XB] = HIP;
+        barrier(CLK_LOCAL_MEM_FENCE);
+        const float2 HSUM = xch[xb0] + xch[xb0 + XS2] + xch[xb0 + 2 * XS2] + xch[xb0 + 3 * XS2];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        GEN_RW
+#endif
+        racc += RL + (L == 0 ? RB : (float2)(0.0f));
+        for (int s2 = 0; s2 < 2; s2++) {
+            int n0 = s2 ? nb0 : na;
+            if (pact && n0 == NSAMP) {
+                __global float *o = traj + k * 37;
+#define C2(v) (s2 ? (v).y : (v).x)
+                o[7 + 3 * L] = C2(q0); o[8 + 3 * L] = C2(q1); o[9 + 3 * L] = C2(q2); o[25 + 3 * L] = C2(qd0); o[26 + 3 * L] = C2(qd1); o[27 + 3 * L] = C2(qd2);
+                if (L == 0) {
+                    o[0] = C2(bp0); o[1] = C2(bp1); o[2] = C2(bp2); o[3] = C2(bq0); o[4] = C2(bq1); o[5] = C2(bq2); o[6] = C2(bq3);
+                    o[19] = C2(bv0); o[20] = C2(bv1); o[21] = C2(bv2); o[22] = C2(bw0); o[23] = C2(bw1); o[24] = C2(bw2);
+                }
+            }
+        }
+    }
+    xch[XB] = racc;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    if (L == 0) {
+        float2 r = (xch[xb0] + xch[xb0 + XS2] + xch[xb0 + 2 * XS2] + xch[xb0 + 3 * XS2]) * (1.0f / HZ);
+        if (pact) rew[na] = r.x;
+        if (actb) rew[nb] = r.y;
+    }
+}
+#else
 /* full order: 4 work-items per sample (lane = leg FR FL RR RL); the trunk's articulated inertia is summed in local
  * memory in lane order (identical trunk solves on the 4 lanes) */
 #define XS 28
@@ -251,6 +402,7 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
     if (L == 0 && act)
         rew[n] = (xch[xb0] + xch[xb0 + XS] + xch[xb0 + 2 * XS] + xch[xb0 + 3 * XS]) * (1.0f / HZ);
 }
+#endif /* FO_ILP2 */
 #else
 /* SRBD: one work-item per sample; nodes = foot forces (N, world) */
 #define YS(j) D12(y##j##_); y##j##_0 = Yn[(j) * 12]; y##j##_1 = Yn[(j) * 12 + 1]; y##j##_2 = Yn[(j) * 12 + 2]; y##j##_3 = Yn[(j) * 12 + 3]; \

@@ -28,7 +28,8 @@ typedef struct {
     cl_mem Pb, x0, patch, img, imgb, Yb[2], Bm, sig, Ys, rew, traj, part, cnt, hout, con, pf;
     float *hp, *tp;                     /* persistently mapped host-visible outputs (hout: nodes | info | flag; traj) */
     int seq; long nflag_fallback;
-    int prof; double pt[3]; long pn;     /* GMPC_PROF=1: summed kernel times (maps, rollouts, updates) and plans */
+    int prof; double pt[3]; long pn;
+    int ilp2;     /* GMPC_PROF=1: summed kernel times (maps, rollouts, updates) and plans */
     size_t groll, lroll, gupd, lupd, gmaps;
     int wg, uwg, ch, nchunk, wait;
     double build_ms;
@@ -278,6 +279,8 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
     }
     if (getenv("GMPC_OPTS")) o += sprintf(o, " %s", getenv("GMPC_OPTS"));
     if (getenv("GMPC_PROBE_BUILD")) o += sprintf(o, " -DPROBE");
+    G->ilp2 = full && getenv("GMPC_ILP2") && atoi(getenv("GMPC_ILP2"));
+    if (G->ilp2) o += sprintf(o, " -DFO_ILP2=1");
     char *m1 = inline_includes(gmpc_model_h_src);
     const char *srcs[3] = {m1, gmpc_gen_h_src, gmpc_cl_src};
     if (getenv("GMPC_DUMPSRC")) {
@@ -330,7 +333,8 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
         /* k_fo_roll(P, mapa, mapb, x0, Yb, Bm, sig, Ys, rew, traj, seed, it) */
         cl_mem a[] = {G->Pb, G->img, G->imgb, G->x0, G->Yb[0], G->Bm, G->sig, G->Ys, G->rew, G->traj};
         for (int i = 0; i < 10; i++) CKN(clSetKernelArg(G->kroll, i, sizeof(cl_mem), &a[i]), "arg");
-        G->groll = (size_t)((4 * N1 + G->wg - 1) / G->wg) * G->wg;
+        int nw = G->ilp2 ? (N1 + 1) / 2 : N1;      /* GMPC_ILP2: two samples per work-item (opt-in) */
+        G->groll = (size_t)((4 * nw + G->wg - 1) / G->wg) * G->wg;
     } else {
         G->con = mk(G, (size_t)H * 16, &e); CKN(e, "buf");
         G->pf = mk(G, (size_t)H * 48, &e); CKN(e, "buf");

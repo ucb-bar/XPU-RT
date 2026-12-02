@@ -69,13 +69,14 @@ H4 hmap(MAPT m, CP float *P, V x, V y)
 }
 
 // ---- emitter
+static bool g_vec2 = false;      // emit the block for two samples per work-item (float2; scalars broadcast)
 static bool g_half = false;      // emit the block in half precision (inputs / map reads / constants converted)
 static std::string ref(int i)
 {
     const TNode &n = g_nodes[i];
     char b[96];
-    if (n.op == 'k') { snprintf(b, sizeof b, g_half ? "((half)%.6ef)" : "%.9ef", n.v); return b; }
-    if (n.op == 'i') return g_half ? "((half)(" + n.s + "))" : n.s;
+    if (n.op == 'k') { snprintf(b, sizeof b, g_vec2 ? "((float2)(%.9ef))" : (g_half ? "((half)%.6ef)" : "%.9ef"), n.v); return b; }
+    if (n.op == 'i') return g_vec2 ? "((float2)(" + n.s + "))" : (g_half ? "((half)(" + n.s + "))" : n.s);
     if (n.op == 'e') { static const char *c = "xyzw"; snprintf(b, sizeof b, g_half ? "((half)h%d.%c)" : "h%d.%c", n.a, c[(int)n.v]); return b; }
     snprintf(b, sizeof b, "t%d", i);
     return b;
@@ -90,6 +91,9 @@ static void emit(const Block &B, int first)
     emit1(B, first);
     if (B.name.rfind("GEN_FO", 0) == 0 || B.name == "GEN_SRBD") {
         Block H = B; H.name += "_H"; g_half = true; emit1(H, first); g_half = false;
+    }
+    if (B.name.rfind("GEN_FO", 0) == 0) {     // two samples per work-item (float2): _V2
+        Block V2 = B; V2.name += "_V2"; g_vec2 = true; emit1(V2, first); g_vec2 = false;
     }
     if (B.name.rfind("GEN_FO", 0) == 0) {     // order variants (same arithmetic): _D ASAP, _L ALAP
         Block D = B; D.name += "_D"; g_order = 1; emit1(D, first);
@@ -124,12 +128,12 @@ static void emit1(const Block &B, int first)
         std::string a = n.a >= 0 ? ref(n.a) : "", b = n.b >= 0 ? ref(n.b) : "";
         switch (n.op) {
         case 'k': case 'i': case 'e': continue;
-        case 'H': s << "    H4 h" << i << " = hmap(" << g_mapname[n.c] << ", P, " << a << ", " << b << "); \\\n"; continue;
-        case '<': s << "    const int t" << i << " = " << a << " < " << b << "; \\\n"; continue;
-        case 'l': s << "    const int t" << i << " = " << a << " <= " << b << "; \\\n"; continue;
-        case '&': s << "    const int t" << i << " = " << a << " & " << b << "; \\\n"; continue;
+        case 'H': s << (g_vec2 ? "    H4V2 h" : "    H4 h") << i << (g_vec2 ? " = hmap2(" : " = hmap(") << g_mapname[n.c] << ", P, " << a << ", " << b << "); \\\n"; continue;
+        case '<': s << (g_vec2 ? "    const int2 t" : "    const int t") << i << " = " << a << " < " << b << "; \\\n"; continue;
+        case 'l': s << (g_vec2 ? "    const int2 t" : "    const int t") << i << " = " << a << " <= " << b << "; \\\n"; continue;
+        case '&': s << (g_vec2 ? "    const int2 t" : "    const int t") << i << " = " << a << " & " << b << "; \\\n"; continue;
         }
-        s << (g_half ? "    const half t" : "    const float t") << i << " = ";
+        s << (g_vec2 ? "    const float2 t" : (g_half ? "    const half t" : "    const float t")) << i << " = ";
         switch (n.op) {
         case '+': s << a << " + " << b; break;
         case '-': s << a << " - " << b; break;
@@ -141,13 +145,13 @@ static void emit1(const Block &B, int first)
         case 'm': s << "fmin(" << a << ", " << b << ")"; break;
         case 'f': s << "floor(" << a << ")"; break;
         case 'a': s << "fabs(" << a << ")"; break;
-        case '?': s << "(" << a << " ? " << b << " : " << ref(n.c) << ")"; break;
+        case '?': if (g_vec2) s << "select(" << ref(n.c) << ", " << b << ", " << a << ")"; else s << "(" << a << " ? " << b << " : " << ref(n.c) << ")"; break;
         default: fprintf(stderr, "op %c\n", n.op); exit(1);
         }
         s << "; \\\n";
         nops++;
     }
-    for (size_t k = 0; k < B.out.size(); k++) s << "    const float o" << k << " = (float)" << ref(B.out[k].second) << "; \\\n";
+    for (size_t k = 0; k < B.out.size(); k++) s << (g_vec2 ? "    const float2 o" : "    const float o") << k << (g_vec2 ? " = " : " = (float)") << ref(B.out[k].second) << "; \\\n";
     for (size_t k = 0; k < B.out.size(); k++) s << "    " << B.out[k].first << " = o" << k << "; \\\n";
     s << "}\n";
     // critical path (longest dependency chain, every operation 1; map reads count 1) and ILP = operations / path
