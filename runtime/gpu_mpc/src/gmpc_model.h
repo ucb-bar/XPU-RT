@@ -466,6 +466,18 @@ INL void fo_leg_phase1(int L, CP float *P, MAPT hm, const PRIV V *Rb, const PRIV
         PRIV V *U = W->U[k];
         UNR for (int i = 0; i < 3; i++) { U[i] = symget(IA, i, ax); U[3 + i] = IA[SB(ax, i)]; }
         V D = U[ax] + VS(a[3]) + dts * VS(a[1]) * VS(PRM(GP_IMPKD));
+        /* joint limit (GP_JLIM): one-sided spring-damper beyond the MJCF range, MuJoCo's limit reference acceleration
+         * a = -(k r + b qd), k = 1 / (dmax tc)^2, b = 2 / (dmax tc), tc = max(solref, 2 dt), scaled by the articulated joint
+         * inertia (U[ax] + armature) to a torque; it only pushes back into the range */
+        {
+            V jl = VS(G_JRANGE[2 * k]), jh = VS(G_JRANGE[2 * k + 1]);
+            V r = VMAX(q[k] - jh, VS(0)) + VMIN(q[k] - jl, VS(0));
+            V tc = VMAX(VS(G_JLIM_TC), VS(2) * dts) * VS(G_JLIM_DMAX);
+            V al = -(r / (tc * tc) + VS(2) * qd[k] / tc);
+            V tl = (U[ax] + VS(a[3])) * al;
+            tl = VSEL(r > VS(0), VMIN(tl, VS(0)), VSEL(r < VS(0), VMAX(tl, VS(0)), VS(0)));
+            tau += VS(PRM(GP_JLIM)) * tl;
+        }
         V Di = VS(1) / D;
         V u = tau - pA[ax];
         W->Dinv[k] = Di; W->u[k] = u;

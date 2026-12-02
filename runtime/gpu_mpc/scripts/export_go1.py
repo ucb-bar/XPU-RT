@@ -61,5 +61,14 @@ J = [act[f"FR_{p}_joint"] for p in ("hip", "thigh", "calf")]
 out.append("/* G_ACT[joint in leg][4]: kp, kd, force limit, armature (same for all legs) */")
 out.append("CONST PT G_ACT[12] = {%s};" % fmt([x for a in J for x in a]))
 out.append("#define G_MASS_TOTAL (%.17g)" % m.body_mass.sum())
+# joint limits (range, solref timeconst, solimp dmax) of the hip / thigh / calf joints (same for all legs, asserted)
+jr = []
+for p in ("hip", "thigh", "calf"):
+    rs = [m.jnt_range[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, f"{l}_{p}_joint")] for l in legs]
+    assert all(np.allclose(r, rs[0]) for r in rs); jr += list(rs[0])
+j0 = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, "FR_hip_joint")
+out.append("/* G_JRANGE: lo hi of hip, thigh, calf; G_JLIM_TC / G_JLIM_DMAX: MuJoCo limit solref timeconst, solimp dmax */")
+out.append("CONST PT G_JRANGE[6] = {%s};" % fmt(jr))
+out.append("#define G_JLIM_TC (%.17g)\n#define G_JLIM_DMAX (%.17g)" % (m.jnt_solref[j0][0], m.jnt_solimp[j0][1]))
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
 print("wrote", sys.argv[2], "total mass", m.body_mass.sum())

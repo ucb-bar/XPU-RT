@@ -73,6 +73,7 @@ def run(args, contact, states, acts, m, P0, maps, ref, quiet=False, other=None):
     for k, v in contact.items():
         P[G.GP[k]] = v
     PE, OE, JE, RE, LIM = [], [], [], [], 0
+    run.hits = []
     for i, x0 in enumerate(states):
         for j, a in enumerate(acts):
             key = (id(m), i, j, id(acts))
@@ -86,7 +87,8 @@ def run(args, contact, states, acts, m, P0, maps, ref, quiet=False, other=None):
             pe, oe, je = errors(xm, xr)
             PE.append(pe); OE.append(oe); JE.append(je)
             mm = m[1] if isinstance(m, tuple) else m
-            LIM += int(np.any(xm[:, 7:19] < mm.jnt_range[1:, 0] + 1e-3) or np.any(xm[:, 7:19] > mm.jnt_range[1:, 1] - 1e-3))
+            h = int(np.any(xm[:, 7:19] < mm.jnt_range[1:, 0] + 1e-3) or np.any(xm[:, 7:19] > mm.jnt_range[1:, 1] - 1e-3))
+            LIM += h; run.hits.append(h)
     return np.array(PE), np.array(OE), np.array(JE), LIM
 
 
@@ -140,7 +142,13 @@ def main():
         acts = sample_actions(np.random.default_rng(100), a.nact, a.H, 4, s, a_c)
         pe, oe, je, lim = run(a, contact, states, acts, m, P0, maps, ref, other=other)
         ticks = [0, 3, 7, a.H - 1]
-        row = dict(sigma=s, n=len(pe), limit_hits=lim,
+        hits = np.array(run.hits, bool)
+        sub = {}
+        for nm_, msk in (("limit_hit", hits), ("no_limit", ~hits)):
+            if msk.any():
+                sub[nm_] = dict(n=int(msk.sum()), pos_med16=float(np.median(pe[msk, -1])), pos_p90_16=float(np.percentile(pe[msk, -1], 90)),
+                                ori_med16=float(np.median(oe[msk, -1])), jnt_med16=float(np.median(je[msk, -1])), jnt_p90_16=float(np.percentile(je[msk, -1], 90)))
+        row = dict(sigma=s, n=len(pe), limit_hits=lim, split=sub,
                    pos_med=[float(np.median(pe[:, t])) for t in ticks], pos_p90=[float(np.percentile(pe[:, t], 90)) for t in ticks],
                    ori_med=[float(np.median(oe[:, t])) for t in ticks], ori_p90=[float(np.percentile(oe[:, t], 90)) for t in ticks],
                    jnt_med=[float(np.median(je[:, t])) for t in ticks], jnt_p90=[float(np.percentile(je[:, t], 90)) for t in ticks],

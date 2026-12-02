@@ -65,6 +65,7 @@
 #define GP_SRF 59
 #define GP_SZREF 60
 #define GP_SVY 61
+#define GP_JLIM 62       /* 1: joint-limit spring-dampers (default), 0: off */
 #define GP_NP 64
 /* per-plan (dynamic) parameters; every other index is a compile-time constant of the GPU program */
 #define GP_DYN_LIST {GP_CX, GP_CY, GP_VX, GP_WZ, GP_HC, GP_HS, GP_T0, GP_SZREF, GP_SVY}
