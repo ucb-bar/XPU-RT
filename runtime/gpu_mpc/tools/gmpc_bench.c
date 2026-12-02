@@ -45,7 +45,7 @@ int main(int argc, char **argv)
     int nsub = -1, hn = 4, iters = 50, warm = 5, wait = 3, threads = 4, rough = 0;
     double period = 0;
     const char *fin = NULL, *fout = NULL, *ftrace = NULL;
-    double prewarm = 0, keepwarm = 0;
+    double prewarm = 0, keepwarm = 0, cpuwake = 0;
     int pin = -1, fifo = 0;
     int probe = 0, jlim = 1, costv1 = 0;
     float wclr = 400, penmax = 0, slopemax = 0, jr[6];
@@ -77,6 +77,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--trace")) { ftrace = v; i++; }
         else if (!strcmp(a, "--prewarm")) { prewarm = atof(v); i++; }
         else if (!strcmp(a, "--keepwarm")) { keepwarm = atof(v); i++; }
+        else if (!strcmp(a, "--cpuwake")) { cpuwake = atof(v); i++; }
         else if (!strcmp(a, "--pin")) { pin = atoi(v); i++; }
         else if (!strcmp(a, "--fifo")) { fifo = atoi(v); i++; }
         else { fprintf(stderr, "unknown %s\n", a); return 2; }
@@ -187,7 +188,7 @@ int main(int argc, char **argv)
                         tn += per;
                         struct timespec ts; double t = tn;
                         if (gw && keepwarm > 0)             /* tiny plans every keepwarm ms, none in the last ms before the release */
-                            for (double tk = tlast + keepwarm; tk < tn - 1.0; tk += keepwarm) {
+                            for (double tk = tlast + keepwarm; tk < tn - (cpuwake > 1.0 ? cpuwake : 1.0); tk += keepwarm) {
                                 ts.tv_sec = (time_t)(tk / 1e3); ts.tv_nsec = (long)((tk - ts.tv_sec * 1e3) * 1e6);
                                 clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
                                 memcpy(wnodes, nodes0, K * 48);
@@ -201,6 +202,12 @@ int main(int argc, char **argv)
                             memcpy(wnodes, nodes0, K * 48);
                             gmpc_output ow = {wnodes, wu0, NULL, 0, 0, 0, 0, 0, 0, 0};
                             win.ndiffuse = 1; gmpc_plan(gw, &win, &ow); nwarm++;
+                        }
+                        if (cpuwake > 0 && tn - cpuwake > now_ms()) {     /* idle-opt: wake the CPU team cpuwake ms ahead */
+                            double tk = tn - cpuwake;
+                            ts.tv_sec = (time_t)(tk / 1e3); ts.tv_nsec = (long)((tk - ts.tv_sec * 1e3) * 1e6);
+                            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+                            gmpc_prewake(g);
                         }
                         ts.tv_sec = (time_t)(t / 1e3); ts.tv_nsec = (long)((t - ts.tv_sec * 1e3) * 1e6);
                         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);

@@ -172,12 +172,19 @@ void gmpc_update(const struct gmpc *g, const float *rew, const float *Ys, float 
 gmpc *gmpc_gpu_open(const gmpc_cfg *c) { (void)c; fprintf(stderr, "gmpc: no GPU backend in this build\n"); return NULL; }
 int gmpc_gpu_probe(const gmpc_cfg *c) { (void)c; return -1; }
 gmpc *gmpc_split_open(const gmpc_cfg *c) { (void)c; fprintf(stderr, "gmpc: no GPU backend in this build\n"); return NULL; }
+void gmpc_split_prewake(struct gmpc *g) { (void)g; }
 #endif
 gmpc *gmpc_open(const gmpc_cfg *c)
 {
     return c->backend == GMPC_CPU ? gmpc_cpu_open(c) : (c->backend == GMPC_SPLIT ? gmpc_split_open(c) : gmpc_gpu_open(c));
 }
 void gmpc_close(gmpc *g) { if (g) g->close(g); }
+void gmpc_split_prewake(struct gmpc *g);
+void gmpc_prewake(gmpc *g)
+{
+    if (g->c.backend == GMPC_CPU) gmpc_cpu_split_wake(g);
+    else if (g->c.backend == GMPC_SPLIT) gmpc_split_prewake(g);
+}
 int gmpc_plan(gmpc *g, const gmpc_input *in, gmpc_output *out) { return g->plan(g, in, out); }
 int gmpc_set_param(gmpc *g, int idx, float v)
 {

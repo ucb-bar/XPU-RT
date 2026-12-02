@@ -638,7 +638,12 @@ void k_upd(__global const float *rew, __global const float *Ys, __global float *
     if (lid == 0) { Yout[NK] = mean; Yout[NK + 1] = rew[NSAMP]; Yout[NK + 2] = sd; atomic_store_explicit(cnt, 0, memory_order_relaxed, memory_scope_device); }
     barrier(CLK_GLOBAL_MEM_FENCE);
     if (lid == 0) {
-#if UPD_SCOPE == 1      /* idle-opt (opt-in): all-SVM-devices scope, so the host never sees the flag before the nodes */
+        /* the flag's release fence must cover the host: with memory_scope_device the host (wait mode 3) saw the flag
+         * before some 64-B lines of the nodes (GMPC_FLAG_VERIFY: ~2 % of values over 150-200 plans). -DUPD_SCOPE=0: old */
+#ifndef UPD_SCOPE
+#define UPD_SCOPE 1
+#endif
+#if UPD_SCOPE == 1
         atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_svm_devices);
 #elif UPD_SCOPE == 2
         atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_devices);

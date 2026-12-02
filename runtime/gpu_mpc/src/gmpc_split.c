@@ -193,6 +193,12 @@ static int split_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     return 0;
 }
 
+void gmpc_split_prewake(struct gmpc *g)
+{
+    split *S = g->impl;
+    gmpc_cpu_split_wake(S->gc);
+}
+
 static int split_last(struct gmpc *g, float *rew, float *Ys)
 {
     split *S = g->impl;
