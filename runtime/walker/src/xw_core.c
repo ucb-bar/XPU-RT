@@ -438,6 +438,14 @@ static _Atomic int g_mode_run;
 static _Atomic int64_t g_mode_last_latch;   /* highest latched epoch + 1 (main loop) */
 
 void xw_stop_request(void) { atomic_store(&g_stop, 1); }
+static void sleep_until_or_stop(int64_t t)
+{
+    while (!atomic_load(&g_stop)) {
+        const int64_t now = xw_os_now_ns();
+        if (now >= t) return;
+        xw_os_sleep_ns(t - now > 10000000 ? 10000000 : t - now);
+    }
+}
 void xw_mode_request(int mode, int prewarm)
 {
     if (!atomic_load_explicit(&g_mode_run, memory_order_acquire)) return;
@@ -869,10 +877,10 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
             atomic_store_explicit(&g_t0_word, (uint32_t)t + 1, memory_order_seq_cst);
             xw_os_wake32(&g_t0_word);
             const int64_t wstart = g_t0_ns + (int64_t)D->warm * H, wend = g_t0_ns + (int64_t)D->epochs * H;
-            if (H > 0) {
-                sleep_until(wstart);
+            if (H > 0) {               /* vq-integ: the window sleeps end early when a stop was requested (xw_stop_request) */
+                sleep_until_or_stop(wstart);
                 if (hooks && hooks->window) hooks->window(hooks->ctx, t, 0);
-                sleep_until(wend);
+                sleep_until_or_stop(wend);
                 if (hooks && hooks->window) hooks->window(hooks->ctx, t, 1);
             }
             /* watchdog: raise stop at the duration (corun tables) or at the end + grace; abort if the drain does not
