@@ -679,3 +679,61 @@ __kernel void k_probe_reward(__constant float *P, __read_only image2d_t ma, __gl
     out[g] = acc;
 }
 #endif
+
+#if PROBE && FULL
+/* split-kernel probes: one generated phase per work-item with its state loaded from / stored to global memory (SoA,
+ * stride = global size): what a multi-kernel split would run per substep */
+#define GLD(name, i) name = in[(i) * gs + g];
+#define GST(i, v) out[(i) * gs + g] = v;
+__kernel void k_probe_gp1(__constant float *P, __read_only image2d_t mapa, __global const float *in0, __global float *out)
+{
+    const int g = get_global_id(0), gs = get_global_size(0), L = g & 3;
+    __global const float *in = out;      /* state round-trips through out (in0 unused: the harness's 256 x 64 block) */
+    const float SX = L >= 2 ? -1.0f : 1.0f, SY = (L & 1) ? -1.0f : 1.0f;
+    const int XB = 0;
+    __local float xch[64 * 28];
+    float bp0, bp1, bp2, bq0, bq1, bq2, bq3, bv0, bv1, bv2, bw0, bw1, bw2, q0, q1, q2, qd0, qd1, qd2, tg0, tg1, tg2;
+    D3(wc); D3(ws); D3(wDi); D3(wu); D6(wU0_); D6(wU1_); D6(wU2_); D6(wcb0_); D6(wcb1_); D6(wcb2_);
+    GLD(bp0, 0) GLD(bp1, 1) GLD(bp2, 2) GLD(bq0, 3) GLD(bq1, 4) GLD(bq2, 5) GLD(bq3, 6) GLD(bv0, 7) GLD(bv1, 8) GLD(bv2, 9)
+    GLD(bw0, 10) GLD(bw1, 11) GLD(bw2, 12) GLD(q0, 13) GLD(q1, 14) GLD(q2, 15) GLD(qd0, 16) GLD(qd1, 17) GLD(qd2, 18)
+    GLD(tg0, 19) GLD(tg1, 20) GLD(tg2, 21)
+    bq0 = 1.0f; bp2 = 0.3f; q1 = 0.9f; q2 = -1.8f;
+    const float DTS = PRM(GP_DT) / NSUB;
+    barrier(CLK_GLOBAL_MEM_FENCE);
+    GEN_FO_P1
+    /* 48 leg terms + 27 trunk terms out */
+    GST(22, wc0) GST(23, wc1) GST(24, wc2) GST(25, ws0) GST(26, ws1) GST(27, ws2) GST(28, wDi0) GST(29, wDi1) GST(30, wDi2)
+    GST(31, wu0) GST(32, wu1) GST(33, wu2)
+    GST(34, wU0_0) GST(35, wU0_1) GST(36, wU0_2) GST(37, wU0_3) GST(38, wU0_4) GST(39, wU0_5) GST(40, wU1_0) GST(41, wU1_1) GST(42, wU1_2)
+    GST(43, wU1_3) GST(44, wU1_4) GST(45, wU1_5) GST(46, wU2_0) GST(47, wU2_1) GST(48, wU2_2) GST(49, wU2_3) GST(50, wU2_4) GST(51, wU2_5)
+    GST(52, wcb0_0) GST(53, wcb0_1) GST(54, wcb0_2) GST(55, wcb0_3) GST(56, wcb0_4) GST(57, wcb0_5) GST(58, wcb1_0) GST(59, wcb1_1)
+    GST(60, wcb1_2) GST(61, wcb1_3) GST(62, wcb1_4) GST(63, wcb1_5) GST(64, wcb2_0) GST(65, wcb2_1) GST(66, wcb2_2) GST(67, wcb2_3)
+    GST(68, wcb2_4) GST(69, wcb2_5)
+    for (int i = 0; i < 27; i++) out[(70 + i) * gs + g] = xch[i];
+}
+__kernel void k_probe_gp2(__constant float *P, __read_only image2d_t mapa, __global const float *in0, __global float *out)
+{
+    const int g = get_global_id(0), gs = get_global_size(0), L = g & 3;
+    __global const float *in = out;
+    const float SX = L >= 2 ? -1.0f : 1.0f, SY = (L & 1) ? -1.0f : 1.0f;
+    float bp0, bp1, bp2, bq0, bq1, bq2, bq3, bv0, bv1, bv2, bw0, bw1, bw2, q0, q1, q2, qd0, qd1, qd2;
+    D3(wc); D3(ws); D3(wDi); D3(wu); D6(wU0_); D6(wU1_); D6(wU2_); D6(wcb0_); D6(wcb1_); D6(wcb2_);
+    GLD(bp0, 0) GLD(bp1, 1) GLD(bp2, 2) GLD(bq0, 3) GLD(bq1, 4) GLD(bq2, 5) GLD(bq3, 6) GLD(bv0, 7) GLD(bv1, 8) GLD(bv2, 9)
+    GLD(bw0, 10) GLD(bw1, 11) GLD(bw2, 12) GLD(q0, 13) GLD(q1, 14) GLD(q2, 15) GLD(qd0, 16) GLD(qd1, 17) GLD(qd2, 18)
+    GLD(wc0, 22) GLD(wc1, 23) GLD(wc2, 24) GLD(ws0, 25) GLD(ws1, 26) GLD(ws2, 27) GLD(wDi0, 28) GLD(wDi1, 29) GLD(wDi2, 30)
+    GLD(wu0, 31) GLD(wu1, 32) GLD(wu2, 33)
+    GLD(wU0_0, 34) GLD(wU0_1, 35) GLD(wU0_2, 36) GLD(wU0_3, 37) GLD(wU0_4, 38) GLD(wU0_5, 39) GLD(wU1_0, 40) GLD(wU1_1, 41) GLD(wU1_2, 42)
+    GLD(wU1_3, 43) GLD(wU1_4, 44) GLD(wU1_5, 45) GLD(wU2_0, 46) GLD(wU2_1, 47) GLD(wU2_2, 48) GLD(wU2_3, 49) GLD(wU2_4, 50) GLD(wU2_5, 51)
+    GLD(wcb0_0, 52) GLD(wcb0_1, 53) GLD(wcb0_2, 54) GLD(wcb0_3, 55) GLD(wcb0_4, 56) GLD(wcb0_5, 57) GLD(wcb1_0, 58) GLD(wcb1_1, 59)
+    GLD(wcb1_2, 60) GLD(wcb1_3, 61) GLD(wcb1_4, 62) GLD(wcb1_5, 63) GLD(wcb2_0, 64) GLD(wcb2_1, 65) GLD(wcb2_2, 66) GLD(wcb2_3, 67)
+    GLD(wcb2_4, 68) GLD(wcb2_5, 69)
+    bq0 = 1.0f; wDi0 = wDi1 = wDi2 = 10.0f;
+    const float DTS = PRM(GP_DT) / NSUB;
+    float IS0 = 1, IS1 = 1, IS2 = 1, IS3 = 0, IS4 = 0, IS5 = 0, IS6 = 0, IS7 = 0, IS8 = 0, IS9 = 0, IS10 = 0, IS11 = 0, IS12 = 0, IS13 = 0,
+          IS14 = 0, IS15 = 10, IS16 = 10, IS17 = 10, IS18 = 0, IS19 = 0, IS20 = 0;
+    float PS0 = in[70 * gs + g], PS1 = 0, PS2 = 0, PS3 = 0, PS4 = 0, PS5 = 0;
+    GEN_FO_P2
+    GST(0, bp0) GST(1, bp1) GST(2, bp2) GST(3, bq0) GST(4, bq1) GST(5, bq2) GST(6, bq3) GST(7, bv0) GST(8, bv1) GST(9, bv2)
+    GST(10, bw0) GST(11, bw1) GST(12, bw2) GST(13, q0) GST(14, q1) GST(15, q2) GST(16, qd0) GST(17, qd1) GST(18, qd2)
+}
+#endif

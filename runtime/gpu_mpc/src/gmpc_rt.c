@@ -201,10 +201,12 @@ int gmpc_gpu_probe(const gmpc_cfg *c)
     unsetenv("GMPC_PROBE_BUILD");
     if (!g) return -1;
     gpu *G = (gpu *)g->impl;
-    const char *names[] = {"k_probe_phase1", "k_probe_solve", "k_probe_phase2", "k_probe_reward", c->model == GMPC_FULL ? "k_fo_roll" : "k_srbd_roll", "k_upd"};
+    const char *names[] = {"k_probe_phase1", "k_probe_solve", "k_probe_phase2", "k_probe_reward", c->model == GMPC_FULL ? "k_fo_roll" : "k_srbd_roll", "k_upd",
+                           "k_probe_gp1", "k_probe_gp2"};
     size_t n = getenv("GMPC_PROBE_N") ? atol(getenv("GMPC_PROBE_N")) : 16384;
     cl_int e;
-    cl_mem in = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, 256 * 64 * 4, NULL, &e), out = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, n * 4, NULL, &e);
+    cl_mem in = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, 256 * 64 * 4, NULL, &e), out = clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, n * 4 * 100, NULL, &e);
+    { int z = 0; clEnqueueFillBuffer(G->q, out, &z, 4, 0, n * 4 * 100, 0, NULL, NULL); }
     float *h = malloc(256 * 64 * 4);
     for (int i = 0; i < 256 * 64; i++) h[i] = 0.01f * (float)((i * 37) % 101) - 0.3f;
     clEnqueueWriteBuffer(G->q, in, CL_TRUE, 0, 256 * 64 * 4, h, 0, NULL, NULL);
@@ -230,8 +232,9 @@ int gmpc_gpu_probe(const gmpc_cfg *c)
             for (int a = 0; a < 9; a++) for (int b = a + 1; b < 9; b++) if (t[b] < t[a]) { double x = t[a]; t[a] = t[b]; t[b] = x; }
             tmed = t[4];
         }
+        int reps = !strncmp(names[i], "k_probe_gp", 10) ? 1 : 16;      /* the split probes run their phase once */
         printf("PROBE %s private=%llu wgmax=%zu n=%zu t_ms=%.3f ns_per_call=%.1f\n", names[i], (unsigned long long)pm, wgm, n, tmed,
-               tmed > 0 ? tmed * 1e6 / (n * 16.0) : -1.0);
+               tmed > 0 ? tmed * 1e6 / (n * (double)reps) : -1.0);
         clReleaseKernel(k);
     }
     clReleaseMemObject(in); clReleaseMemObject(out); free(h);
