@@ -123,6 +123,8 @@ typedef struct {
     float *qx, *qt, *qc, *qeps;
     uint64_t nexec;
     void *xg;                       /* hrun: htp_graph *, grun: xk_aocl_graph * */
+    uint8_t *xunsafe;               /* hrun / hddpm: per op i, the boundary before op i is unsafe when other graphs run
+                                       between two ranges (htp_cut_unsafe reason bits, fused-neighbour advisory excluded) */
     int xn_in, xn_out;
     size_t xin_b[8], xout_b[8];
 } mm_model;
@@ -508,6 +510,25 @@ static void add_unit(mm_model *m, int type, int graph, int op, int arg);
 /* lane sharing with QNN contexts (REPORT 14.1 / 16: --share = init bit 8, VTCM + HMX acquired per range) when the models
  * file also loads a QNN HTP context (g_htp_share) */
 static int g_htp_inited;
+extern int htp_f16hmx __attribute__((weak));     /* harness_hexagon htp_kern.c: cached HTP_F16HMX (-1 = read env) */
+/* harness_hexagon htp_cut.c (vq-fd-kernels): reason bits of an op boundary that is unsafe when other graphs run between
+ * the two ranges (1 CPU neighbour, 4 dav4 VTCM arena, 8 q8 VTCM arena live, 16 cnn VTCM-resident plan). Read right after
+ * the graph's htp_prepare: the q8 arena plan is per process and the next q8 graph replaces it. */
+extern int htp_cut_unsafe(htp_graph *G, int i) __attribute__((weak));
+static uint8_t *htp_cut_map(htp_graph *G, const char *name)
+{
+    uint8_t *u = calloc((size_t)G->g.n_ops + 1, 1);
+    if (!htp_cut_unsafe) { printf("HTPCUT %s no cut map in this htp build: every op boundary taken as safe\n", name); return u; }
+    int ns = 0, why = 0;
+    for (int i = 1; i < G->g.n_ops; i++) {
+        const int r = htp_cut_unsafe(G, i) & ~2;
+        u[i] = r != 0;
+        ns += !r;
+        why |= r;
+    }
+    printf("HTPCUT %s safe_cuts=%d/%d reasons=0x%x\n", name, ns, G->g.n_ops - 1, why);
+    return u;
+}
 static void htp_init_once(void)
 {
     if (g_htp_inited) return;
@@ -664,6 +685,7 @@ static void load_model(const char *line)
         htp_init_once();
         htp_graph *G = htp_load(pp[0], pp[1], pp[2], m->name);
         htp_prepare(G);
+        m->xunsafe = htp_cut_map(G, m->name);
         mbpi_graph *g = &G->g;
         if (g->n_in != 3 || g->n_out < 1) { fprintf(stderr, "k3mm: hddpm %s: plan needs inputs x, temb, cond\n", m->name); exit(2); }
         for (int i = 0; i < 3; i++)
@@ -707,6 +729,7 @@ static void load_model(const char *line)
             htp_init_once();
             htp_graph *G = htp_load(pp[0], pp[1], pp[2], m->name);
             htp_prepare(G);
+            m->xunsafe = htp_cut_map(G, m->name);
             m->xg = G; m->type = MT_HRUN; m->qkind = KIND_HTP; nops = G->g.n_ops;
             m->xn_in = G->g.n_in; m->xn_out = G->g.n_out;
             for (int i = 0; i < m->xn_in; i++) m->xin_b[i] = htp_tbytes(G, G->g.inputs[i]);
@@ -767,6 +790,9 @@ static void load_model(const char *line)
     }
     if (m->type < MT_SYNTH) build_program(m);
     m->unsafe = calloc((size_t)m->nu + 1, 1);
+    if (m->xunsafe)              /* htp cut map: a cut before the U_XOP unit of op i (i > 0) of any step */
+        for (int u = 0; u < m->nu; u++)
+            if (m->u[u].type == U_XOP && m->u[u].op > 0 && m->xunsafe[m->u[u].op]) m->unsafe[u] = 1;
     for (int k = 0; k < 3; k++) {
         m->optime[k] = calloc((size_t)m->nu, 8);
         m->opcount[k] = calloc((size_t)m->nu, 4);
@@ -1030,6 +1056,43 @@ static void snap_stat(const char *path)
     if (i) fclose(i);
     if (o) fclose(o);
 }
+/* --power 1 (VENTUNO Q): board input power from the INA232 (hwmon "ina232" power1_input, uW, ~35 ms update) sampled
+ * every 20 ms on a thread, as harness_hexagon's HTP_PWR: an idle period of --power-idle-s (2) seconds after the models are
+ * loaded (accelerator votes held, no work), then the measured window of each table */
+static char g_pwr_path[256];
+static volatile int g_pwr_on;
+static double g_pwr_sum, g_pwr_idle_w, g_pwr_win_w;
+static long g_pwr_n, g_pwr_win_n;
+static pthread_t g_pwr_tid;
+static void *pwr_thread(void *arg)
+{
+    (void)arg;
+    while (g_pwr_on) {
+        FILE *f = fopen(g_pwr_path, "r");
+        long v = 0;
+        if (f) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
+        g_pwr_sum += v / 1e6;
+        g_pwr_n++;
+        usleep(20000);
+    }
+    return NULL;
+}
+static int pwr_find(void)
+{
+    for (int i = 0; i < 32 && !g_pwr_path[0]; i++) {
+        char nm[128], buf[64] = "";
+        snprintf(nm, sizeof nm, "/sys/class/hwmon/hwmon%d/name", i);
+        FILE *f = fopen(nm, "r");
+        if (!f) continue;
+        if (fgets(buf, sizeof buf, f) && !strncmp(buf, "ina232", 6))
+            snprintf(g_pwr_path, sizeof g_pwr_path, "/sys/class/hwmon/hwmon%d/power1_input", i);
+        fclose(f);
+    }
+    return g_pwr_path[0] != 0;
+}
+static void pwr_start(void) { g_pwr_sum = 0; g_pwr_n = 0; g_pwr_on = 1; pthread_create(&g_pwr_tid, NULL, pwr_thread, NULL); }
+static double pwr_stop(void) { g_pwr_on = 0; pthread_join(g_pwr_tid, NULL); return g_pwr_n ? g_pwr_sum / g_pwr_n : 0; }
+static int g_power;
 #ifdef XK_HTP
 static int64_t g_win_held[2], g_win_t[2];
 static uint64_t g_win_dsp[2];
@@ -1037,6 +1100,8 @@ static uint64_t g_win_dsp[2];
 static void hk_window(void *c, int t, int which)
 {
     (void)c;
+    if (g_power && which == 0) pwr_start();
+    if (g_power && which == 1) { g_pwr_win_w = pwr_stop(); g_pwr_win_n = g_pwr_n; }
 #ifdef XK_HTP
     if (which == 0 || which == 1) { g_win_held[which] = g_htp_held_ns; g_win_dsp[which] = htp_dsp_ticks; g_win_t[which] = mm_now(); }
 #endif
@@ -1156,6 +1221,9 @@ int mbpi_mm_main(int argc, char **argv)
                     *eq = 0;
                     if (eq[1]) setenv(t, eq + 1, 1);
                     else unsetenv(t);
+#ifdef XK_HTP
+                    if (!strcmp(t, "HTP_F16HMX") && &htp_f16hmx) htp_f16hmx = -1;   /* the htp kind caches it: re-read */
+#endif
                     printf("MMENV %s=%s\n", t, eq + 1);
                 }
                 continue;
@@ -1192,8 +1260,21 @@ int mbpi_mm_main(int argc, char **argv)
     if (cfg.lane_boost < 1 || cfg.lane_boost > 9) { fprintf(stderr, "k3mm: --lane-boost must be 1-9\n"); return 2; }
     g_kinds = mbpi_argval(argc, argv, "--kinds", "");
     xw_hooks hk = {.ctx = NULL, .adjust_used = hk_adjust_used, .window = hk_window, .table_done = hk_table_done};
+    g_power = atoi(mbpi_argval(argc, argv, "--power", "0"));
+    if (g_power && !pwr_find()) { fprintf(stderr, "k3mm: --power: no ina232 hwmon\n"); g_power = 0; }
+    if (g_power) {              /* idle: models loaded (accelerator votes held), no work */
+        pwr_start();
+        usleep((useconds_t)(atof(mbpi_argval(argc, argv, "--power-idle-s", "2")) * 1e6));
+        g_pwr_idle_w = pwr_stop();
+    }
     const int rc = xw_run(tabs, ntab, &ex, &g_pf, &cfg, &hk);
     if (rc) return rc;
+    if (g_power) {              /* the measured window of the last gated table */
+        const double Hs = tabs[ntab - 1]->d->hyper_ms / 1e3;
+        printf("POWER idle_W=%.3f window_W=%.3f above_idle_W=%.3f samples=%ld energy_mJ_per_hyper=%.1f above_idle_mJ_per_hyper=%.1f\n",
+               g_pwr_idle_w, g_pwr_win_w, g_pwr_win_w - g_pwr_idle_w, g_pwr_win_n, g_pwr_win_w * Hs * 1e3,
+               (g_pwr_win_w - g_pwr_idle_w) * Hs * 1e3);
+    }
     if (mbpi_argval(argc, argv, "--dump", NULL)) {    /* the output of each model's last completed job */
         for (int i = 0; i < g_nmodels; i++) {
             mm_model *m = &g_models[i];
