@@ -20,6 +20,12 @@ Cost model of an NPU group (a contiguous op range run as one htp range):
       default is 0 and the option is a sensitivity knob, charged conservatively to every cut).
 A kind offers a network only if it implements the same cut (same group count) as every other kind of that network;
 a kind with a different group count is marked unsupported (XPU-RT's sentinel) for that network.
+vq-offload (2026-12-02): cross-kind op-range groups. A kind's group list may hold null for groups it does not offer (the
+group is XPU-RT's sentinel on that kind), so a network's op ranges can run on different kinds in one job (the walker's
+xlink hand-off copies the live tensors; NAME@K models of the same plan). PROFILE "_deps": {node: [[pred groups of g],
+...]} makes the network's groups a DAG instead of a chain (independent ranges, e.g. CLIPSeg's per-prompt decoder
+branches, may run on different kinds at once; the last group must be the only sink). WORKLOAD "scheduler.handoff_ms"
+(XPU-RT's kind-to-kind hand-off cost) is kept by `spec`.
 
   xw_vq_devices.py gen PROFILE.json --out GEN [--h-call-ms 0] [--h-cut-ms 0] [--h-preempt-ms 0]
   xw_vq_devices.py spec WORKLOAD.json --gen GEN --out SPEC.json      (WORKLOAD: networks / periods / deadlines / edges)
@@ -76,7 +82,12 @@ def gen(P, out, call=0.0, cut=0.0, preempt=0.0):
         nG = max(len(v) for d in byk.values() for v in d.values())
         d = f"{out}/vmfb/{node}/{TARGET}/xrt/{node}.int8"
         os.makedirs(d, exist_ok=True)
-        disp = {f"dispatch_{g}": {"id": g, "ordinal": 1, "total": 1, "dependencies": [f"dispatch_{g - 1}"] if g else []}
+        deps = (P.get("_deps") or {}).get(node)
+        if deps is not None:
+            assert len(deps) == nG and all(all(0 <= q < g for q in dl) for g, dl in enumerate(deps)), f"{node}: bad _deps"
+        disp = {f"dispatch_{g}": {"id": g, "ordinal": 1, "total": 1,
+                                  "dependencies": [f"dispatch_{q}" for q in deps[g]] if deps is not None
+                                  else ([f"dispatch_{g - 1}"] if g else [])}
                 for g in range(nG)}
         json.dump({"dot_file": "", "dispatches": disp}, open(f"{d}/{node}.int8_dispatch_graph.json", "w"), indent=1)
         rep[node] = {}
@@ -87,10 +98,12 @@ def gen(P, out, call=0.0, cut=0.0, preempt=0.0):
                 if ms is not None and len(ms) != nG:
                     ms = None                       # a different cut: this kind does not offer the network
                 if ms is not None and kind == "H":
-                    ms = h_costs(ms, call, cut, preempt)
+                    ms = [None if t is None else c for t, c in zip(ms, h_costs([t or 0.0 for t in ms], call, cut, preempt))]
                 if ms is not None:
-                    rep[node][f"{kind}{w}"] = round(sum(ms), 3)
-                ms = ms or [SENTINEL_MS] * nG
+                    rep[node][f"{kind}{w}"] = round(sum(t for t in ms if t is not None), 3)
+                    if any(t is None for t in ms):
+                        rep[node][f"{kind}{w}_groups"] = [g for g, t in enumerate(ms) if t is not None]
+                ms = [SENTINEL_MS if t is None else t for t in ms] if ms else [SENTINEL_MS] * nG
                 topo = "topo_" + "_".join(str(i) for i in range(w))
                 pd = f"{out}/profile/{K['hw']}/{TARGET}/{node}/{node}.int8/{node}_{TARGET}_{K['hw']}_{node}.int8/{topo}"
                 os.makedirs(pd, exist_ok=True)
@@ -165,12 +178,21 @@ def table(sched, S, groups, out, epochs, warm, nodes=None, comment=""):
         node, inst = split_job(v["job_name"], list(nets))
         rows[(node, inst)][int(k.rsplit("_dispatch_", 1)[1])] = v
     ents, jobs = [], {}
+    gdeps = {}
+    for n, v in nets.items():                       # vq-offload: group DAG from the dispatch graph (chain if absent)
+        try:
+            dg = json.load(open(v["dispatch_deps_path"]))["dispatches"]
+            gdeps[n] = {int(k.rsplit("_", 1)[1]): [int(x.rsplit("_", 1)[1]) for x in d["dependencies"]] for k, d in dg.items()}
+        except (KeyError, OSError):
+            pass
     for node, inst in sorted(rows, key=lambda x: (list(nets).index(x[0]), x[1])):
         gs = rows[(node, inst)]
         T = nets[node].get("period") or 0.0
         Dl = nets[node].get("window_duration") or T or S["hyperperiod_ms"]
         jobs[(node, inst)] = len(jobs)
         durs = [float(gs[g]["duration"]) for g in range(len(gs))]
+        dg = gdeps.get(node) or {g: ([g - 1] if g else []) for g in range(len(gs))}
+        first = len(ents)
         for g in range(len(gs)):
             v = gs[g]
             harts = sorted(machine_hart(m) for m in v["hardware_target"].split("+"))
@@ -183,7 +205,7 @@ def table(sched, S, groups, out, epochs, warm, nodes=None, comment=""):
             ents.append(xt.Entry(id=len(ents), node=node, inst=inst, group=g, job=jobs[(node, inst)], u0=gr[g][0],
                                  u1=gr[g][1], start=float(v["start_time"]), dur=durs[g], rem=sum(durs[g:]),
                                  rel=inst * T, dl=inst * T + Dl, root=(g == 0), cpus=harts,
-                                 preds=[(len(ents) - 1, 0)] if g else []))
+                                 preds=[(first + q, 0) for q in dg[g]]))
     edges_and_order(ents, S)
     xt.write_table(out, S["hyperperiod_ms"], epochs, warm, 0.0, nodelist(S, nodes), len(jobs), ents, comment=comment)
     return ents
