@@ -1217,19 +1217,50 @@ static int g_pv;
 static double g_pv_win_ms = 20.0;
 static pthread_mutex_t g_pv_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_pv_cv = PTHREAD_COND_INITIALIZER;
-static int g_pv_on, g_pv_running, g_pv_end;
-static int64_t g_pv_vbase, g_pv_wbase, g_pv_vfrozen, g_pv_wend;
-static __thread int t_pv_counted;
+/* Partitions: harts connected through shared entries (union of every entry's CPU set). Partitions share no entries
+ * and, in the forest_dog tables, no on-board data (data flows through the sim), so each keeps its own virtual clock:
+ * a long op group in one partition does not hold the window of another. An interleaved table is one partition. */
+#define PV_MAXP XW_MAXH
+static int g_pv_npart, g_pv_hart_part[XW_MAXH];
+static int g_pv_on[PV_MAXP], g_pv_running[PV_MAXP], g_pv_blocked[PV_MAXP], g_pv_end;
+static int64_t g_pv_vbase[PV_MAXP], g_pv_wbase[PV_MAXP], g_pv_vfrozen[PV_MAXP], g_pv_wend;
+static __thread int t_pv_counted, t_pv_part;
 typedef struct { int e, ep; int64_t st, en; int16_t status; } pv_rec;
 static pv_rec *g_pv_rec;
 static int g_pv_nrec, g_pv_caprec;
 
-static int64_t pv_now_locked(void) { return g_pv_on ? g_pv_vbase + (xw_os_now_ns() - g_pv_wbase) : g_pv_vfrozen; }
+static void pv_partitions(const xw_table_desc *D)
+{
+    int par[XW_MAXH];
+    for (int h = 0; h < XW_MAXH; h++) par[h] = h;
+    #define PV_FIND(x) ({ int _r = (x); while (par[_r] != _r) _r = par[_r]; _r; })
+    for (int e = 0; e < D->nent; e++)
+        for (int c = 1; c < D->ent[e].ncpu; c++) {
+            const int a = PV_FIND(D->ent[e].cpus[0]), b = PV_FIND(D->ent[e].cpus[c]);
+            if (a != b) par[b] = a;
+        }
+    int id[XW_MAXH];
+    for (int h = 0; h < XW_MAXH; h++) id[h] = -1;
+    g_pv_npart = 0;
+    for (int h = 0; h < XW_MAXH; h++) {
+        const int r = PV_FIND(h);
+        if (id[r] < 0) id[r] = g_pv_npart++;
+        g_pv_hart_part[h] = id[r];
+    }
+    #undef PV_FIND
+    int used[PV_MAXP] = {0};
+    for (int e = 0; e < D->nent; e++) used[g_pv_hart_part[D->ent[e].cpus[0]]] = 1;
+    int n = 0;
+    for (int q = 0; q < g_pv_npart; q++) n += used[q];
+    fprintf(stderr, "k3mm serve: %d clock partition(s) in use\n", n);
+}
+static inline int pv_part_of(const xw_table *T, int e) { return g_pv_hart_part[T->d->ent[e].cpus[0]]; }
+static int64_t pv_now_locked(int q) { return g_pv_on[q] ? g_pv_vbase[q] + (xw_os_now_ns() - g_pv_wbase[q]) : g_pv_vfrozen[q]; }
 static int64_t hk_pv_now(void *c)
 {
     (void)c;
     pthread_mutex_lock(&g_pv_mu);
-    const int64_t v = pv_now_locked();
+    const int64_t v = pv_now_locked(t_pv_part);
     pthread_mutex_unlock(&g_pv_mu);
     return v;
 }
@@ -1244,18 +1275,20 @@ static void pv_timedwait(int64_t ns)
 }
 static int hk_pv_gate(void *c, const xw_table *T, int e, int ep, int64_t at_v)
 {
-    (void)c; (void)T; (void)e; (void)ep;
+    (void)c; (void)ep;
+    const int q = pv_part_of(T, e);
+    t_pv_part = q;
     pthread_mutex_lock(&g_pv_mu);
     for (;;) {
         if (g_pv_end || xw_stopping()) { pthread_mutex_unlock(&g_pv_mu); return 0; }
-        const int64_t v = pv_now_locked();
-        if (g_pv_on && v < g_pv_wend && (at_v < 0 || v >= at_v)) {
-            g_pv_running++;
+        const int64_t v = pv_now_locked(q);
+        if (g_pv_on[q] && v < g_pv_wend && (at_v < 0 || v >= at_v)) {
+            g_pv_running[q]++;
             t_pv_counted = 1;
             pthread_mutex_unlock(&g_pv_mu);
             return 1;
         }
-        if (g_pv_on && at_v >= 0 && v < at_v && at_v < g_pv_wend) {     /* the gate lies in this window: wait for it */
+        if (g_pv_on[q] && at_v >= 0 && v < at_v && at_v < g_pv_wend) {     /* the gate lies in this window: wait for it */
             const int64_t d = at_v - v;
             pthread_mutex_unlock(&g_pv_mu);
             if (d > 300000) {
@@ -1268,17 +1301,26 @@ static int hk_pv_gate(void *c, const xw_table *T, int e, int ep, int64_t at_v)
         pv_timedwait(2000000);
     }
 }
+static void hk_pv_blocked(void *c, int d)      /* a running master sleeps on its helpers */
+{
+    (void)c;
+    pthread_mutex_lock(&g_pv_mu);
+    g_pv_blocked[t_pv_part] += d;
+    if (g_pv_running[t_pv_part] == g_pv_blocked[t_pv_part]) pthread_cond_broadcast(&g_pv_cv);
+    pthread_mutex_unlock(&g_pv_mu);
+}
 static void hk_pv_done(void *c, const xw_table *T, int e, int ep, int64_t st, int64_t en, int status)
 {
-    (void)c; (void)T;
+    (void)c;
+    const int q = pv_part_of(T, e);
     pthread_mutex_lock(&g_pv_mu);
-    if (t_pv_counted) { g_pv_running--; t_pv_counted = 0; }
+    if (t_pv_counted) { g_pv_running[q]--; t_pv_counted = 0; }
     if (g_pv_nrec == g_pv_caprec) {
         g_pv_caprec = g_pv_caprec ? 2 * g_pv_caprec : 1024;
         g_pv_rec = realloc(g_pv_rec, sizeof(pv_rec) * (size_t)g_pv_caprec);
     }
     g_pv_rec[g_pv_nrec++] = (pv_rec){e, ep, st, en, (int16_t)status};
-    if (!g_pv_running) pthread_cond_broadcast(&g_pv_cv);
+    if (g_pv_running[q] == g_pv_blocked[q]) pthread_cond_broadcast(&g_pv_cv);
     pthread_mutex_unlock(&g_pv_mu);
 }
 
@@ -1332,17 +1374,26 @@ static void hk_pv_drive(void *c, int t, xw_table *T)
             free(in);
         }
         if ((int64_t)(k + 1) * W > (int64_t)D->epochs * H) { fprintf(stderr, "k3mm serve: table epochs exhausted\n"); break; }
-        pthread_mutex_lock(&g_pv_mu);                    /* grant the window */
+        pthread_mutex_lock(&g_pv_mu);                    /* grant the window to every partition */
         g_pv_wend = (int64_t)(k + 1) * W;
-        if (!g_pv_on) {
-            g_pv_vbase = g_pv_vfrozen > (int64_t)k * W ? g_pv_vfrozen : (int64_t)k * W;
-            g_pv_wbase = xw_os_now_ns();
-            g_pv_on = 1;
-        }
+        const int64_t wnow = xw_os_now_ns();
+        for (int q = 0; q < g_pv_npart; q++)
+            if (!g_pv_on[q]) {
+                g_pv_vbase[q] = g_pv_vfrozen[q] > (int64_t)k * W ? g_pv_vfrozen[q] : (int64_t)k * W;
+                g_pv_wbase[q] = wnow;
+                g_pv_on[q] = 1;
+            }
         pthread_cond_broadcast(&g_pv_cv);
-        for (;;) {                                       /* the window ends when v passed it and nothing runs */
-            const int64_t v = pv_now_locked();
-            if (v >= g_pv_wend && g_pv_running == 0) { g_pv_vfrozen = v; g_pv_on = 0; break; }
+        for (;;) {      /* a partition's window ends when its v passed it and each of its running entries is done or
+                         * sleeps on helpers parked at their gates; the window ends when every partition froze */
+            int open = 0;
+            for (int q = 0; q < g_pv_npart; q++) {
+                if (!g_pv_on[q]) continue;
+                const int64_t v = pv_now_locked(q);
+                if (v >= g_pv_wend && g_pv_running[q] == g_pv_blocked[q]) { g_pv_vfrozen[q] = v; g_pv_on[q] = 0; }
+                else open = 1;
+            }
+            if (!open) break;
             pv_timedwait(100000);
         }
         const int nrec = g_pv_nrec;                      /* take this window's records */
@@ -1407,7 +1458,9 @@ end:
     pthread_cond_broadcast(&g_pv_cv);
     pthread_mutex_unlock(&g_pv_mu);
     free(jlast); free(jfirst); free(jst); free(pj); free(recs);
-    fprintf(stderr, "k3mm serve: periodic run ended at v=%.3f ms\n", g_pv_vfrozen / 1e6);
+    int64_t vmax = 0;
+    for (int q = 0; q < g_pv_npart; q++) if (g_pv_vfrozen[q] > vmax) vmax = g_pv_vfrozen[q];
+    fprintf(stderr, "k3mm serve: periodic run ended at v=%.3f ms (latest partition)\n", vmax / 1e6);
 }
 
 int mbpi_mm_main(int argc, char **argv)
@@ -1537,10 +1590,12 @@ int mbpi_mm_main(int argc, char **argv)
         g_sv_en = calloc((size_t)tabs[0]->d->nent, sizeof(int64_t));
         g_sv_stat = calloc((size_t)tabs[0]->d->nent, sizeof(int16_t));
         if (g_pv) {
+            pv_partitions(tabs[0]->d);
             hk.now = hk_pv_now;
             hk.entry_gate = hk_pv_gate;
             hk.entry_done = hk_pv_done;
             hk.drive = hk_pv_drive;
+            hk.blocked = hk_pv_blocked;
         } else {
             hk.epoch_gate = hk_epoch_gate;
             hk.drive = hk_drive;

@@ -149,6 +149,8 @@ typedef struct {
 static xw_walker g_w[XW_MAXW];
 static XW_TLS xw_cnt *tc;
 static XW_TLS xw_team *t_team;              /* current team (solo outside team entries) */
+static const xw_hooks *g_hk;               /* the run's hooks (request-driven tables: epoch_gate / entry_done) */
+static inline void hk_blocked(int d) { if (g_hk && g_hk->blocked) g_hk->blocked(g_hk->ctx, d); }
 
 int xw_team_size(const xw_team *T) { return T->nw; }
 int xw_team_static(void) { return !G->team_dyn; }
@@ -194,7 +196,7 @@ void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void
         if (xw_os_now_ns() - t0 < G->team_spin_ns) { xw_os_relax(); continue; }
         atomic_store_explicit(&T->msleep, 1, memory_order_seq_cst);
         d = atomic_load_explicit(&T->ndone, memory_order_seq_cst);
-        if (d != need) { fx_wait(&T->ndone, d, G->safety_ns); tc->fork_sleeps++; }
+        if (d != need) { hk_blocked(1); fx_wait(&T->ndone, d, G->safety_ns); hk_blocked(-1); tc->fork_sleeps++; }
         atomic_store_explicit(&T->msleep, 0, memory_order_relaxed);
     }
 }
@@ -254,7 +256,7 @@ static void team_open(xw_team *T, uint32_t tok, int skip)
             if (xw_os_now_ns() - t0 < G->spin_ns) { xw_os_relax(); continue; }
             atomic_store_explicit(&T->lsleep, 1, memory_order_seq_cst);
             l = atomic_load_explicit(&T->left, memory_order_seq_cst);
-            if (l != need) { fx_wait(&T->left, l, G->safety_ns); tc->futex_waits++; }
+            if (l != need) { hk_blocked(1); fx_wait(&T->left, l, G->safety_ns); hk_blocked(-1); tc->futex_waits++; }
             atomic_store_explicit(&T->lsleep, 0, memory_order_relaxed);
         }
     }
@@ -423,7 +425,6 @@ static void record(xw_table *T, xw_walker *me, int e, int ep, int64_t st, int64_
 static const xw_exec *g_ex;
 static const xw_platform *g_pf;
 
-static const xw_hooks *g_hk;               /* the run's hooks (request-driven tables: epoch_gate / entry_done) */
 int xw_stopping(void) { return atomic_load_explicit(&g_stop, memory_order_relaxed); }
 static inline int64_t walk_now(void) { return g_hk && g_hk->now ? g_hk->now(g_hk->ctx) : xw_os_now_ns(); }
 static void walk(xw_table *T, xw_walker *me, int t)

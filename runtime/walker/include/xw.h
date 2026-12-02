@@ -196,6 +196,10 @@ typedef struct xw_hooks {
      * returns 1 once the entry may start, 0 to skip it (status 3). When set it replaces the core's root gate. */
     int64_t (*now)(void *ctx);
     int (*entry_gate)(void *ctx, const xw_table *T, int e, int ep, int64_t at_v);
+    /* +1 / -1 around a master's sleep while it waits for its team's helpers (fork-join or session open): with virtual
+     * time, a helper may be parked at its own entry_gate (an earlier item of its list belongs to a later window), so
+     * such a master must not keep the window open. */
+    void (*blocked)(void *ctx, int delta);
 } xw_hooks;
 
 /* build the run state of a description: resolve models, check every entry, build lists and teams. On error: prints
