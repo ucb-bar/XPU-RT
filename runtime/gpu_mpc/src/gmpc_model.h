@@ -739,7 +739,7 @@ INL void fo_foot_world(int L, const PRIV V *R, const PRIV V *pb, const PRIV V *q
 
 /* ------------------------------------------------------------------ round-1 reward (GP_COSTV1 > 0; loco-hybrid dial_go1 _reward
  * round 1, ported from the controller's gmpc_patch/gmpc_costv1.h, commit 047b6e1): roll-only upright; per-hip trunk height over
- * the 0.2 m max-filtered map; swing target above the filtered map; clearance 400 sum max(h + r - z, 0)^2 over the head, the
+ * the 0.2 m max-filtered map; swing target above the filtered map; clearance GP_WCLR (default 400) sum max(h + r - z, 0)^2 over the head, the
  * 4 trunk-bottom corners, the 4 knees and the 4 mid-calves. Split per leg (GPU lanes) + base; fo_reward_v1 = base + 4 legs. */
 INL V leg_phase(int L, CP float *P)
 {
@@ -796,7 +796,7 @@ INL V fo_reward_v1_leg(int L, CP float *P, MAPT maps, MAPT mapb, const PRIV Base
     V r = -VS(PRM(GP_WGAIT)) * e * e - VS(PRM(GP_WFH)) * VSEL(zf < VS(0.02), ha.w, VS(0));
     V clr = clr_pen(P, maps, knee[0], knee[1], knee[2], VS(0.03))
           + clr_pen(P, maps, VS(0.5) * (knee[0] + foot[0]), VS(0.5) * (knee[1] + foot[1]), VS(0.5) * (knee[2] + foot[2]), VS(0.02));
-    return r - VS(PRM(GP_WH)) * VS(0.25) * dz * dz - VS(400) * clr;
+    return r - VS(PRM(GP_WH)) * VS(0.25) * dz * dz - VS(PRM(GP_WCLR)) * clr;
 }
 INL V fo_reward_v1_base(CP float *P, MAPT maps, const PRIV Base *B)
 {
@@ -818,7 +818,7 @@ INL V fo_reward_v1_base(CP float *P, MAPT maps, const PRIV Base *B)
         V z = B->p[2] + R[6] * VS(bp[i][0]) + R[7] * VS(bp[i][1]) + R[8] * VS(bp[i][2]);
         clr += clr_pen(P, maps, x, y, z, VS(bp[i][3]));
     }
-    return VS(PRM(GP_WUP)) * rup - VS(PRM(GP_WYAW)) * dy * dy + VS(PRM(GP_WVEL)) * rvel + VS(PRM(GP_WW)) * rw - VS(400) * clr;
+    return VS(PRM(GP_WUP)) * rup - VS(PRM(GP_WYAW)) * dy * dy + VS(PRM(GP_WVEL)) * rvel + VS(PRM(GP_WW)) * rw - VS(PRM(GP_WCLR)) * clr;
 }
 INL V fo_reward_v1(CP float *P, MAPT maps, MAPT mapb, const PRIV Base *B, const PRIV V *q, V t)
 {

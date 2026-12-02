@@ -33,7 +33,7 @@ void gmpc_default_cfg(gmpc_cfg *c, int model)
     P[GP_GFREQ] = 2.0f; P[GP_DUTY] = 0.45f; P[GP_AMP] = 0.08f; P[GP_HBODY] = 0.28f;
     P[GP_WGAIT] = 0.1f; P[GP_WUP] = 0.5f; P[GP_WYAW] = 0.3f; P[GP_WVEL] = 1.0f; P[GP_WW] = 1.0f; P[GP_WH] = 25.0f; P[GP_WFH] = 0.5f;
     P[GP_JLO0] = -0.5f; P[GP_JHI0] = 0.5f; P[GP_JLO1] = 0.2f; P[GP_JHI1] = 1.6f; P[GP_JLO2] = -2.6f; P[GP_JHI2] = -1.0f;
-    P[GP_IMPKD] = 1; P[GP_JLIM] = 1;
+    P[GP_IMPKD] = 1; P[GP_JLIM] = 1; P[GP_WCLR] = 400;
     P[GP_PH0] = 0; P[GP_PH1] = 0.5f; P[GP_PH2] = 0.5f; P[GP_PH3] = 0;
     P[GP_UPD] = 0;
     /* SRBD: Go1 mass, composite inertia at the home pose (CRBA about the CoM, trunk frame; scripts/srbd_inertia.py) */
@@ -178,6 +178,16 @@ gmpc *gmpc_open(const gmpc_cfg *c)
 }
 void gmpc_close(gmpc *g) { if (g) g->close(g); }
 int gmpc_plan(gmpc *g, const gmpc_input *in, gmpc_output *out) { return g->plan(g, in, out); }
+int gmpc_set_param(gmpc *g, int idx, float v)
+{
+    static const int D[] = GP_DYN_LIST;
+    if (idx < 0 || idx >= GMPC_NP) return -1;
+    int dyn = 0;
+    for (unsigned k = 0; k < sizeof D / sizeof D[0]; k++) dyn |= D[k] == idx;
+    if (g->c.backend == GMPC_GPU && !dyn) return -1;
+    g->P[idx] = v; g->c.params[idx] = v;
+    return 0;
+}
 int gmpc_last_samples(gmpc *g, float *rew, float *Ys) { return g->last ? g->last(g, rew, Ys) : -1; }
 const gmpc_cfg *gmpc_get_cfg(const gmpc *g) { return &g->c; }
 

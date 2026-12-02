@@ -11191,7 +11191,7 @@
     const float t3390 = fmax(t3389, 0.000000000e+00f); \
     const float t3391 = t3390 * t3390; \
     const float t3392 = t3381 + t3391; \
-    const float t3394 = t3392 * 4.000000000e+02f; \
+    const float t3394 = t3392 * PRMV_64; \
     const float t3396 = 2.500000000e-01f * PRMV_29; \
     const float t3397 = t3031 * t3396; \
     const float t3398 = t3031 * t3397; \
@@ -11330,7 +11330,7 @@
     const float t3570 = fmax(t3569, 0.000000000e+00f); \
     const float t3571 = t3570 * t3570; \
     const float t3572 = t3556 + t3571; \
-    const float t3573 = 4.000000000e+02f * t3572; \
+    const float t3573 = PRMV_64 * t3572; \
     const float t3575 = t3464 * PRMV_28; \
     const float t3577 = t3460 * PRMV_27; \
     const float t3579 = t3444 * PRMV_26; \
@@ -11682,7 +11682,7 @@
     const half t3390 = fmax(t3389, ((half)0.000000e+00f)); \
     const half t3391 = t3390 * t3390; \
     const half t3392 = t3381 + t3391; \
-    const half t3394 = t3392 * ((half)4.000000e+02f); \
+    const half t3394 = t3392 * ((half)(PRMV_64)); \
     const half t3396 = ((half)2.500000e-01f) * ((half)(PRMV_29)); \
     const half t3397 = t3031 * t3396; \
     const half t3398 = t3031 * t3397; \
@@ -11821,7 +11821,7 @@
     const half t3570 = fmax(t3569, ((half)0.000000e+00f)); \
     const half t3571 = t3570 * t3570; \
     const half t3572 = t3556 + t3571; \
-    const half t3573 = ((half)4.000000e+02f) * t3572; \
+    const half t3573 = ((half)(PRMV_64)) * t3572; \
     const half t3575 = t3464 * ((half)(PRMV_28)); \
     const half t3577 = t3460 * ((half)(PRMV_27)); \
     const half t3579 = t3444 * ((half)(PRMV_26)); \
@@ -12195,7 +12195,7 @@
     const float t3320 = -1.388888923e-03f + t3319; \
     const float t3334 = t3330 - t3333; \
     const float t3431 = t3429 + -3.326234818e-01f; \
-    const float t3573 = 4.000000000e+02f * t3572; \
+    const float t3573 = PRMV_64 * t3572; \
     const float t3213 = t3138 * t3184; \
     const float t3214 = t3140 * t3186; \
     const float t3216 = t3140 * t3184; \
@@ -12319,7 +12319,7 @@
     const float t3365 = t3356 * t3364; \
     const float t3392 = t3381 + t3391; \
     const float t3366 = t3365 - t3361; \
-    const float t3394 = t3392 * 4.000000000e+02f; \
+    const float t3394 = t3392 * PRMV_64; \
     const float t3399 = t3366 - t3398; \
     const float t3400 = t3399 - t3394; \
     const float o0 = (float)t3400; \
@@ -12807,9 +12807,9 @@
     const float t3572 = t3556 + t3571; \
     const float t3575 = t3464 * PRMV_28; \
     const float t3584 = t3577 + t3583; \
-    const float t3394 = t3392 * 4.000000000e+02f; \
+    const float t3394 = t3392 * PRMV_64; \
     const float t3399 = t3366 - t3398; \
-    const float t3573 = 4.000000000e+02f * t3572; \
+    const float t3573 = PRMV_64 * t3572; \
     const float t3585 = t3575 + t3584; \
     const float t3400 = t3399 - t3394; \
     const float t3586 = t3585 - t3573; \

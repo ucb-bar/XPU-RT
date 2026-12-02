@@ -19,7 +19,7 @@ def stand_state():
 def make(a):
     rng = np.random.default_rng(a.seed)
     K = a.hn + 1
-    meta = dict(model=a.model, N=a.N, H=a.H, nd=a.nd, hn=a.hn, nsub=a.nsub, seed=a.seed, terrain=a.terrain, costv1=a.costv1)
+    meta = dict(model=a.model, N=a.N, H=a.H, nd=a.nd, hn=a.hn, nsub=a.nsub, seed=a.seed, terrain=a.terrain, costv1=a.costv1, wclr=a.wclr)
     if a.model == "full":
         x = stand_state()
         x[19:22] = [0.3, 0.0, 0.0]                      # moving
@@ -61,6 +61,7 @@ def replica(meta, inp, prec):
     ref = G.Ref(prec)
     P = G.default_params(dt=0.02, nsub=meta["nsub"], H=H, Hn=hn, N=N)
     P[G.GP["COSTV1"]] = meta.get("costv1", 0)
+    P[G.GP["WCLR"]] = meta.get("wclr", 400.0)
     ns = 37 if full else 13
     p = 0
     x0 = inp[p:p + ns].astype(np.float64); p += ns
@@ -140,6 +141,7 @@ if __name__ == "__main__":
     m.add_argument("--model", default="full"); m.add_argument("--N", type=int, default=256); m.add_argument("--H", type=int, default=16)
     m.add_argument("--nd", type=int, default=2); m.add_argument("--hn", type=int, default=4); m.add_argument("--nsub", type=int, default=2)
     m.add_argument("--seed", type=int, default=7); m.add_argument("--terrain", default="flat"); m.add_argument("--costv1", type=int, default=0)
+    m.add_argument("--wclr", type=float, default=400.0)
     m.add_argument("file")
     c = sp.add_parser("cmp")
     c.add_argument("inp"); c.add_argument("out"); c.add_argument("--prec", type=int, default=64); c.add_argument("--json", default=None)

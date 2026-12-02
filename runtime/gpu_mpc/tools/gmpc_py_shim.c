@@ -27,6 +27,7 @@ int py_plan(void *g, const float *state, const float *patch, float cx, float cy,
     return r;
 }
 void py_shift(void *g, float *nodes, int k) { gmpc_shift(g, nodes, k); }
+int py_set_param(void *g, int idx, float v) { return gmpc_set_param(g, idx, v); }
 
 /* full-config open (same signature as the loco-hybrid gmpc_py_shim2.c py_open2):
  * f = [dt, temp, hdf, tdf, sigma_scale, map_res, gait_amp, h_body, costv1, jlim] */
