@@ -14,7 +14,7 @@ Usage: bil_run.py --planner host|board [--sock PATH] --cells rubble:0.5,stairs:0
        --nd 2 [--replan 2 --latency 1] [--params 17=0.10] --out RES.json"""
 import argparse, ctypes, json, math, os, socket, struct, sys, time
 import numpy as np
-GM = "/scratch2/dima/vq_integ/XPU-RT/runtime/gpu_mpc"
+GM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # vq-integ2: this tree
 sys.path.insert(0, f"{GM}/scripts")
 import gmpc_py as G  # noqa: E402
 sys.path.insert(0, G.LOCO_STUDY)
@@ -23,7 +23,7 @@ import terrain as T  # noqa: E402
 import harness as Hn  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--planner", default="host"); ap.add_argument("--sock", default="/scratch2/dima/vq_integ/sock/bil.sock")
+ap.add_argument("--planner", default="host"); ap.add_argument("--sock", default="/scratch2/dima/vq_integ2/sock/bil.sock")
 ap.add_argument("--cells", default="rubble:0.5"); ap.add_argument("--seeds", default="0")
 ap.add_argument("--N", type=int, default=512); ap.add_argument("--H", type=int, default=25); ap.add_argument("--hn", type=int, default=5)
 ap.add_argument("--nd", type=int, default=2); ap.add_argument("--nd0", type=int, default=8); ap.add_argument("--nsub", type=int, default=2)
@@ -64,7 +64,8 @@ class Board:
         h = struct.unpack("<II", self._rd(8)); assert h == (0x52504D47, self.seq), h
         nodes_n = np.frombuffer(self._rd(K * 48), "<f4").reshape(K, 12).copy(); u0 = np.frombuffer(self._rd(48), "<f4").copy()
         tm = np.frombuffer(self._rd(48), "<f8")
-        return nodes_n, u0, dict(lat_ms=float(tm[0]), exec_ms=float(tm[1]), wait_ms=float(tm[2]), dev_ms=float(tm[3]), rtt_ms=(time.perf_counter() - t0) * 1e3)
+        return nodes_n, u0, dict(lat_ms=float(tm[0]), exec_ms=float(tm[1]), wait_ms=float(tm[2]), dev_ms=float(tm[3]), rtt_ms=(time.perf_counter() - t0) * 1e3,
+                                  t_arr_ns=int(tm[4]), t_done_ns=int(tm[5]), seq=self.seq)
 
     def close(self):
         try: self.s.sendall(struct.pack("<II", 0x45534F4C, 0))
@@ -103,7 +104,7 @@ for cell in cells:
                     GD.calls += 1
                     st = np.concatenate([e.p.d.qpos, e.p.d.qvel]).astype(np.float32)
                     yn, _, tm = B.plan(st, patch, [c0[0], c0[1], v, wz, psi, e.p.t], (seed * 1000003 + GD.calls) & 0xFFFFFFFF, nd, Y.copy())
-                    d = dmod if first else max(dmod, int(math.ceil(tm["lat_ms"] / 20.0))); lats.append(tm)
+                    d = dmod if first else max(dmod, int(math.ceil(tm["lat_ms"] / 20.0))); tm.update(tick=tick, nd=nd, d=d); lats.append(tm)
                 first = False
                 delays.append(d)
                 if d == 1: Y = yn
@@ -117,6 +118,7 @@ for cell in cells:
             r["board_lat_ms"] = dict(median=float(np.median(L)), p90=float(np.percentile(L, 90)), p99=float(np.percentile(L, 99)), max=float(L.max()), n=len(L))
             r["board_exec_ms_median"] = float(np.median(X)); r["rtt_ms_median"] = float(np.median(R))
             lat_all += list(L)
+            r["plans"] = lats       # vq-integ2: per-plan board timing (arrival / done on the board clock, the walker trace's clock)
         print(json.dumps({k: r[k] for k in ("cell", "seed", "success", "fell", "x", "speed", "delays")} | ({"lat": r.get("board_lat_ms")} if B else {})), flush=True)
         eps_out.append(r)
 if B is not None: B.close()

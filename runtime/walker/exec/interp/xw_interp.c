@@ -643,6 +643,9 @@ static void gm_serve_job(mm_model *m)
         xw_team *T = mbpi_cur_team;
         if (S->ts_on_us > 0 && T && xw_team_size(T) > 1) {        /* vq-integ2: split form: spin the team, then a short wait */
             pthread_mutex_unlock(&S->mu);
+#ifdef XK_GMPC
+            gmpc_prewake(m->gm);         /* the split's GPU proxy spins too (fresh budget) */
+#endif
             gm_tspin t = {S, mm_now() + (int64_t)(S->ts_on_us * 1e3)};
             xw_team_parallel(T, xw_team_size(T), 1, gm_tspin_body, &t);
             S->tspins++;
