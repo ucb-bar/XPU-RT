@@ -7,6 +7,7 @@ import gmpc_py as G
 
 ap = argparse.ArgumentParser(); ap.add_argument("inp")
 ap.add_argument("--lh", default="/scratch2/dima/loco_hybrid/ctrl/third_party/gmpc/build/libgmpc_lh.so")
+ap.add_argument("--penmax", type=float, default=None); ap.add_argument("--slopemax", type=float, default=None)
 a = ap.parse_args()
 meta = json.load(open(a.inp + ".json")); inp = np.fromfile(a.inp, np.float32)
 K = meta["hn"] + 1; p = 0
@@ -20,7 +21,11 @@ P = lambda x: x.ctypes.data_as(ctypes.c_void_p)
 out = {}
 for name, path in (("ours", os.path.join(G.BUILD, "libgmpc_cpu.so")), ("controller", a.lh)):
     lib = ctypes.CDLL(path); lib.py_open2.restype = ctypes.c_void_p
+    lib.py_open2.argtypes = None
     g = lib.py_open2(meta["N"], meta["H"], meta["hn"], meta["nd"], meta["nsub"], 61, 8, P(f))
+    if name == "ours":
+        for idx, v in ((65, a.penmax if a.penmax is not None else meta.get("penmax", 0)), (66, a.slopemax if a.slopemax is not None else meta.get("slopemax", 0))):
+            lib.py_set_param(ctypes.c_void_p(g), ctypes.c_int(idx), ctypes.c_float(v))
     nodes = nodes0.copy(); u0 = np.zeros(12, np.float32); info = np.zeros(3, np.float32)
     args = [ctypes.c_void_p(g), P(x0), P(patch), ctypes.c_float(cx), ctypes.c_float(cy), ctypes.c_float(vx), ctypes.c_float(wz),
             ctypes.c_float(hd), ctypes.c_float(t0), ctypes.c_uint(seed), ctypes.c_int(meta["nd"]), P(nodes), P(u0)]
