@@ -1,7 +1,7 @@
 # vq-integ experiment scripts (2026-12-02)
 
 Scripts of the vq-integ integration study on the VENTUNO Q: profiles, solves, gates and board runs of the
-dynamic-workload components in the walker (tracker C686-C689). Work folder /scratch2/dima/vq_integ (paths are
+dynamic-workload components in the walker (tracker C687-C691, Q520). Work folder /scratch2/dima/vq_integ (paths are
 absolute, as run). Board work goes through the arbiter (/scratch2/sam/arbiter), agent vq-integ.
 
 - `gen_prof.py`, `gen_prof_s1.py`: in-walker profile tables (ft3 student, fused GPU YOLO, gmpc modes, emap)
