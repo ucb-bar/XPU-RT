@@ -361,7 +361,7 @@ GATE = None      # XPU-RT forest_dog: YOLO person safety layer (vip_safety.py), 
 if VIPA:
     assert V2, "vip arms need --env forest_ground_v2"
     sys.path.insert(0, os.environ.get("VIP_CODE", os.path.dirname(os.path.abspath(__file__))))
-    import vip_sem as VS, vip_model as VM, vip_follow as VF, vip_perc as VP, vip_vox as VX
+    import vip_sem as VS, vip_model as VM, vip_follow as VF, vip_perc as VP, vip_vox as VX, vip_rungs as VR
     VOX = VX.Vox(LAY2, f"{args.pr_split}_{args.trail_seed}").dense()
     _vfill = {i: [0, 0] for i in range(N)}
     from isaaclab.utils.math import quat_apply as _qa, quat_inv as _qi
@@ -380,17 +380,18 @@ if VIPA:
     for i in VIP_IDX:
         sp_ = VSPEC[i]
         if sp_["sem"] == "clipseg": VSPEC[i]["sem_key"] = ("clipseg", sp_["prompts"])
+        elif sp_["sem"] == "clipseg_lr": VSPEC[i]["sem_key"] = ("clipseg_lr", sp_["prompts"], int(sp_.get("seg_size", 352)))      # vip_rungs.py
         elif sp_["sem"] == "segformer": VSPEC[i]["sem_key"] = ("segformer",)
         else: VSPEC[i]["sem_key"] = None
-        VSPEC[i]["dep_key"] = ("dav2", tuple(sp_["dhw"])) if sp_["depth"] == "dav2" else None
+        VSPEC[i]["dep_key"] = (sp_["depth"], tuple(sp_["dhw"])) if sp_["depth"] in ("dav2", "dav2_fp32") else None
         sk_, dk_ = VSPEC[i]["sem_key"], VSPEC[i]["dep_key"]
         if BRD is not None:
             assert sk_ is None or sk_[0] == "clipseg", "board runs CLIPSeg only"
             if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VB.BoardClipSeg(BRD, sk_[1], dev=ndev)
             if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VB.BoardDAV2(BRD, hw=dk_[1], dev=ndev)
             continue
-        if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VP.ClipSegMulti(ndev, sk_[1]) if sk_[0] == "clipseg" else VP.SegformerCS(ndev)
-        if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VP.DAV2(ndev, hw=dk_[1])
+        if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VP.ClipSegMulti(ndev, sk_[1]) if sk_[0] == "clipseg" else VR.ClipSegLR(ndev, sk_[2], sk_[1]) if sk_[0] == "clipseg_lr" else VP.SegformerCS(ndev)
+        if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VR.DAV2F(ndev, hw=dk_[1]) if dk_[0] == "dav2_fp32" else VP.DAV2(ndev, hw=dk_[1])
     VIP_EVERY = {i: max(1, int(round(1.0 / float(VSPEC[i]["hz"]) / args.sim_dt))) for i in VIP_IDX}
     vip_path = {i: None for i in VIP_IDX}; vip_cmd = {i: (0.0, 0.0) for i in VIP_IDX}
     VIPLOG = {i: dict(plan=[], ms=dict(seg=0.0, dep=0.0, vip=0.0), n=0, fear_max=0.0, spec={k_: v_ for k_, v_ in VSPEC[i].items() if not k_.endswith("_key")}) for i in VIP_IDX}
@@ -406,6 +407,11 @@ if VIPA:
         print(f"[vipcl] safety layer on envs {SAFE_IDX}", flush=True)
     # board in the loop: per env, results waiting for their release time (sim s): ("plan", path) / ("gate", fn)
     BPEND = {i: [] for i in VIP_IDX}
+    # modelled latency (vip_rungs.py): an arm with vip.npu_ms gets its plan that many ms (sim time) after frame capture,
+    # and its YOLO safety observation vip.yolo_ms after capture, as --board_delay applies the board's measured times
+    LATM = {i: (float(VSPEC[i]["npu_ms"]), float(VSPEC[i].get("yolo_ms", 0.565))) for i in VIP_IDX if VSPEC[i].get("npu_ms") is not None}
+    assert not (LATM and args.board), "modelled latency (vip.npu_ms) is for GPU runs"
+    if LATM: print(f"[vipcl] modelled latency (plan ms, yolo ms) per env {LATM}", flush=True)
     BLOG = {i: dict(lat_ms=[], ms=dict(seg=0.0, dep=0.0, yolo=0.0, vip=0.0, par=0.0), n=0, concurrent=True) for i in VIP_IDX} if BRD is not None else {}
     VDUMP = [int(x_) for x_ in args.vip_dump_envs.split(",") if x_ != ""] or VIP_IDX
     _vdump_next = {i: 0.0 for i in VIP_IDX}
@@ -1068,10 +1074,22 @@ for k in range(S - 1):
                             _sc = VP.ground_scale(Duse[j].cpu().numpy(), cam_.data.intrinsic_matrices[0].cpu().numpy(), quat_R(cq_[j:j + 1].cpu())[0].numpy(), _hc)
                             Duse[j] = Duse[j] * _sc; VIPLOG[due[j]].setdefault("dscale", []).append(round(_sc, 4)) if len(VIPLOG[due[j]].get("dscale", [])) < 3000 else None
                     for j in jj_: VIPLOG[due[j]]["ms"]["dep"] += (_bl[j]["dep"] if BRD is not None else dt_)
+            for j, i in enumerate(due):      # seg-free rungs (vip_rungs.geo_sem): semantics from the arm's own scaled depth
+                if VSPEC[i]["sem"] == "geo":
+                    t0_ = _vt(); _c = cpos_[j].cpu().numpy(); _hc = float(_c[2] - sinfo.ground_z(np.array([_c[0]]), np.array([_c[1]]))[0])
+                    Cuse[j] = torch.as_tensor(VR.geo_sem(Duse[j].cpu().numpy(), cam_.data.intrinsic_matrices[0].cpu().numpy(), quat_R(cq_[j:j + 1].cpu())[0].numpy(), _hc), device=ndev)
+                    VIPLOG[i]["ms"]["seg"] += 1e3 * (_vt() - t0_)
             if GATE is not None:      # YOLO persons on the same frame, ranged with the arm's own depth (Duse)
                 jj_ = [j for j, i in enumerate(due) if i in GATE.spec]
                 if jj_ and BRD is None:
-                    GATE.observe(t, [due[j] for j in jj_], RGB_[jj_], Duse[jj_], cam_.data.intrinsic_matrices[0].cpu().numpy())
+                    _K = cam_.data.intrinsic_matrices[0].cpu().numpy()
+                    j0_ = [j for j in jj_ if due[j] not in LATM]
+                    if j0_: GATE.observe(t, [due[j] for j in j0_], RGB_[j0_], Duse[j0_], _K)
+                    for j in jj_:
+                        if due[j] in LATM:      # modelled latency: the observation (made from this frame) applies yolo_ms later
+                            def _obs(i=due[j], rgb_=RGB_[j:j + 1].clone(), d_=Duse[j:j + 1].clone(), tf_=t, K_=_K):
+                                GATE.observe(tf_, [i], rgb_, d_, K_)
+                            BPEND[due[j]].append((t + LATM[due[j]][1] / 1e3, "gate", _obs))
                 elif jj_:      # board: detect now (board), apply the observation when the chain up to YOLO has run
                     _K = cam_.data.intrinsic_matrices[0].cpu().numpy()
                     for j in jj_:
@@ -1099,7 +1117,9 @@ for k in range(S - 1):
             if BRD is not None:
                 for j, m_ in enumerate(VIPM.take_ms()): _bl[j]["vip"] = m_
             for j, i in enumerate(due):
-                if BRD is None:
+                if BRD is None and i in LATM:      # modelled latency: plan reaches the follower npu_ms after capture
+                    BPEND[i].append((t + LATM[i][0] / 1e3, "plan", pwn_[j]))
+                elif BRD is None:
                     vip_path[i] = pwn_[j]
                 else:      # the plan reaches the follower after the board's chain time (seg + depth + YOLO + planner)
                     lat_ = _bl[j]["par"] + _bl[j]["vip"]; B_ = BLOG[i]; B_["n"] += 1      # concurrent group, then planner
@@ -1120,7 +1140,7 @@ for k in range(S - 1):
                         path_c=path_[j].cpu().numpy(), goal_cam=gcn_[j], fear=fn_[j], cam_pos=cpos_[j].cpu().numpy(), cam_q=cq_[j].cpu().numpy(),
                         base_p=p[i].cpu().numpy(), base_q=q[i].cpu().numpy(), t=t, K=cam_.data.intrinsic_matrices[i].cpu().numpy(),
                         arm=arm_of[i]["name"], trail_seed=args.trail_seed)
-    if VIPA and BRD is not None:      # release board results whose chain time has elapsed (FIFO per env)
+    if VIPA and (BRD is not None or LATM):      # release board / modelled-latency results whose time has elapsed (FIFO per env)
         for i in VIP_IDX:
             while BPEND[i] and BPEND[i][0][0] <= t + 1e-9:
                 _, kind_, v_ = BPEND[i].pop(0)
