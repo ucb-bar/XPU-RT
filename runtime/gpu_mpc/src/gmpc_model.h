@@ -321,6 +321,8 @@ INL void hmap1(MAPT m, CP float *P, HR x, HR y, HR *o)
     HR n1 = (HR)(n - 1), ir = (HR)1 / (HR)PRM(GP_MAPRES);
     HR fx = (x - (HR)PRM(GP_CX)) * ir + (HR)0.5 * n1, fy = (y - (HR)PRM(GP_CY)) * ir + (HR)0.5 * n1;
     HR lim = n1 - (HR)1.001;
+    if (!(fx == fx)) fx = 0;      /* NaN-safe index (a diverged sample must not read outside the patch) */
+    if (!(fy == fy)) fy = 0;
     fx = fx < 0 ? 0 : (fx > lim ? lim : fx); fy = fy < 0 ? 0 : (fy > lim ? lim : fy);
     HR flx = floor(fx), fly = floor(fy);
     int ix = (int)flx, iy = (int)fly;
@@ -426,9 +428,19 @@ INL void fo_leg_phase1(int L, CP float *P, MAPT hm, const PRIV V *Rb, const PRIV
         /* the foot's tangent plane (dial_go1._place_planes): through (x, y, h(x, y)), normal from the bilinear slope maps */
         H4 hh = hmap(hm, P, W->foot[0], W->foot[1]);
         V gx = hh.y, gy = hh.z;
+        {   /* GP_SLOPEMAX > 0: clamp |grad h| (loco-hybrid lip fix option) */
+            V smax = VS(PRM(GP_SLOPEMAX));
+            V gn = VSQRT(gx * gx + gy * gy);
+            V sc = VSEL(smax > VS(0), VMIN(VS(1), smax / VMAX(gn, VS(1e-6))), VS(1));
+            gx = gx * sc; gy = gy * sc;
+        }
         V ninv = VS(1) / VSQRT(VS(1) + gx * gx + gy * gy);
         V nw[3] = {-gx * ninv, -gy * ninv, ninv};
         V pen = VS(G_FOOT_R) - (W->foot[2] - hh.x) * ninv;
+        {   /* GP_PENMAX > 0: cap the penetration so a height step under a foot cannot inject k x step (lip fix) */
+            V pmax = VS(PRM(GP_PENMAX));
+            pen = VSEL(pmax > VS(0), VMIN(pen, pmax), pen);
+        }
         /* foot centre velocity: calf coords -> world */
         V pf[3] = {VS(0), VS(0), VS(G_FOOT_Z)}, vc[3], vw[3];
         cross3(vk[2], pf, vc); vc[0] += vk[2][3]; vc[1] += vk[2][4]; vc[2] += vk[2][5];

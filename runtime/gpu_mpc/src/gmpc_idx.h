@@ -68,6 +68,8 @@
 #define GP_JLIM 62       /* 1: joint-limit spring-dampers (default), 0: off */
 #define GP_COSTV1 63     /* > 0: the round-1 dial_go1 reward (fo_reward_v1*), 0: round 0 (default) */
 #define GP_WCLR 64       /* COSTV1 clearance weight (default 400; per plan, not compiled in) */
+#define GP_PENMAX 65     /* > 0: cap the contact penetration at this depth (m; controller fix 0.02), 0: off (default) */
+#define GP_SLOPEMAX 66   /* > 0: clamp the tangent-plane slope |grad h| to this value (controller option 1.0), 0: off */
 #define GP_NP 72
 /* per-plan (dynamic) parameters; every other index is a compile-time constant of the GPU program */
 #define GP_DYN_LIST {GP_CX, GP_CY, GP_VX, GP_WZ, GP_HC, GP_HS, GP_T0, GP_SZREF, GP_SVY, GP_WCLR}
