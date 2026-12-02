@@ -270,7 +270,7 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
         int kf = (int)lround(0.20 / c->map_res) | 1, ke = (int)lround(0.06 / c->map_res) | 1;
         if (kf < 3) kf = 3;
         if (ke < 3) ke = 3;
-        o += sprintf(o, " -DFILLK=%d -DEDGEK=%d", kf, ke);
+        o += sprintf(o, " -DFILLK=%d -DEDGEK=%d -DCOSTV1=%d", kf, ke, g->P[GP_COSTV1] > 0);
     }
     for (int i = 0; i < GMPC_NP; i++) {
         if (dyn(i)) o += sprintf(o, " -DPRMV_%d=P[%d]", i, i);

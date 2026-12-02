@@ -12,8 +12,8 @@ GP = dict(DT=0, NSUB=1, H=2, HN=3, N=4, TEMP=5, MAPN=6, MAPRES=7, CX=8, CY=9, KN
           GFREQ=15, DUTY=16, AMP=17, HBODY=18, VX=19, WZ=20, HC=21, HS=22, T0=23, WGAIT=24, WUP=25, WYAW=26, WVEL=27,
           WW=28, WH=29, WFH=30, JLO0=31, JHI0=32, JLO1=33, JHI1=34, JLO2=35, JHI2=36, IMPKD=37, PH0=38, PH1=39, PH2=40,
           PH3=41, UPD=42, SEED=43, SMASS=44, SI0=45, SFZMAX=51, SQZ=52, SQV=53, SQVZ=54, SQRP=55, SQYAW=56, SQW=57,
-          SQWZ=58, SRF=59, SZREF=60, SVY=61, JLIM=62)
-NP = 64
+          SQWZ=58, SRF=59, SZREF=60, SVY=61, JLIM=62, COSTV1=63, WCLR=64)
+NP = 72
 JRANGE = np.array([[-0.5, 0.5], [0.2, 1.6], [-2.6, -1.0]])
 HOME_Q = np.array([0.1, 0.9, -1.8, -0.1, 0.9, -1.8, 0.1, 0.9, -1.8, -0.1, 0.9, -1.8])
 
@@ -36,6 +36,7 @@ def default_params(dt=0.02, nsub=1, H=16, Hn=4, N=1024, map_n=61, map_res=0.04, 
         P[g["JLO0"] + 2 * j], P[g["JLO0"] + 2 * j + 1] = JRANGE[j]
     P[g["IMPKD"]] = 1.0
     P[g["JLIM"]] = 1.0
+    P[g["WCLR"]] = 400.0
     P[g["PH0"]:g["PH0"] + 4] = [0.0, 0.5, 0.5, 0.0]
     # SRBD defaults (Go1 mass; composite inertia set by srbd_inertia())
     P[g["SMASS"]] = 12.743448

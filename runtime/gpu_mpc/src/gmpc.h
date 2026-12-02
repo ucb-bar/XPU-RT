@@ -15,7 +15,7 @@ extern "C" {
 
 enum { GMPC_SRBD = 0, GMPC_FULL = 1 };
 enum { GMPC_GPU = 0, GMPC_CPU = 1 };
-#define GMPC_NP 64          /* parameter vector length (indices GP_* in gmpc_model.h) */
+#define GMPC_NP 72          /* parameter vector length (indices GP_* in gmpc_idx.h) */
 #define GMPC_NU 12
 #define GMPC_MAXHN 8
 #define GMPC_MAXND 16
@@ -78,6 +78,9 @@ int gmpc_plan(gmpc *g, const gmpc_input *in, gmpc_output *out);
 void gmpc_shift(const gmpc *g, float *nodes, int k);
 /* controls u (H+1 x 12) of nodes (hnode+1 x 12) */
 void gmpc_nodes_to_u(const gmpc *g, const float *nodes, float *u);
+/* change one parameter between plans; on the GPU only the per-plan (GP_DYN_LIST) indices take effect without a reopen;
+ * returns 0, or -1 for a compiled-in index on the GPU backend */
+int gmpc_set_param(gmpc *g, int idx, float v);
 const gmpc_cfg *gmpc_get_cfg(const gmpc *g);
 /* nominal FLOPs of one rollout tick per sample (counted on the scalar model, see tools/flopcount) */
 double gmpc_tick_flops(const gmpc_cfg *c);

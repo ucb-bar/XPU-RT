@@ -7,6 +7,17 @@
 #define NK (K * 12)
 #pragma OPENCL EXTENSION cl_khr_fp16 : enable
 /* precision study: -DFO_P1_HALF / FO_P2_HALF / FO_RW_HALF / SRBD_HALF run that block in half precision */
+#if GEN_ORDER == 1
+#define GEN_P1 GEN_FO_P1_D
+#define GEN_P2 GEN_FO_P2_D
+#define GEN_RW GEN_FO_RW_D
+#define GEN_HIPX GEN_FO_HIP_D
+#elif GEN_ORDER == 2
+#define GEN_P1 GEN_FO_P1_L
+#define GEN_P2 GEN_FO_P2_L
+#define GEN_RW GEN_FO_RW_L
+#define GEN_HIPX GEN_FO_HIP_L
+#else
 #if FO_P1_HALF
 #define GEN_P1 GEN_FO_P1_H
 #else
@@ -23,6 +34,7 @@
 #else
 #define GEN_RW GEN_FO_RW
 #define GEN_HIPX GEN_FO_HIP
+#endif
 #endif
 #if SRBD_HALF
 #define GEN_SR GEN_SRBD_H
@@ -211,7 +223,9 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
         }
         const float TT = PRM(GP_T0) + (k + 1) * PRM(GP_DT);
         float RL = 0.0f, RB = 0.0f, HIP;
-#if !FO_NORW
+#if COSTV1
+        GEN_FO_RW1
+#elif !FO_NORW
         GEN_HIPX
         xch[XB] = HIP;
         barrier(CLK_LOCAL_MEM_FENCE);
