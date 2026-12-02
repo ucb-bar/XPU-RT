@@ -88,7 +88,11 @@ int gmpc_last_samples(gmpc *g, float *rew, float *Ys);
 /* backends (gmpc_open dispatches on cfg->backend) */
 gmpc *gmpc_gpu_open(const gmpc_cfg *c);
 gmpc *gmpc_cpu_open(const gmpc_cfg *c);
-int gmpc_gpu_probe(const gmpc_cfg *c);     /* debug: per-kernel private size / limits / time (gmpc_rt.c) */
+int gmpc_gpu_probe(const gmpc_cfg *c);
+/* vq-integ: CPU backend with an external fork-join (e.g. the XPU-RT walker's team): par(pctx, n, body, arg) must call
+ * body(arg, i0, i1) over a partition of [0, n) and return when all parts are done. NULL restores the own workers. */
+typedef void (*gmpc_par_fn)(void *pctx, int n, void (*body)(void *arg, int i0, int i1), void *arg);
+void gmpc_cpu_set_par(gmpc *g, gmpc_par_fn par, void *pctx);     /* debug: per-kernel private size / limits / time (gmpc_rt.c) */
 
 #ifdef __cplusplus
 }

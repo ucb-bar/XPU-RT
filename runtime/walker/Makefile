@@ -175,10 +175,18 @@ build/o_a9/.done: $(NEOND)
 # Go1 sampling MPC on the GPU kind) to the ventuno_a9 build; unset: unchanged.
 GMF := $(if $(GM),-DXK_GMPC -I$(GM)/src)
 GML := $(if $(GM),$(GM)/build/libgmpc.a)
+# vq-integ: EM=<runtime/emap, built with `make build/libemap.a`> adds the emap model form; SP=<cmake build dir of
+# runtime/speech (libxs_speech.a + whisper.cpp / ggml)> adds the vad / asr forms; the GPU warm kernel (xw_gwarm.c) is
+# always in this build (it uses the aocl kind's OpenCL).
+EMF := $(if $(EM),-DXK_EMAP -I$(EM)/src)
+EML := $(if $(EM),$(EM)/build/libemap.a -fopenmp)
+SPF := $(if $(SP),-DXK_SPEECH -I$(XW)/../speech/src)
+SPL := $(if $(SP),-Wl,--start-group $(shell find $(SP) -name '*.a' 2>/dev/null) -Wl,--end-group -lstdc++ -lgomp)
 ventuno_a9: build/xw_interp_vqa9
 	$(call alias,vqa9)
 build/xw_interp_vqa9: $(DEPS) build/o_a9/.done
-	gcc $(COMMON) $(VQA9F) $(GMF) $(G16F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) $(GML) $(VQA9L) $(G16L)
+	gcc $(COMMON) $(VQA9F) $(GMF) $(G16F) $(EMF) $(SPF) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) \
+	  $(XW)/exec/interp/xw_gwarm.c $(XWSRC) $(GML) $(EML) $(SPL) $(VQA9L) $(G16L)
 legacy_vqa9: build/legacy_vqa9
 build/legacy_vqa9: $(DEPS) build/o_a9/.done
 	gcc $(COMMON) $(VQA9F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(LEGACY) $(VQA9L)

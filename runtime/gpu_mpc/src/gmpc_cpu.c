@@ -28,6 +28,8 @@ struct cpu {
     float *maps;                    /* n x n x 4 */
     float *Ys, *rew, *traj, *Yb;
     int it;
+    gmpc_par_fn par;                /* vq-integ: external fork-join (the XPU-RT walker's team) instead of the workers */
+    void *pctx;
 };
 
 /* ---- maps (dial_go1._maps + np.gradient), host side: n x n x 8 = height, d/dx, d/dy, cost | filled, 0, 0, 0 */
@@ -181,6 +183,12 @@ static void run_part(cpu *C, int id)
     for (int i = a; i < b; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, 4 * i);
 }
 
+static void group_range(void *arg, int i0, int i1)
+{
+    cpu *C = arg;
+    for (int i = i0; i < i1; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, 4 * i);
+}
+
 static void *worker_main(void *arg)
 {
     worker *w = arg;
@@ -224,10 +232,13 @@ static int cpu_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     for (int it = 0; it < nd; it++) {
         C->it = it;
         C->traj = it == nd - 1 ? out->traj : NULL;
-        atomic_store_explicit(&C->done, 0, memory_order_relaxed);
-        atomic_fetch_add_explicit(&C->go, 1, memory_order_acq_rel);
-        run_part(C, 0);
-        while (atomic_load_explicit(&C->done, memory_order_acquire) < C->nt - 1) ;
+        if (C->par) C->par(C->pctx, (g->N + 1 + 3) / 4, group_range, C);   /* same groups, same arithmetic */
+        else {
+            atomic_store_explicit(&C->done, 0, memory_order_relaxed);
+            atomic_fetch_add_explicit(&C->go, 1, memory_order_acq_rel);
+            run_part(C, 0);
+            while (atomic_load_explicit(&C->done, memory_order_acquire) < C->nt - 1) ;
+        }
         gmpc_update(g, C->rew, C->Ys, C->Yb, &rmean);
     }
     memcpy(out->nodes, C->Yb, K * 48);
@@ -266,6 +277,15 @@ static void cpu_close(struct gmpc *g)
         free(C);
     }
     free(g);
+}
+
+/* vq-integ: run each iteration's sample groups through par (n groups of four samples, body(arg, i0, i1) over any split)
+ * instead of the backend's own workers; open the handle with cpu_threads 1 so no spinning workers exist. Every sample's
+ * rollout is independent and the update is serial, so the plan is byte-identical for any split. */
+void gmpc_cpu_set_par(gmpc *g, gmpc_par_fn par, void *pctx)
+{
+    cpu *C = g->impl;
+    C->par = par; C->pctx = pctx;
 }
 
 gmpc *gmpc_cpu_open(const gmpc_cfg *c)
