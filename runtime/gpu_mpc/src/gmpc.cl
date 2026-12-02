@@ -23,7 +23,9 @@
 #else
 #define GEN_P1 GEN_FO_P1
 #endif
-#if FO_P2_HALF
+#if FO_LEAN
+#define GEN_P2 GEN_FO_P2R
+#elif FO_P2_HALF
 #define GEN_P2 GEN_FO_P2_H
 #else
 #define GEN_P2 GEN_FO_P2

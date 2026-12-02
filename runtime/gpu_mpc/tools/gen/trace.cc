@@ -233,6 +233,34 @@ int main()
         }
         emit(b, first);
     }
+    /* ---- phase 2, register-lean variant: joint cos / sin recomputed from q (not carried across the exchange) */
+    {
+        int first = (int)g_nodes.size(); g_hash.clear();
+        Base B; base_in(B);
+        V q[3], qd[3], R[9], v0[6], IA[21], pA[6], a0[6], qdd[3];
+        for (int i = 0; i < 3; i++) { q[i] = tin(nm("q", i)); qd[i] = tin(nm("qd", i)); }
+        LegW W;
+        for (int k = 0; k < 3; k++) {
+            sincos_v(q[k], &W.s[k], &W.c[k]); W.Dinv[k] = tin(nm("wDi", k)); W.u[k] = tin(nm("wu", k));
+            for (int i = 0; i < 6; i++) { W.U[k][i] = tin(nm2("wU", k, i)); W.cb[k][i] = tin(nm2("wcb", k, i)); }
+        }
+        V dts = tin("DTS");
+        fo_base_frame(&B, R, v0);
+        fo_trunk_init(v0, IA, pA);
+        for (int i = 0; i < 21; i++) IA[i] += tin(nm("IS", i));
+        for (int i = 0; i < 6; i++) pA[i] += tin(nm("PS", i));
+        fo_trunk_solve(IA, pA, a0);
+        fo_leg_phase2(-1, &W, a0, qdd);
+        fo_base_integrate(&B, R, v0 + 3, a0, dts);
+        Block b{"GEN_FO_P2R", {}};
+        base_out(b, B);
+        for (int i = 0; i < 3; i++) {
+            V nqd = qd[i] + dts * qdd[i];
+            V nq = q[i] + dts * nqd;
+            b.out.push_back({nm("qd", i), nqd.id}); b.out.push_back({nm("q", i), nq.id});
+        }
+        emit(b, first);
+    }
     /* ---- reward */
     {
         int first = (int)g_nodes.size(); g_hash.clear();
