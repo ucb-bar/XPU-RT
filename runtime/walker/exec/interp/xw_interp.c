@@ -1570,6 +1570,15 @@ static mbpi_graph *xl_graph(mm_model *m)
 #endif
     return NULL;
 }
+/* NAME@K siblings are linked only when they load the same plan (same op / tensor counts and tensor sizes): a node may
+ * also map to different plans per kind (e.g. yolo@H = the NPU cnn plan, yolo@G = the aocl plan), which never share a job */
+static int xl_same_plan(mm_model *a, mm_model *b)
+{
+    mbpi_graph *ga = xl_graph(a), *gb = xl_graph(b);
+    if (!ga || !gb || ga->n_ops != gb->n_ops || ga->n_tensors != gb->n_tensors) return 0;
+    for (int t = 0; t < ga->n_tensors; t++) if (tb(ga, t) != tb(gb, t)) return 0;
+    return 1;
+}
 static int xl_base(mbpi_graph *g, int t) { while (g->t[t].kind == TK_ALIAS) t = (int)g->t[t].a; return t; }
 /* live-in base tensors of ops [o0, o1) (cached per model: up to 8 ranges; -1 terminated) */
 #define XL_NC 8
@@ -1617,7 +1626,8 @@ static void xl_handoff(const xw_call *c)
         for (int q = 0; q < g_nmodels; q++) {
             snprintf(b1, sizeof b1, "%s", g_models[q].name);
             if (strchr(b1, '@')) *strchr(b1, '@') = 0;
-            if (q != c->model && !strcmp(b0, b1) && strchr(g_models[q].name, '@')) sib[c->model] = 1;
+            if (q != c->model && !strcmp(b0, b1) && strchr(g_models[q].name, '@') && xl_same_plan(&g_models[q], &g_models[c->model]))
+                sib[c->model] = 1;
         }
     }
     if (sib[c->model] != 1) return;
@@ -1645,7 +1655,7 @@ static void xl_handoff(const xw_call *c)
         for (int q = 0; q < g_nmodels; q++) {
             snprintf(b1, sizeof b1, "%s", g_models[q].name);
             if (strchr(b1, '@')) *strchr(b1, '@') = 0;
-            if (strcmp(b0, b1) || g_models[q].type == MT_GRUN || !xl_graph(&g_models[q])) continue;
+            if (strcmp(b0, b1) || g_models[q].type == MT_GRUN || !xl_same_plan(&g_models[q], dst)) continue;
             if (g_xl_home[c->node] < 0 || g_models[q].type == MT_HRUN) g_xl_home[c->node] = q;
         }
     }
