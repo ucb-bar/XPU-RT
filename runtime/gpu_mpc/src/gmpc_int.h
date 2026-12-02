@@ -24,6 +24,7 @@ struct gmpc *gmpc_gpu_open2(const gmpc_cfg *c, int split);
 int gmpc_gpu_split_begin(struct gmpc *g, const gmpc_input *in);
 int gmpc_gpu_split_iter(struct gmpc *g, const float *Yb, unsigned seed, int it, int ng, void **ev);
 int gmpc_gpu_split_wait(struct gmpc *g, int seqv, const float **rew, const float **Ys);
+long gmpc_gpu_split_nslept(struct gmpc *g);
 void gmpc_gpu_split_evtimes(void *ev, double *pre, double *dev);
 void gmpc_cpu_split_wake(struct gmpc *g);
 void gmpc_cpu_split_begin(struct gmpc *g, const gmpc_input *in);
