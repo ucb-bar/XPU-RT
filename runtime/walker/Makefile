@@ -167,10 +167,14 @@ build/o_a9/.done: $(NEOND)
 	for f in $(HXX); do gcc $(COMMON) -Dk3_kind_names=htp_k3_kind_names \
 	  -Dmbpi_kind_names=htp_k3_kind_names -I$(HX)/sdkinc -I$(HX) -I $(ID)/compat -c $(HX)/$$f.c -o build/o_a9/$$f.o || exit 1; done
 	touch $@
+# vq-concurrent: GM=<runtime/gpu_mpc directory, built with `make build/libgmpc.a`> adds the gmpc model form (full-order
+# Go1 sampling MPC on the GPU kind) to the ventuno_a9 build; unset: unchanged.
+GMF := $(if $(GM),-DXK_GMPC -I$(GM)/src)
+GML := $(if $(GM),$(GM)/build/libgmpc.a)
 ventuno_a9: build/xw_interp_vqa9
 	$(call alias,vqa9)
 build/xw_interp_vqa9: $(DEPS) build/o_a9/.done
-	gcc $(COMMON) $(VQA9F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) $(VQA9L)
+	gcc $(COMMON) $(VQA9F) $(GMF) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) $(XWSRC) $(GML) $(VQA9L)
 legacy_vqa9: build/legacy_vqa9
 build/legacy_vqa9: $(DEPS) build/o_a9/.done
 	gcc $(COMMON) $(VQA9F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(LEGACY) $(VQA9L)

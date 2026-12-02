@@ -2,6 +2,9 @@
  *   gmpc_bench [--model full|srbd] [--backend gpu|cpu] [--N 256,1024] [--H 8,16] [--nd 1,2] [--nsub 1] [--hn 4]
  *              [--iters 50] [--warm 5] [--period MS (0 = back-to-back)] [--wait 0|1|2] [--threads 4] [--terrain flat|rough]
  *              [--jlim 0|1 (joint limits, default 1)] [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
+ *              vq-concurrent: [--trace FILE] (per measured plan: release / start / end CLOCK_MONOTONIC ns, wall, dev, pre ms)
+ *              [--prewarm LEAD_MS] (periodic: a tiny plan on a second handle LEAD_MS before each release)
+ *              [--keepwarm MS] (periodic: a tiny plan every MS ms while waiting for the release) [--pin CPU] [--fifo PRIO]
  * One line per configuration: GMPC key=value ... (wall = gmpc_plan wall time; dev = first kernel start -> last kernel end).
  * Input file (float32): FULL: state 37 | nodes (hn+1)x12 | cx cy vx wz heading t0 | seed (as u32) | patch n x n;
  *   SRBD: state 13 | nodes | vx vy wz heading zref t0 | seed | contact H x 4 | feet H x 12. */
@@ -11,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sched.h>
+#include <pthread.h>
 #include "gmpc.h"
 #include "gmpc_idx.h"
 
@@ -39,7 +44,9 @@ int main(int argc, char **argv)
     int model = GMPC_FULL, backend = GMPC_GPU, Ns[32] = {1024}, nN = 1, Hs[32] = {16}, nH = 1, Ds[32] = {2}, nD = 1;
     int nsub = -1, hn = 4, iters = 50, warm = 5, wait = 3, threads = 4, rough = 0;
     double period = 0;
-    const char *fin = NULL, *fout = NULL;
+    const char *fin = NULL, *fout = NULL, *ftrace = NULL;
+    double prewarm = 0, keepwarm = 0;
+    int pin = -1, fifo = 0;
     int probe = 0, jlim = 1;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
@@ -60,6 +67,11 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--probe")) probe = 1;
         else if (!strcmp(a, "--jlim")) { jlim = atoi(v); i++; }
         else if (!strcmp(a, "--out")) { fout = v; i++; }
+        else if (!strcmp(a, "--trace")) { ftrace = v; i++; }
+        else if (!strcmp(a, "--prewarm")) { prewarm = atof(v); i++; }
+        else if (!strcmp(a, "--keepwarm")) { keepwarm = atof(v); i++; }
+        else if (!strcmp(a, "--pin")) { pin = atoi(v); i++; }
+        else if (!strcmp(a, "--fifo")) { fifo = atoi(v); i++; }
         else { fprintf(stderr, "unknown %s\n", a); return 2; }
     }
     for (int iN = 0; iN < nN; iN++)
@@ -77,6 +89,16 @@ int main(int argc, char **argv)
             gmpc *g = gmpc_open(&c);
             if (!g) { printf("GMPC_FAIL open N=%d H=%d\n", c.nsample, c.horizon); return 3; }
             double open_ms = now_ms() - to;
+            if (pin >= 0) { cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(pin, &cs); if (sched_setaffinity(0, sizeof cs, &cs)) perror("pin"); }
+            if (fifo > 0) { struct sched_param sp = {.sched_priority = fifo}; if (sched_setscheduler(0, SCHED_FIFO, &sp)) perror("fifo"); }
+            gmpc *gw = NULL;                                   /* vq-concurrent: warm handle (tiny plan) */
+            float wnodes[(GMPC_MAXHN + 1) * 12], wu0[12];
+            if ((prewarm > 0 || keepwarm > 0) && !probe && !fin) {
+                gmpc_cfg cw = c;
+                cw.nsample = 32; cw.horizon = 8; cw.ndiffuse = 1;
+                gw = gmpc_open(&cw);
+                if (!gw) { printf("GMPC_FAIL warm open\n"); return 3; }
+            }
             int K = hn + 1, n = c.map_n, H = c.horizon;
             float state[37], nodes[(GMPC_MAXHN + 1) * 12], nodes0[(GMPC_MAXHN + 1) * 12], u0[12];
             float *patch = calloc((size_t)n * n, 4), *con = calloc((size_t)H * 4, 4), *feet = calloc((size_t)H * 12, 4);
@@ -139,20 +161,54 @@ int main(int argc, char **argv)
                 if (period < 0 && pm > 0 && !(lastmed < 0.9 * per)) continue;
                 double *tw = malloc(sizeof(double) * iters), *td = malloc(sizeof(double) * iters), *te = malloc(sizeof(double) * iters), *tp = malloc(sizeof(double) * iters), *tt = malloc(sizeof(double) * iters), tn = now_ms();
                 float rm = 0;
+                double *trel = calloc(iters + 1, 8), *tst = calloc(iters + 1, 8), *ten = calloc(iters + 1, 8);
+                long nwarm = 0;
+                double tlast = now_ms();
+                gmpc_input win = in;
                 for (int it = -warm; it < iters; it++) {
                     if (per > 0) {
                         tn += per;
                         struct timespec ts; double t = tn;
+                        if (gw && keepwarm > 0)             /* tiny plans every keepwarm ms, none in the last ms before the release */
+                            for (double tk = tlast + keepwarm; tk < tn - 1.0; tk += keepwarm) {
+                                ts.tv_sec = (time_t)(tk / 1e3); ts.tv_nsec = (long)((tk - ts.tv_sec * 1e3) * 1e6);
+                                clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+                                memcpy(wnodes, nodes0, K * 48);
+                                gmpc_output ow = {wnodes, wu0, NULL, 0, 0, 0, 0, 0, 0, 0};
+                                win.ndiffuse = 1; gmpc_plan(gw, &win, &ow); nwarm++;
+                            }
+                        if (gw && prewarm > 0 && tn - prewarm > now_ms()) {
+                            double tk = tn - prewarm;
+                            ts.tv_sec = (time_t)(tk / 1e3); ts.tv_nsec = (long)((tk - ts.tv_sec * 1e3) * 1e6);
+                            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+                            memcpy(wnodes, nodes0, K * 48);
+                            gmpc_output ow = {wnodes, wu0, NULL, 0, 0, 0, 0, 0, 0, 0};
+                            win.ndiffuse = 1; gmpc_plan(gw, &win, &ow); nwarm++;
+                        }
                         ts.tv_sec = (time_t)(t / 1e3); ts.tv_nsec = (long)((t - ts.tv_sec * 1e3) * 1e6);
                         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
                     }
+                    const double t_s = now_ms();
                     memcpy(nodes, nodes0, K * 48);
                     in.ndiffuse = Ds[d]; in.seed = 1000 + it;
                     gmpc_output o = {nodes, u0, NULL, 0, 0, 0, 0, 0, 0, 0};
                     if (gmpc_plan(g, &in, &o)) { printf("GMPC_FAIL plan\n"); return 4; }
-                    if (it >= 0) { tw[it] = o.t_wall_ms; td[it] = o.t_dev_ms; te[it] = o.t_enq_ms; tp[it] = o.t_pre_ms; tt[it] = o.t_tail_ms; }
+                    tlast = now_ms();
+                    if (it >= 0) { tw[it] = o.t_wall_ms; td[it] = o.t_dev_ms; te[it] = o.t_enq_ms; tp[it] = o.t_pre_ms; tt[it] = o.t_tail_ms;
+                                   trel[it] = per > 0 ? tn : t_s; tst[it] = t_s; ten[it] = tlast; }
                     rm = o.rew_mean;
                 }
+                if (ftrace) {                                  /* vq-concurrent: per-plan trace (before the sorts) */
+                    FILE *ft = fopen(ftrace, "a");
+                    fprintf(ft, "# model=%s be=%s N=%d H=%d nd=%d nsub=%d period=%.3f prewarm=%.3f keepwarm=%.3f pin=%d fifo=%d\n",
+                            model == GMPC_FULL ? "full" : "srbd", backend == GMPC_CPU ? "cpu" : "gpu", c.nsample, H, Ds[d], c.nsub, per,
+                            prewarm, keepwarm, pin, fifo);
+                    for (int k = 0; k < iters; k++)
+                        fprintf(ft, "%d %.0f %.0f %.0f %.4f %.4f %.4f %.4f\n", k, trel[k] * 1e6, tst[k] * 1e6, ten[k] * 1e6, tw[k], td[k], tp[k], te[k]);
+                    fclose(ft);
+                }
+                free(trel); free(tst); free(ten);
+                if (nwarm) printf("GMPC_WARM plans=%ld\n", nwarm);
                 qsort(tw, iters, sizeof(double), cmpd); qsort(td, iters, sizeof(double), cmpd); qsort(te, iters, sizeof(double), cmpd); qsort(tp, iters, sizeof(double), cmpd); qsort(tt, iters, sizeof(double), cmpd);
                 double steps = (double)Ds[d] * (c.nsample + 1) * H;       /* sample-ticks per plan */
                 double fl = steps * gmpc_tick_flops(&c);
@@ -166,6 +222,7 @@ int main(int argc, char **argv)
                 free(tw); free(td); free(te); free(tp); free(tt);
             }
             free(patch); free(con); free(feet); free(traj);
+            if (gw) gmpc_close(gw);
             gmpc_close(g);
         }
     return 0;

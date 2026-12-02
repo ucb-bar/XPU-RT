@@ -48,6 +48,10 @@
 #ifdef XK_AOCL
 #include "xk_aocl.h"                /* harness_adreno: ModelBlaster kernels on the Adreno 623 (aocl kind) */
 #endif
+#ifdef XK_GMPC
+#include "gmpc.h"                   /* runtime/gpu_mpc: sampling-MPC rollout engine on the Adreno 623 (vq-concurrent) */
+#include "gmpc_idx.h"
+#endif
 
 #define MM_MAXH XW_MAXH
 #define MM_MAXQ 16
@@ -65,8 +69,8 @@ static void fx_wake(_Atomic uint32_t *w) { xw_os_wake32(w); }
 static inline void rt_breath(void) { xw_breath(); }
 
 /* ---- models --------------------------------------------------------------------------------------- */
-enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK };
-enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT };
+enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC };
+enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
        GL_X_IN };
 /* A9 (vsros sweep, 2026-11-29): own-kernel accelerator kinds. `model NAME hrun PLAN_PREFIX INPUT.bin` = the plan on the
@@ -130,6 +134,10 @@ typedef struct {
     void *xgs[3];                   /* hchunk: the vision / prefix / step htp graphs */
     uint8_t *xun3[3];               /* hchunk: their cut maps */
     float *xv;                      /* hchunk: step output (velocity) */
+    void *gm, *gmw, *gmin;          /* gmpc: plan handle, warm handle (tiny plan), gmpc_input */
+    float *gmnodes, *gmnodes0, *gmu0, *gmpatch;
+    double *gmdev, *gmpre;          /* gmpc: per-plan device time / enqueue-to-first-kernel (ms) */
+    long gmn;
     uint8_t *xunsafe;               /* hrun / hddpm: per op i, the boundary before op i is unsafe when other graphs run
                                        between two ranges (htp_cut_unsafe reason bits, fused-neighbour advisory excluded) */
     int xn_in, xn_out;
@@ -458,6 +466,27 @@ static void run_ort(mm_model *m)
     (void)m;
 #endif
 }
+#ifdef XK_GMPC
+static void gmpc_one(mm_model *m, void *h, double *dev, double *pre)
+{
+    gmpc_input *in = m->gmin;
+    memcpy(m->gmnodes, m->gmnodes0, sizeof(float) * 5 * 12);
+    in->seed = (unsigned)(1000 + m->nexec);
+    gmpc_output o = {m->gmnodes, m->gmu0, NULL, 0, 0, 0, 0, 0, 0, 0};
+    if (gmpc_plan(h, in, &o)) { fprintf(stderr, "k3mm: %s gmpc plan failed\n", m->name); _exit(5); }
+    if (dev) *dev = o.t_dev_ms;
+    if (pre) *pre = o.t_pre_ms;
+}
+#endif
+static void run_gmpc(mm_model *m)
+{
+#ifdef XK_GMPC
+    double dv = 0, pr = 0;
+    gmpc_one(m, m->gm, &dv, &pr);
+    if (m->gmn < 200000) { m->gmdev[m->gmn] = dv; m->gmpre[m->gmn] = pr; m->gmn++; }
+#endif
+    m->nexec++;
+}
 static void run_units(mm_model *m, int kind, int u0, int u1)
 {
     if (m->type == MT_HRUN || m->type == MT_GRUN || m->type == MT_HDDPM || m->type == MT_HCHUNK) {   /* contiguous op units -> one device range */
@@ -483,6 +512,7 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
             if (x->type == U_OP) mbpi_run_ops(&m->g[x->graph][kind], x->op, x->op + 1);
             else if (x->type == U_QNN) run_qnn(m, x->graph);
             else if (x->type == U_ORT) run_ort(m);
+            else if (x->type == U_GMPC) run_gmpc(m);
             else if (x->type == U_SYNTH) run_synth(m, u);
             else run_glue(m, x->arg, x->op);
             m->optime[m->qkind ? (kind & 1) : kind][u] += mbpi_now_ns() - t0;
@@ -492,6 +522,7 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
         if (x->type == U_OP) mbpi_run_ops(&m->g[x->graph][kind], x->op, x->op + 1);
         else if (x->type == U_QNN) run_qnn(m, x->graph);
         else if (x->type == U_ORT) run_ort(m);
+        else if (x->type == U_GMPC) run_gmpc(m);
         else if (x->type == U_SYNTH) run_synth(m, u);
         else run_glue(m, x->arg, x->op);
         rt_breath();
@@ -611,6 +642,20 @@ static long g_ewake_sent, g_ewake_late;
 static void ex_release_wait(void *c, int model, int kind, int64_t gate_ns)
 {
     (void)c;
+#ifdef XK_GMPC
+    /* vq-concurrent: GMPC_PREWARM_MS > 0: a tiny plan on the model's warm handle that long before a gated GPU release */
+    if (kind == KIND_GPU && g_models[model].type == MT_GMPC && g_models[model].gmw) {
+        static double lead = -1;
+        if (lead < 0) lead = atof(getenv("GMPC_PREWARM_MS") ? getenv("GMPC_PREWARM_MS") : "0");
+        const int64_t t = gate_ns - (int64_t)(lead * 1e6);
+        if (mm_now() < t) {
+            struct timespec ts = {(time_t)(t / 1000000000), (long)(t % 1000000000)};
+            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+            gmpc_one(&g_models[model], g_models[model].gmw, NULL, NULL);
+        }
+        return;
+    }
+#endif
     if (!g_htp_ewake || kind != KIND_HTP || !g_htp_inited) return;
     const mm_model *m = &g_models[model];
     if (m->type != MT_HRUN && m->type != MT_HDDPM && m->type != MT_HCHUNK) return;
@@ -623,6 +668,7 @@ static void ex_release_wait(void *c, int model, int kind, int64_t gate_ns)
     htp_wait_release(t_ms);
 }
 #endif
+static int dcmp(const void *x, const void *y) { const double u = *(const double *)x, v = *(const double *)y; return u < v ? -1 : u > v; }
 static void load_model(const char *line)
 {
     mm_model *m = &g_models[g_nmodels];
@@ -631,7 +677,7 @@ static void load_model(const char *line)
     memset(a, 0, sizeof a);
     int n = sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %511s %d", m->name, ty, &m->attn,
                    &m->rowq, a[0], a[1], a[2], a[3], a[4], a[5], &steps);
-    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") ||
+    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "gmpc") ||
                               !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
     int64_t sz;
     if (!strcmp(ty, "run")) {
@@ -826,6 +872,47 @@ static void load_model(const char *line)
                S->g.n_ops, st, m->nu, V->nfallback + P->nfallback + S->nfallback);
 #else
         fprintf(stderr, "k3mm: hchunk model %s needs -DXK_HTP\n", m->name); exit(2);
+#endif
+    } else if (!strcmp(ty, "gmpc")) {
+#ifdef XK_GMPC
+        /* model NAME@G gmpc N H ND [NSUB] [ROUGH 0|1] [JLIM 0|1] (vq-concurrent): one full-order Go1 sampling-MPC plan per
+         * job on the GPU kind (runtime/gpu_mpc, Hnode 4, the gmpc_bench input: standing Go1, vx 0.5, flat or rough patch);
+         * GMPC_PREWARM_MS > 0 at load: a warm handle (N 32, H 8, 1 iteration) run that long before each gated release */
+        int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1;
+        if (sscanf(line, "model %31s %15s %d %d %d %d %d %d", m->name, ty, &N, &Hh, &nd, &ns, &rough, &jl) < 5) {
+            fprintf(stderr, "k3mm: bad gmpc line: %s\n", line); exit(2);
+        }
+        gmpc_cfg c;
+        gmpc_default_cfg(&c, GMPC_FULL);
+        c.backend = GMPC_GPU; c.nsample = N; c.horizon = Hh; c.hnode = 4; c.ndiffuse = nd; c.wait_mode = 3;
+        if (ns > 0) c.nsub = ns;
+        c.params[GP_JLIM] = (float)jl;
+        m->gm = gmpc_open(&c);
+        if (!m->gm) { fprintf(stderr, "k3mm: gmpc %s: open failed\n", m->name); exit(2); }
+        if (getenv("GMPC_PREWARM_MS") && atof(getenv("GMPC_PREWARM_MS")) > 0) {
+            gmpc_cfg cw = c;
+            cw.nsample = 32; cw.horizon = 8; cw.ndiffuse = 1;
+            m->gmw = gmpc_open(&cw);
+        }
+        static const float STAND[37] = {-0.0083f, 0.0f, 0.2541f, 1.0f, 0.0f, 0.0f, 0.0f, 0.1f, 0.9f, -1.8f, -0.1f, 0.9f, -1.8f,
+                                        0.1f, 0.9f, -1.8f, -0.1f, 0.9f, -1.8f};
+        static const float lo[3] = {-0.5f, 0.2f, -2.6f}, hi[3] = {0.5f, 1.6f, -1.0f};
+        gmpc_input *in = calloc(1, sizeof *in);
+        float *st = calloc(37, 4);
+        memcpy(st, STAND, sizeof STAND);
+        m->gmnodes0 = calloc(5 * 12, 4); m->gmnodes = calloc(5 * 12, 4); m->gmu0 = calloc(12, 4);
+        for (int j = 0; j < 12; j++)
+            for (int k = 0; k < 5; k++) m->gmnodes0[k * 12 + j] = 2 * (STAND[7 + j] - lo[j % 3]) / (hi[j % 3] - lo[j % 3]) - 1;
+        m->gmpatch = calloc((size_t)c.map_n * c.map_n, 4);
+        if (rough) { srand(1); for (int i = 0; i < c.map_n * c.map_n; i++) m->gmpatch[i] = 0.06f * (float)(rand() % 1000) / 1000; }
+        in->state = st; in->patch = m->gmpatch; in->vx = 0.5f; in->seed = 1;
+        m->gmin = in;
+        m->gmdev = calloc(200000, 8); m->gmpre = calloc(200000, 8);
+        m->type = MT_GMPC; m->qkind = KIND_GPU; m->ng = 0;
+        add_unit(m, U_GMPC, 0, 0, 0);
+        printf("GMPCMODEL %s N=%d H=%d nd=%d nsub=%d rough=%d jlim=%d warm=%d\n", m->name, N, Hh, nd, c.nsub, rough, jl, m->gmw != NULL);
+#else
+        fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
 #endif
     } else if (!strcmp(ty, "hrun") || !strcmp(ty, "grun")) {
         char pp[3][560];
@@ -1439,6 +1526,17 @@ int mbpi_mm_main(int argc, char **argv)
         for (int i = 0; i < g_nmodels; i++) if (g_models[i].type == MT_HDDPM) htp_hoist_stats((htp_graph *)g_models[i].xg);   /* vq-dlm-resident */
     }
 #endif
+    for (int i = 0; i < g_nmodels; i++)            /* vq-concurrent: gmpc per-plan device / launch times */
+        if (g_models[i].type == MT_GMPC && g_models[i].gmn) {
+            mm_model *m = &g_models[i];
+            const long n = m->gmn;
+            double *a = malloc(sizeof(double) * n), *b = malloc(sizeof(double) * n);
+            memcpy(a, m->gmdev, sizeof(double) * n); memcpy(b, m->gmpre, sizeof(double) * n);
+            qsort(a, n, 8, dcmp); qsort(b, n, 8, dcmp);
+            printf("GMPCSTAT %s plans=%ld dev_med=%.3f dev_p90=%.3f dev_max=%.3f pre_med=%.3f pre_p90=%.3f pre_max=%.3f\n", m->name, n,
+                   a[n / 2], a[n * 9 / 10], a[n - 1], b[n / 2], b[n * 9 / 10], b[n - 1]);
+            free(a); free(b);
+        }
     if (g_optime)
         for (int i = 0; i < g_nmodels; i++)
             for (int k = 0; k < 3; k++) {
