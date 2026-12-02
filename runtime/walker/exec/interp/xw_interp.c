@@ -65,7 +65,7 @@ static void fx_wake(_Atomic uint32_t *w) { xw_os_wake32(w); }
 static inline void rt_breath(void) { xw_breath(); }
 
 /* ---- models --------------------------------------------------------------------------------------- */
-enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM };
+enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK };
 enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
        GL_X_IN };
@@ -79,7 +79,11 @@ enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH
  * DiffuseLoco student) on the htp kind: the ddpm glue of `ddpm` / `qddpm` (same arithmetic as harness_hexagon's
  * `htp ddpm`) around STEPS x the htp graph (one U_XOP per op, so a job can be cut at any op boundary of any step).
  * `env K=V ...` lines set (V empty: unset) process environment variables for the model lines after them (per-plan
- * htp flags such as HTP_Q8X / HTP_SDPA_HMX are read at htp_load / htp_prepare); the values stay set afterwards. */
+ * htp flags such as HTP_Q8X / HTP_SDPA_HMX are read at htp_load / htp_prepare); the values stay set afterwards.
+ * vq-concurrent (2026-12-02): `model NAME hchunk V_PREFIX P_PREFIX S_PREFIX OBS.bin TEMB.bin [STEPS]` = a SmolVLA action
+ * chunk (vision, prefix, STEPS x flow-matching step) on the htp kind, the glue of harness_hexagon's `htp chunk` (same
+ * arithmetic; first observation record of OBS.bin); one U_XOP per op of each of the three graphs, so a job can be cut at
+ * any safe op boundary of any graph. --dump writes the chunk's actions (as `htp chunk --out` for that record). */
 typedef struct { uint8_t type, graph; int16_t arg; int32_t op; } mm_unit;
 typedef struct {
     char name[32];
@@ -123,6 +127,9 @@ typedef struct {
     float *qx, *qt, *qc, *qeps;
     uint64_t nexec;
     void *xg;                       /* hrun: htp_graph *, grun: xk_aocl_graph * */
+    void *xgs[3];                   /* hchunk: the vision / prefix / step htp graphs */
+    uint8_t *xun3[3];               /* hchunk: their cut maps */
+    float *xv;                      /* hchunk: step output (velocity) */
     uint8_t *xunsafe;               /* hrun / hddpm: per op i, the boundary before op i is unsafe when other graphs run
                                        between two ranges (htp_cut_unsafe reason bits, fused-neighbour advisory excluded) */
     int xn_in, xn_out;
@@ -198,6 +205,36 @@ static void run_glue(mm_model *m, int id, int s)
     mbpi_graph *G = &m->g[0][0];
 #ifdef XK_HTP
     if (m->type == MT_HDDPM) G = &((htp_graph *)m->xg)->g;     /* the htp graph's tensors live in its arena */
+#endif
+#ifdef XK_HTP
+    if (m->type == MT_HCHUNK) {     /* vq-concurrent: htp chunk glue (htp_main.c cmd_chunk) */
+        htp_graph *V = m->xgs[0], *P = m->xgs[1], *S = m->xgs[2];
+        switch (id) {
+        case GL_CH_VIN: memcpy(V->g.t[V->g.inputs[0]].data, m->in, m->pix); break;
+        case GL_CH_PIN:
+            memcpy(P->g.t[P->g.inputs[0]].data, V->g.t[V->g.outputs[0]].data, htp_tbytes(V, V->g.outputs[0]));
+            memcpy(P->g.t[P->g.inputs[1]].data, m->in + m->pix, m->lang);
+            memcpy(P->g.t[P->g.inputs[2]].data, m->in + m->pix + m->lang, m->state);
+            break;
+        case GL_CH_SINIT:
+            memcpy(S->g.t[S->g.inputs[0]].data, P->g.t[P->g.outputs[0]].data, htp_tbytes(P, P->g.outputs[0]));
+            memcpy(m->x, m->in + m->pix + m->lang + m->state, m->noise);
+            break;
+        case GL_CH_SPRE: {
+            const size_t tsz = htp_tbytes(S, S->g.inputs[2]);
+            memcpy(S->g.t[S->g.inputs[1]].data, m->x, m->noise);
+            memcpy(S->g.t[S->g.inputs[2]].data, m->temb + (size_t)s * (tsz / 4), tsz);
+            break;
+        }
+        case GL_CH_SPOST: {
+            htp_get_output(S, 0, m->xv);
+            const float dt = -1.0f / m->steps;
+            for (size_t i = 0; i < m->noise / 4; i++) m->x[i] = m->x[i] + dt * m->xv[i];
+            break;
+        }
+        }
+        return;
+    }
 #endif
     switch (id) {
     case GL_RUN_IN: {
@@ -381,11 +418,11 @@ static pthread_mutex_t g_htp_mu = PTHREAD_MUTEX_INITIALIZER;
 static int64_t g_htp_held_ns;       /* time inside the mutex (NPU ranges incl. host-side fallback ops) */
 static uint64_t g_htp_ranges;
 #endif
-static void run_xops(mm_model *m, int i0, int i1)
+static void run_xops(mm_model *m, int gi, int i0, int i1)
 {
 #ifdef XK_HTP
-    if (m->type == MT_HRUN || m->type == MT_HDDPM) {
-        htp_graph *G = (htp_graph *)m->xg;
+    if (m->type == MT_HRUN || m->type == MT_HDDPM || m->type == MT_HCHUNK) {
+        htp_graph *G = (htp_graph *)(m->type == MT_HCHUNK ? m->xgs[gi] : m->xg);
         pthread_mutex_lock(&g_htp_mu);
         const int64_t h0 = mm_now();
         if (g_fb_cpu < 0) { htp_enqueue_ops(G, i0, i1); htp_finish(); }
@@ -406,7 +443,7 @@ static void run_xops(mm_model *m, int i0, int i1)
 #ifdef XK_AOCL
     if (m->type == MT_GRUN) xk_aocl_exec_ops((xk_aocl_graph *)m->xg, i0, i1);
 #endif
-    (void)m; (void)i0; (void)i1;
+    (void)m; (void)gi; (void)i0; (void)i1;
     m->nexec++;
 }
 #ifdef XK_ORT
@@ -423,13 +460,13 @@ static void run_ort(mm_model *m)
 }
 static void run_units(mm_model *m, int kind, int u0, int u1)
 {
-    if (m->type == MT_HRUN || m->type == MT_GRUN || m->type == MT_HDDPM) {   /* contiguous op units -> one device range */
+    if (m->type == MT_HRUN || m->type == MT_GRUN || m->type == MT_HDDPM || m->type == MT_HCHUNK) {   /* contiguous op units -> one device range */
         for (int u = u0; u < u1;) {
             const uint64_t t0 = g_optime ? mbpi_now_ns() : 0;
             int v = u + 1;
             if (m->u[u].type == U_XOP) {
-                while (v < u1 && m->u[v].type == U_XOP && m->u[v].op == m->u[v - 1].op + 1) v++;
-                run_xops(m, m->u[u].op, m->u[v - 1].op + 1);
+                while (v < u1 && m->u[v].type == U_XOP && m->u[v].graph == m->u[v - 1].graph && m->u[v].op == m->u[v - 1].op + 1) v++;
+                run_xops(m, m->u[u].graph, m->u[u].op, m->u[v - 1].op + 1);
             } else run_glue(m, m->u[u].arg, m->u[u].op);
             if (g_optime) {           /* a coalesced range is charged to its first unit */
                 m->optime[kind & 1][u] += mbpi_now_ns() - t0;
@@ -576,7 +613,7 @@ static void ex_release_wait(void *c, int model, int kind, int64_t gate_ns)
     (void)c;
     if (!g_htp_ewake || kind != KIND_HTP || !g_htp_inited) return;
     const mm_model *m = &g_models[model];
-    if (m->type != MT_HRUN && m->type != MT_HDDPM) return;
+    if (m->type != MT_HRUN && m->type != MT_HDDPM && m->type != MT_HCHUNK) return;
     static int ew = -2;
     if (ew == -2) ew = getenv("HTP_EWAKE_US") ? atoi(getenv("HTP_EWAKE_US")) : 1000;
     if (ew <= 0) return;
@@ -594,7 +631,7 @@ static void load_model(const char *line)
     memset(a, 0, sizeof a);
     int n = sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %511s %d", m->name, ty, &m->attn,
                    &m->rowq, a[0], a[1], a[2], a[3], a[4], a[5], &steps);
-    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") ||
+    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") ||
                               !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
     int64_t sz;
     if (!strcmp(ty, "run")) {
@@ -741,6 +778,55 @@ static void load_model(const char *line)
 #else
         fprintf(stderr, "k3mm: hddpm model %s needs -DXK_HTP\n", m->name); exit(2);
 #endif
+    } else if (!strcmp(ty, "hchunk")) {
+#ifdef XK_HTP
+        /* model NAME hchunk V_PREFIX P_PREFIX S_PREFIX OBS.bin TEMB.bin [STEPS] (vq-concurrent): re-scan */
+        int st = 5;
+        memset(a, 0, sizeof a);
+        if (sscanf(line, "model %31s %15s %511s %511s %511s %511s %511s %d", m->name, ty, a[0], a[1], a[2], a[3], a[4], &st) < 7) {
+            fprintf(stderr, "k3mm: bad hchunk line: %s\n", line); exit(2);
+        }
+        static const char *gn[3] = {"vision", "prefix", "step"};
+        htp_init_once();
+        for (int k = 0; k < 3; k++) {
+            char pp[3][560], nm[64];
+            snprintf(pp[0], sizeof pp[0], "%s.plan", a[k]); snprintf(pp[1], sizeof pp[1], "%s.wblob", a[k]);
+            snprintf(pp[2], sizeof pp[2], "%s.cblob", a[k]);
+            snprintf(nm, sizeof nm, "%.31s.%s", m->name, gn[k]);
+            htp_graph *G = htp_load(pp[0], pp[1], pp[2], nm);
+            htp_prepare(G);
+            m->xun3[k] = htp_cut_map(G, nm);
+            m->xgs[k] = G;
+        }
+        htp_graph *V = m->xgs[0], *P = m->xgs[1], *S = m->xgs[2];
+        m->steps = st;
+        m->pix = htp_tbytes(V, V->g.inputs[0]); m->lang = htp_tbytes(P, P->g.inputs[1]);
+        m->state = htp_tbytes(P, P->g.inputs[2]); m->noise = htp_tbytes(S, S->g.inputs[1]);
+        const size_t rec = m->pix + m->lang + m->state + m->noise, tsz = htp_tbytes(S, S->g.inputs[2]);
+        int64_t tbz;
+        m->in = mbpi_read_file(a[3], &sz);
+        m->temb = mbpi_read_file(a[4], &tbz);
+        if ((size_t)sz < rec || sz % (int64_t)rec || tbz != (int64_t)(st * tsz)) { fprintf(stderr, "k3mm: hchunk %s: obs / temb sizes\n", m->name); exit(2); }
+        if (htp_tbytes(V, V->g.outputs[0]) != htp_tbytes(P, P->g.inputs[0]) || htp_tbytes(P, P->g.outputs[0]) != htp_tbytes(S, S->g.inputs[0])) {
+            fprintf(stderr, "k3mm: hchunk %s: graph interfaces do not match\n", m->name); exit(2);
+        }
+        m->x = malloc(m->noise); m->xv = malloc(m->noise);
+        m->type = MT_HCHUNK; m->qkind = KIND_HTP; m->ng = 0; m->xn_in = 0; m->xn_out = 0;
+        add_unit(m, U_GLUE, 0, 0, GL_CH_VIN);
+        for (int i = 0; i < V->g.n_ops; i++) add_unit(m, U_XOP, 0, i, 0);
+        add_unit(m, U_GLUE, 1, 0, GL_CH_PIN);
+        for (int i = 0; i < P->g.n_ops; i++) add_unit(m, U_XOP, 1, i, 0);
+        add_unit(m, U_GLUE, 2, 0, GL_CH_SINIT);
+        for (int s2 = 0; s2 < st; s2++) {
+            add_unit(m, U_GLUE, 2, s2, GL_CH_SPRE);
+            for (int i = 0; i < S->g.n_ops; i++) add_unit(m, U_XOP, 2, i, 0);
+            add_unit(m, U_GLUE, 2, s2, GL_CH_SPOST);
+        }
+        printf("HTPMODEL %s hchunk ops=%d/%d/%d steps=%d units=%d cpu_fallback_ops=%d\n", m->name, V->g.n_ops, P->g.n_ops,
+               S->g.n_ops, st, m->nu, V->nfallback + P->nfallback + S->nfallback);
+#else
+        fprintf(stderr, "k3mm: hchunk model %s needs -DXK_HTP\n", m->name); exit(2);
+#endif
     } else if (!strcmp(ty, "hrun") || !strcmp(ty, "grun")) {
         char pp[3][560];
         snprintf(pp[0], sizeof pp[0], "%s.plan", a[0]); snprintf(pp[1], sizeof pp[1], "%s.wblob", a[0]);
@@ -819,9 +905,11 @@ static void load_model(const char *line)
     }
     if (m->type < MT_SYNTH) build_program(m);
     m->unsafe = calloc((size_t)m->nu + 1, 1);
-    if (m->xunsafe)              /* htp cut map: a cut before the U_XOP unit of op i (i > 0) of any step */
-        for (int u = 0; u < m->nu; u++)
-            if (m->u[u].type == U_XOP && m->u[u].op > 0 && m->xunsafe[m->u[u].op]) m->unsafe[u] = 1;
+    if (m->xunsafe || m->type == MT_HCHUNK)   /* htp cut map: a cut before the U_XOP unit of op i (i > 0) of any step */
+        for (int u = 0; u < m->nu; u++) {
+            const uint8_t *xm = m->type == MT_HCHUNK ? m->xun3[m->u[u].graph] : m->xunsafe;
+            if (xm && m->u[u].type == U_XOP && m->u[u].op > 0 && xm[m->u[u].op]) m->unsafe[u] = 1;
+        }
     for (int k = 0; k < 3; k++) {
         m->optime[k] = calloc((size_t)m->nu, 8);
         m->opcount[k] = calloc((size_t)m->nu, 4);
@@ -1313,6 +1401,7 @@ int mbpi_mm_main(int argc, char **argv)
             FILE *f = fopen(p, "wb");
             if (!f) continue;
             if (m->type == MT_DDPM || m->type == MT_QDDPM || m->type == MT_HDDPM) fwrite(m->x, 4, m->n, f);
+            else if (m->type == MT_HCHUNK) fwrite(m->x, 1, m->noise, f);
 #ifdef XK_QNN
             else if (m->type == MT_QRUN || m->type == MT_QSEQ) {
                 xk_qnn_graph *q = m->qg[m->nq - 1];
