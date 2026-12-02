@@ -138,6 +138,10 @@ typedef struct xw_exec {
      * boundary): the executor may start non-blocking warm actions on the devices the new mode uses (GPU warm kernel
      * flushed, NPU early-wakeup packet) */
     void (*mode_prewarm)(void *ctx, int mode);
+    /* optional (vq-integ2): lead (ns, <= 0 = none) of a team prewake for a time-gated root team entry of `model`: the
+     * master opens the team session that long before the gate and the whole team spins to the gate (the warm primitive's
+     * team spin), so the cores are out of idle when the job is released (gmpc split kind: the CPU half) */
+    int64_t (*team_prewake_ns)(void *ctx, int model);
 } xw_exec;
 
 /* ---- run state --------------------------------------------------------------------------------------------------- */

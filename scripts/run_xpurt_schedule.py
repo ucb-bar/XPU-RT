@@ -29,6 +29,7 @@ from workload_factory import (
     build_handoff_transfer_times,
     expand_combinations_with_impls,
     machine_type_prefix,
+    topo_tag_for_combination,
 )
 # `scheduler` pulls in cvxpy/mosek; defer that import so `--solver greedy`
 # can run in environments where the MILP solver isn't installable (e.g. an
@@ -216,6 +217,11 @@ def load_networks_config(json_path: str) -> tuple[dict, dict]:
                         if sched.get("shard_kinds") is not None else None),
         "enforce_same_processor_combinations": bool(sched.get("enforce_same_processor_combinations", True)),
         "machine_core_counts": machine_core_counts,
+        # vq-integ2: hardware.combined_devices: extra core groups that span machine kinds, e.g.
+        # [["GPU#0", "CPU_P#0", "CPU_P#1", "CPU_P#2", "CPU_P#3"]] = one dispatch holding the GPU and four A78C at once
+        # (the VENTUNO gmpc CPU+GPU split). Timed from the first machine's kind profile at the group's width (topo tag of
+        # its length); the overlap test serialises it against every group sharing one of its machines.
+        "combined_devices": [[str(m).strip().upper() for m in g] for g in (hw.get("combined_devices") or [])],
         # Optional hand-off (worker wake-up) cost in ms between two different
         # cores, {from kind: {to kind: ms}}; fills the transfer table. Absent
         # = all zeros. See workload_factory.build_handoff_transfer_times.
@@ -398,6 +404,14 @@ def schedule_iree_networks(
     # Build machines list and the core groups (topologies) a dispatch may use
     machines, machine_combinations = build_machine_combinations(
         machine_core_counts, mode=machine_combination_mode, shard_kinds=shard_kinds)
+    for _grp in cfg.get("combined_devices") or []:       # vq-integ2: cross-kind groups (hardware.combined_devices)
+        _bad = [m for m in _grp if m not in machines]
+        if _bad or len(set(_grp)) != len(_grp) or len(_grp) < 2:
+            raise SystemExit(f"hardware.combined_devices: bad group {_grp} (machines {machines})")
+        if _grp not in machine_combinations:
+            machine_combinations.append(list(_grp))
+            print(f"  combined device: {'+'.join(_grp)} (timed as {machine_type_prefix(_grp[0])} "
+                  f"{topo_tag_for_combination(_grp)})")
     n_cores = len(machines)
     transfer_times = build_handoff_transfer_times(machines, cfg["handoff_ms"])
     if cfg["handoff_ms"]:

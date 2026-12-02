@@ -156,6 +156,7 @@ typedef struct {
     double *gmdev, *gmpre;          /* gmpc: per-plan device time / enqueue-to-first-kernel (ms) */
     long gmn;
     int gmcpu;                      /* vq-integ: gmpc on a CPU kind (NEON backend, sample groups over the entry's team) */
+    int gmsplit;                    /* vq-integ2: gmpc split form NAME@S (GPU + the entry's CPU team, backend GMPC_SPLIT) */
     unsigned gmseed;                /* seed of the last plan (--dump) */
     void *gsv;                      /* vq-integ: board-in-the-loop serve state (gm_serve) */
     void *em;                       /* vq-integ: emap handle */
@@ -549,6 +550,9 @@ typedef struct {
     double kw_ms, kw_us;
     long served;
     int64_t last_gpu;
+    _Atomic int pending;            /* vq-integ2: requests queued (read without the mutex by the team spin) */
+    double ts_on_us, ts_off_us;     /* vq-integ2: split form: team spin while waiting (GMPC_SERVE_TEAMSPIN_US on / off duty) */
+    long tspins;
 } gm_serve;
 static int gm_rd(int fd, void *p, size_t n)
 {
@@ -581,11 +585,13 @@ static void *gm_reader(void *arg)
         pthread_mutex_lock(&S->mu);
         if (S->tail) S->tail->next = r; else S->head = r;
         S->tail = r;
+        atomic_fetch_add(&S->pending, 1);
         pthread_cond_signal(&S->cv);
         pthread_mutex_unlock(&S->mu);
     }
     pthread_mutex_lock(&S->mu);
     S->eof = 1;
+    atomic_fetch_add(&S->pending, 1);
     pthread_cond_broadcast(&S->cv);
     pthread_mutex_unlock(&S->mu);
     printf("GMPCSERVE session ended after %ld plans\n", S->served);
@@ -600,6 +606,16 @@ static void gm_serve_open(mm_model *m, int K, int n)
     S->K = K; S->n = n;
     S->kw_ms = getenv("GMPC_KEEPWARM_MS") ? atof(getenv("GMPC_KEEPWARM_MS")) : 0;
     S->kw_us = getenv("GMPC_KEEPWARM_US") ? atof(getenv("GMPC_KEEPWARM_US")) : 300;
+    /* vq-integ2: split form (NAME@S): the CPU team spins while the job waits for a request, ON us spinning then OFF us
+     * waiting (the board cannot see the host's next release, so this stands in for the table runs' 3 ms team prewake;
+     * the off part keeps every core below the RT throttling share). GMPC_SERVE_TEAMSPIN_US=ON[,OFF], default 600,200;
+     * 0 = off (the team sleeps between plans, as the CPU form) */
+    S->ts_on_us = 0; S->ts_off_us = 200;
+    if (m->gmsplit) {
+        const char *e = getenv("GMPC_SERVE_TEAMSPIN_US");
+        S->ts_on_us = e ? atof(e) : 600;
+        if (e && strchr(e, ',')) S->ts_off_us = atof(strchr(e, ',') + 1);
+    }
 #ifdef XK_AOCL
     if (S->kw_ms > 0 && xw_gwarm_init()) S->kw_ms = 0;
 #endif
@@ -607,7 +623,15 @@ static void gm_serve_open(mm_model *m, int K, int n)
     pthread_cond_init(&S->cv, NULL);
     m->gsv = S;
     pthread_create(&S->th, NULL, gm_reader, S);
-    printf("GMPCSERVE %s fds %d/%d K=%d n=%d keepwarm_ms=%.1f keepwarm_us=%.0f\n", m->name, S->fin, S->fout, K, n, S->kw_ms, S->kw_us);
+    printf("GMPCSERVE %s fds %d/%d K=%d n=%d keepwarm_ms=%.1f keepwarm_us=%.0f teamspin_us=%.0f,%.0f\n", m->name, S->fin, S->fout, K, n,
+           S->kw_ms, S->kw_us, S->ts_on_us, S->ts_off_us);
+}
+typedef struct { gm_serve *S; int64_t until; } gm_tspin;
+static void gm_tspin_body(void *ctx, int64_t i0, int64_t i1, int wid)
+{   /* vq-integ2: every team worker spins until a request is queued or the slice ends */
+    (void)i0; (void)i1; (void)wid;
+    const gm_tspin *t = ctx;
+    while (!atomic_load_explicit(&t->S->pending, memory_order_acquire) && mm_now() < t->until) xw_os_relax();
 }
 static void gm_serve_job(mm_model *m)
 {
@@ -615,8 +639,19 @@ static void gm_serve_job(mm_model *m)
     pthread_mutex_lock(&S->mu);
     while (!S->head && !S->eof) {
         struct timespec ts;
+        long wait_ns = 1000000;
+        xw_team *T = mbpi_cur_team;
+        if (S->ts_on_us > 0 && T && xw_team_size(T) > 1) {        /* vq-integ2: split form: spin the team, then a short wait */
+            pthread_mutex_unlock(&S->mu);
+            gm_tspin t = {S, mm_now() + (int64_t)(S->ts_on_us * 1e3)};
+            xw_team_parallel(T, xw_team_size(T), 1, gm_tspin_body, &t);
+            S->tspins++;
+            pthread_mutex_lock(&S->mu);
+            if (S->head || S->eof) break;
+            wait_ns = (long)(S->ts_off_us * 1e3);
+        }
         clock_gettime(CLOCK_REALTIME, &ts);
-        ts.tv_nsec += 1000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
+        ts.tv_nsec += wait_ns; while (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
         pthread_cond_timedwait(&S->cv, &S->mu, &ts);
 #ifdef XK_AOCL
         if (S->kw_ms > 0 && !S->head && mm_now() - S->last_gpu > (int64_t)(S->kw_ms * 1e6)) {   /* keep-warm while idle */
@@ -628,7 +663,7 @@ static void gm_serve_job(mm_model *m)
 #endif
     }
     gm_req *r = S->head;
-    if (r) { S->head = r->next; if (!S->head) S->tail = NULL; }
+    if (r) { S->head = r->next; if (!S->head) S->tail = NULL; atomic_fetch_sub(&S->pending, 1); }
     pthread_mutex_unlock(&S->mu);
     if (!r) return;                     /* session over: the run is stopping */
     const int64_t t0 = mm_now();
@@ -1185,22 +1220,30 @@ static void load_model(const char *line)
         static const struct { const char *name; int N, H, nd, ns, hn; } gmpc_modes[] = {
             {"m1", 256, 25, 1, 2, 5}, {"m2", 512, 25, 2, 2, 5}, {"m3", 1024, 25, 4, 2, 5},
             {"light", 512, 16, 2, 2, 4}, {"middle", 1024, 16, 2, 2, 4}, {"heavy", 2048, 25, 4, 2, 5}, {"m3v3", 512, 25, 4, 2, 5}, {"v4m1", 128, 25, 1, 2, 5}, {"v4m2", 256, 25, 2, 2, 5}, {"v4m3", 256, 25, 4, 2, 5}};
-        int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1, hn = 4;
+        int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1, hn = 4, sng = -1;
         char mode[32] = "";
         if (sscanf(line, "model %31s %15s %31s", m->name, ty, mode) == 3 && mode[0] >= 'a' && mode[0] <= 'z') {
             int k = 0, nk = (int)(sizeof gmpc_modes / sizeof gmpc_modes[0]);
             while (k < nk && strcmp(gmpc_modes[k].name, mode)) k++;
             if (k == nk) { fprintf(stderr, "k3mm: gmpc %s: unknown mode %s\n", m->name, mode); exit(2); }
             N = gmpc_modes[k].N; Hh = gmpc_modes[k].H; nd = gmpc_modes[k].nd; ns = gmpc_modes[k].ns; hn = gmpc_modes[k].hn;
-            sscanf(line, "model %*s %*s %*s %d %d", &rough, &jl);
+            sscanf(line, "model %*s %*s %*s %d %d %d", &rough, &jl, &sng);
         } else if (sscanf(line, "model %31s %15s %d %d %d %d %d %d %d", m->name, ty, &N, &Hh, &nd, &ns, &rough, &jl, &hn) < 5 || hn < 1 || hn > GMPC_MAXHN) {
             fprintf(stderr, "k3mm: bad gmpc line: %s\n", line); exit(2);
         }
         const char *at = strrchr(m->name, '@');
         m->gmcpu = !(at && at[1] == 'G');
+        /* vq-integ2: NAME@S = the CPU+GPU split (backend GMPC_SPLIT, Q541): placed on a CPU team entry (the solver's
+         * GPU + A78C x4 device), its sample range [ng, N] over the entry's team, [0, ng) on the GPU with the launch / flag
+         * poll on a proxy thread pinned to GMPC_SPLIT_PROXY (default CPU 6, an A55, at the walker's --fifo priority).
+         * ng fixed per mode for reproducible plans: the mode form's 3rd number, else GMPC_SPLIT_NG, else by N
+         * (N128 64, N256 128, N512 272, N1024 544: the best fixed shares of the C730 sweep, near 64-sample GPU rounds).
+         * GMPC_SPLIT_PREWAKE_MS (default 3; 0 = off): in table runs the team is opened and spins that long before each
+         * gated release (xw_exec.team_prewake_ns). */
+        m->gmsplit = at && at[1] == 'S';
         gmpc_cfg c;
         gmpc_default_cfg(&c, GMPC_FULL);
-        c.backend = m->gmcpu ? GMPC_CPU : GMPC_GPU; c.nsample = N; c.horizon = Hh; c.hnode = hn; c.ndiffuse = nd; c.wait_mode = 3;
+        c.backend = m->gmsplit ? GMPC_SPLIT : (m->gmcpu ? GMPC_CPU : GMPC_GPU); c.nsample = N; c.horizon = Hh; c.hnode = hn; c.ndiffuse = nd; c.wait_mode = 3;
         c.cpu_threads = 1;          /* CPU: no own workers; the walker team runs the sample groups (gmpc_cpu_set_par) */
         if (ns > 0) c.nsub = ns;
         c.params[GP_JLIM] = (float)jl;
@@ -1216,10 +1259,27 @@ static void load_model(const char *line)
             }
             printf("GMPCPARAMS %s %s\n", m->name, getenv("GMPC_P"));
         }
+        char *env_ng = getenv("GMPC_SPLIT_NG") ? strdup(getenv("GMPC_SPLIT_NG")) : NULL;
+        char *env_px = getenv("GMPC_SPLIT_PROXY") ? strdup(getenv("GMPC_SPLIT_PROXY")) : NULL;
+        char *env_pf = getenv("GMPC_SPLIT_PROXY_FIFO") ? strdup(getenv("GMPC_SPLIT_PROXY_FIFO")) : NULL;
+        if (m->gmsplit) {           /* the split backend reads its options at open */
+            char v[32];
+            const int ng = sng >= 0 ? sng : env_ng ? atoi(env_ng) : N <= 128 ? 64 : N <= 256 ? 128 : N <= 512 ? 272 : 544;
+            snprintf(v, sizeof v, "%d", ng); setenv("GMPC_SPLIT_NG", v, 1);
+            if (!env_px) setenv("GMPC_SPLIT_PROXY", "6", 1);
+            if (!env_pf && g_fifo > 0) { snprintf(v, sizeof v, "%d", g_fifo); setenv("GMPC_SPLIT_PROXY_FIFO", v, 1); }
+        }
         const int64_t to = mm_now();
         m->gm = gmpc_open(&c);
         if (!m->gm) { fprintf(stderr, "k3mm: gmpc %s: open failed\n", m->name); exit(2); }
         const double open_ms = (double)(mm_now() - to) / 1e6;
+        if (m->gmsplit) {           /* restore the caller's environment */
+            if (env_ng) setenv("GMPC_SPLIT_NG", env_ng, 1); else unsetenv("GMPC_SPLIT_NG");
+            if (!env_px) unsetenv("GMPC_SPLIT_PROXY");
+            if (!env_pf) unsetenv("GMPC_SPLIT_PROXY_FIFO");
+        }
+        const int px_env = env_px != NULL;
+        free(env_ng); free(env_px); free(env_pf);
         if (!m->gmcpu && getenv("GMPC_PREWARM_MS") && atof(getenv("GMPC_PREWARM_MS")) > 0) {
             gmpc_cfg cw = c;
             cw.nsample = 32; cw.horizon = 8; cw.ndiffuse = 1;
@@ -1244,9 +1304,12 @@ static void load_model(const char *line)
         m->type = MT_GMPC; m->qkind = m->gmcpu ? 0 : KIND_GPU; m->ng = 0;
         add_unit(m, U_GMPC, 0, 0, 0);
         if (getenv("GMPC_SERVE") && !strcmp(getenv("GMPC_SERVE"), m->name)) gm_serve_open(m, hn + 1, c.map_n);
-        printf("GMPCMODEL %s mode=%s backend=%s N=%d H=%d nd=%d nsub=%d rough=%d jlim=%d hnode=%d warm=%d open_ms=%.1f\n", m->name,
-               mode[0] >= 'a' && mode[0] <= 'z' ? mode : "-", m->gmcpu ? "cpu" : "gpu", N, Hh, nd, c.nsub, rough, jl, hn,
+        printf("GMPCMODEL %s mode=%s backend=%s N=%d H=%d nd=%d nsub=%d rough=%d jlim=%d hnode=%d warm=%d open_ms=%.1f", m->name,
+               mode[0] >= 'a' && mode[0] <= 'z' ? mode : "-", m->gmsplit ? "split" : m->gmcpu ? "cpu" : "gpu", N, Hh, nd, c.nsub, rough, jl, hn,
                m->gmw != NULL, open_ms);
+        if (m->gmsplit) printf(" ng=%d proxy=%s prewake_ms=%s", gmpc_split_ng(m->gm), px_env ? getenv("GMPC_SPLIT_PROXY") : "6",
+                               getenv("GMPC_SPLIT_PREWAKE_MS") ? getenv("GMPC_SPLIT_PREWAKE_MS") : "3");
+        printf("\n");
 #else
         fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
 #endif
@@ -1692,6 +1755,15 @@ static void ex_mode_prewarm(void *c, int mode)
 #endif
     g_mode_prewarms++;
 }
+static int64_t ex_team_prewake_ns(void *c, int model)
+{   /* vq-integ2: the gmpc split form's CPU team spins GMPC_SPLIT_PREWAKE_MS (default 3) before each gated release */
+    (void)c;
+    const mm_model *m = &g_models[model];
+    if (!m->gmsplit || m->gsv) return 0;
+    static double lead = -1;
+    if (lead < 0) lead = getenv("GMPC_SPLIT_PREWAKE_MS") ? atof(getenv("GMPC_SPLIT_PREWAKE_MS")) : 3.0;
+    return (int64_t)(lead * 1e6);
+}
 static void ex_table_report(void *c)
 {
     (void)c;
@@ -1911,7 +1983,7 @@ int mbpi_mm_main(int argc, char **argv)
         .ctx = NULL, .model_index = ex_model_index, .model_for_kind = ex_model_for_kind,
         .check_entry = ex_check_entry, .thread_init = ex_thread_init, .prepare = ex_prepare,
         .after_prepare = ex_after_prepare, .cut_unsafe = ex_cut_unsafe, .run = ex_run,
-        .table_report = ex_table_report,
+        .table_report = ex_table_report, .team_prewake_ns = ex_team_prewake_ns,
 #ifdef XK_HTP
         .release_wait = ex_release_wait,
 #endif
@@ -1958,7 +2030,7 @@ int mbpi_mm_main(int argc, char **argv)
         const xw_table_desc *d = tabs[t]->d;
         for (int e = 0; e < d->nent; e++) {
             const int k = g_pf.kind[d->ent[e].cpus[0]];
-            if (k == KIND_GPU) g_mode_kinds[t] |= 1;
+            if (k == KIND_GPU || g_models[tabs[t]->e[e].model].gmsplit) g_mode_kinds[t] |= 1;   /* vq-integ2: split = GPU too */
             if (k == KIND_HTP) g_mode_kinds[t] |= 2;
         }
     }
@@ -2042,6 +2114,18 @@ int mbpi_mm_main(int argc, char **argv)
                    a[n / 2], a[n * 9 / 10], a[n - 1], b[n / 2], b[n * 9 / 10], b[n - 1]);
             free(a); free(b);
         }
+    /* vq-integ2: close the gmpc handles when a debug / statistics line of the engine is wanted (it prints at close:
+     * GMPC_FLAG_VERIFY / GMPC_SPLIT_VERIFY stale-value counts, GMPC_SPLIT_STATS per-iteration breakdown) */
+#ifdef XK_GMPC
+    if (getenv("GMPC_FLAG_VERIFY") || getenv("GMPC_SPLIT_VERIFY") || getenv("GMPC_SPLIT_STATS"))
+        for (int i = 0; i < g_nmodels; i++)
+            if (g_models[i].type == MT_GMPC && g_models[i].gm) {
+                printf("GMPCCLOSE %s plans=%llu\n", g_models[i].name, (unsigned long long)g_models[i].nexec);
+                fflush(stdout);
+                gmpc_close(g_models[i].gm);
+                g_models[i].gm = NULL;
+            }
+#endif
     if (g_optime)
         for (int i = 0; i < g_nmodels; i++)
             for (int k = 0; k < 3; k++) {

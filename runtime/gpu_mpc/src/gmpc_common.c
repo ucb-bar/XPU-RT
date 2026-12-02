@@ -173,6 +173,8 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c) { (void)c; fprintf(stderr, "gmpc: no GPU 
 int gmpc_gpu_probe(const gmpc_cfg *c) { (void)c; return -1; }
 gmpc *gmpc_split_open(const gmpc_cfg *c) { (void)c; fprintf(stderr, "gmpc: no GPU backend in this build\n"); return NULL; }
 void gmpc_split_prewake(struct gmpc *g) { (void)g; }
+void gmpc_split_set_par(gmpc *g, gmpc_par_fn par, void *pctx) { (void)g; (void)par; (void)pctx; }
+int gmpc_split_ng(const gmpc *g) { (void)g; return 0; }
 #endif
 gmpc *gmpc_open(const gmpc_cfg *c)
 {

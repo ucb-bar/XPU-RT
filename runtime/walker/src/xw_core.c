@@ -246,6 +246,14 @@ static int team_serve(xw_team *T, int wid, uint32_t tok)
     }
 }
 
+/* vq-integ2: team prewake body: every worker spins to the absolute time *ctx (CLOCK_MONOTONIC ns) or a stop */
+static void spin_to(void *ctx, int64_t u0, int64_t u1, int wid)
+{
+    (void)u0; (void)u1; (void)wid;
+    const int64_t t = *(const int64_t *)ctx;
+    while (xw_os_now_ns() < t && !atomic_load_explicit(&g_stop, memory_order_relaxed)) xw_os_relax();
+}
+
 static void team_open(xw_team *T, uint32_t tok, int skip)
 {
     const uint32_t need = (uint32_t)(T->nw - 1) * T->nopened;
@@ -497,9 +505,18 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
             if (ne >= 0 && (tix < 0 || e->eoff[p] == 0 || atomic_load_explicit(&g_mode_of[ne], memory_order_acquire) == tix))
                 wait_done(T, me, e->pred[p], (uint32_t)ne + 1);
         }
-        int status = 0;
+        int status = 0, opened = 0;
         if (e->root && H > 0 && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
             const int64_t gate = base + r->start_ns;
+            /* vq-integ2: team prewake (xw_exec.team_prewake_ns): open the session `lead` before the gate, team spins to it */
+            const int64_t lead = tm && g_ex->team_prewake_ns ? g_ex->team_prewake_ns(g_ex->ctx, r->model) : 0;
+            if (lead > 0 && xw_os_now_ns() < gate - margin) {
+                if (xw_os_now_ns() < gate - lead) sleep_until(gate - lead);
+                team_open(tm, tok, 0);
+                t_team = tm;
+                opened = 1;
+                xw_team_parallel(tm, tm->nw, 1, spin_to, (void *)&gate);
+            }
             /* early device wakeup (Q351): the executor may send its accelerator a wakeup ahead of the release and
              * return at about the gate (xw_exec.release_wait) */
             if (g_ex->release_wait && g_pf->accel[r->kind] && xw_os_now_ns() < gate - margin)
@@ -515,13 +532,16 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
             status = 2;
         }
         if (status) {
-            if (tm) team_open(tm, tok, 1);
+            if (tm && opened) {
+                t_team = &me->solo;
+                team_close(tm, tok);
+            } else if (tm) team_open(tm, tok, 1);
             const int64_t en = xw_os_now_ns();
             publish(T, e->id, v);
             record(T, me, e->id, ep, st, en, status);
             continue;
         }
-        if (tm) {
+        if (tm && !opened) {
             team_open(tm, tok, 0);
             t_team = tm;
         }

@@ -12,7 +12,9 @@
  * The CPU team spins GMPC_CPU_SPIN_US (default 2000 here) for the next job, then sleeps on a futex; the plan start wakes it.
  * GMPC_SPLIT_PROXY=cpu: the GPU launch / poll runs on a proxy thread pinned to that CPU (as the walker's GPU proxies on
  * CPUs 6-7) instead of the caller (worker 0 of the CPU team); the proxy spins between jobs of a plan and sleeps (bounded
- * spin, GMPC_SPLIT_PROXY_SPIN_US, default 3000) between plans.
+ * spin, GMPC_SPLIT_PROXY_SPIN_US, default 3000) between plans; GMPC_SPLIT_PROXY_FIFO=prio runs it SCHED_FIFO (vq-integ2).
+ * vq-integ2: gmpc_cpu_set_par on a split handle runs the CPU half's groups over that fork-join (the XPU-RT walker's team)
+ * instead of the own workers (open with cpu_threads 1); same groups and arithmetic, so the same plan bytes.
  * GMPC_SPLIT_STATS=1: per-iteration time breakdown at close. Numerics: GPU and CPU rewards of a sample differ at the fp32
  * level (fast-math OpenCL vs NEON FMA), so a split plan matches neither single-device plan bit for bit; with ng = 0 it is
  * the CPU backend's plan byte for byte. */
@@ -46,6 +48,7 @@ typedef struct {
     atomic_int pgo, pdone, pquit;
     const gmpc_input *pin; const float *pYb; int pit, png, pfirst, perr, pfb; void *pev; double penq, pseen;
     long pspin_ns;
+    int pfifo;
 } split;
 
 static void proxy_job(split *S)
@@ -66,6 +69,10 @@ static void *proxy_main(void *arg)
 {
     split *S = arg;
     if (S->proxy >= 0) { cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(S->proxy, &cs); pthread_setaffinity_np(pthread_self(), sizeof cs, &cs); }
+    if (S->pfifo > 0) {         /* vq-integ2: the walker's --fifo priority for the proxy (read at open) */
+        struct sched_param sp = {.sched_priority = S->pfifo};
+        if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp)) fprintf(stderr, "gmpc: split proxy: SCHED_FIFO %d refused\n", sp.sched_priority);
+    }
     int seen = 0;
     for (;;) {
         double tend = gmpc_now_ms() + S->pspin_ns * 1e-6;
@@ -193,6 +200,19 @@ static int split_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     return 0;
 }
 
+/* vq-integ2: the CPU half's sample groups over an external fork-join (the XPU-RT walker's team; open with cpu_threads 1) */
+void gmpc_split_set_par(struct gmpc *g, gmpc_par_fn par, void *pctx)
+{
+    split *S = g->impl;
+    gmpc_cpu_set_par(S->gc, par, pctx);
+}
+/* vq-integ2: the GPU share of the next plans (fixed ng) */
+int gmpc_split_ng(const struct gmpc *g)
+{
+    const split *S = g->impl;
+    return S->ng;
+}
+
 void gmpc_split_prewake(struct gmpc *g)
 {
     split *S = g->impl;
@@ -266,6 +286,7 @@ gmpc *gmpc_split_open(const gmpc_cfg *c)
     if ((e = getenv("GMPC_SPLIT_PROXY")) && *e) {
         S->proxy = atoi(e);
         S->pspin_ns = (long)(((e = getenv("GMPC_SPLIT_PROXY_SPIN_US")) ? atof(e) : 3000) * 1e3);
+        S->pfifo = (e = getenv("GMPC_SPLIT_PROXY_FIFO")) ? atoi(e) : 0;
         if (pthread_create(&S->pth, NULL, proxy_main, S)) goto fail;
         S->proxy_on = 1;
     }

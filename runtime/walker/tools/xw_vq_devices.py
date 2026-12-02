@@ -10,6 +10,11 @@ Devices (walker --platform vq):
      the scheduler refuse machines.htp > 1 (N HTP machines would be planned as N parallel NPUs, which the hardware never
      runs). Our own kernels (hrun / hddpm models).
   G  Adreno 623, gpu: one machine (hart 18, proxy on CPU 6): QNN GPU contexts (`qrun gpu`) or our aocl plans (`grun`).
+  S  (vq-integ2) GPU + A78C x4 at once: the gmpc CPU+GPU split (walker model NAME@S on a B0-3 team entry, its GPU launch /
+     poll on a proxy thread on CPU 6). One cross-kind core group GPU#0 + CPU_P#0-3 (spec hardware.combined_devices),
+     timed from the gpu_a623 profile at width 5 (PROFILE kind "S", width "5"); it overlaps every G entry and every B
+     group, so the solver blocks both for its window. Table entries go to harts 0-3; the node's model is written as
+     MODEL@S (one device per node and table: a node with S and non-S entries is refused).
 
 Cost model of an NPU group (a contiguous op range run as one htp range):
   t = in-walker profile of the group (chain table, each group its own range with the host sync: the per-call cost
@@ -45,12 +50,18 @@ KINDS = {  # kind letter: machine kind, profile hw tag, harts (machine index -> 
     "H": {"mach": "htp", "hw": "mb_htp_v75", "harts": [16], "widths": (1,)},
     "G": {"mach": "gpu", "hw": "gpu_a623", "harts": [18], "widths": (1,)},
 }
+SPLIT = {"hw": "gpu_a623", "width": 5, "group": ["GPU#0", "CPU_P#0", "CPU_P#1", "CPU_P#2", "CPU_P#3"]}   # vq-integ2
 MACH2K = {v["mach"].upper(): k for k, v in KINDS.items()}
 SENTINEL_MS = 1e6   # XPU-RT profile_loader: unsupported on this hw / topology
 
 
 def hart_kind(h):
     return "G" if h == 18 else "H" if h >= 16 else ("L" if h >= 4 else "B")
+
+
+def entry_kind(harts):
+    """kind of a scheduled group: S = the cross-kind GPU + A78C group (vq-integ2), else the kind of its harts"""
+    return "S" if 18 in harts and len(harts) > 1 else hart_kind(harts[0])
 
 
 def machine_hart(m):
@@ -100,6 +111,21 @@ def gen(P, out, call=0.0, cut=0.0, preempt=0.0):
                     for g, t in enumerate(ms):
                         f.write(f"{g},{node}$dispatch_{g}_{K['hw']}_walker_group,,,{t:.6f},ms,{t * 1e6:.1f},0,,vq,"
                                 f"walker_group,node={node} group={g},0,3,0,xw_interp\n")
+        ms = byk.get("S", {}).get(str(SPLIT["width"]))     # vq-integ2: the split group (GPU + A78C x4)
+        if ms is not None and len(ms) != nG:
+            ms = None
+        if ms is not None:
+            rep[node]["S5"] = round(sum(ms), 3)
+        ms = ms or [SENTINEL_MS] * nG
+        topo = "topo_" + "_".join(str(i) for i in range(SPLIT["width"]))
+        pd = f"{out}/profile/{SPLIT['hw']}/{TARGET}/{node}/{node}.int8/{node}_{TARGET}_{SPLIT['hw']}_{node}.int8/{topo}"
+        os.makedirs(pd, exist_ok=True)
+        with open(f"{pd}/results.csv", "w") as f:
+            f.write("dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,"
+                    "log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation\n")
+            for g, t in enumerate(ms):
+                f.write(f"{g},{node}$dispatch_{g}_{SPLIT['hw']}_walker_group,,,{t:.6f},ms,{t * 1e6:.1f},0,,vq,"
+                        f"walker_group,node={node} group={g},0,3,0,xw_interp\n")
         rep[node]["groups"] = nG
     json.dump({"h_call_ms": call, "h_cut_ms": cut, "h_preempt_ms": preempt, "offered_ms": rep},
               open(f"{out}/device_model.json", "w"), indent=1)
@@ -117,6 +143,9 @@ def spec(W, genroot, out):
         "profile": {"target": TARGET, "topo_tag_override": False, "gen_root": os.path.abspath(genroot)},
         "p_core_speedup": 1.0,
     }
+    dm = f"{genroot}/device_model.json"            # vq-integ2: offer the split group when some network has an S profile
+    if os.path.exists(dm) and any("S5" in v for v in json.load(open(dm))["offered_ms"].values()):
+        S["hardware"]["combined_devices"] = [SPLIT["group"]]
     for n, v in S["networks"].items():
         v["identifier"] = n
         v["dispatch_deps_path"] = f"{os.path.abspath(genroot)}/vmfb/{n}/{TARGET}/xrt/{n}.int8/{n}.int8_dispatch_graph.json"
@@ -164,7 +193,7 @@ def table(sched, S, groups, out, epochs, warm, nodes=None, comment=""):
     for k, v in D.items():
         node, inst = split_job(v["job_name"], list(nets))
         rows[(node, inst)][int(k.rsplit("_dispatch_", 1)[1])] = v
-    ents, jobs = [], {}
+    ents, jobs, skind = [], {}, {}
     for node, inst in sorted(rows, key=lambda x: (list(nets).index(x[0]), x[1])):
         gs = rows[(node, inst)]
         T = nets[node].get("period") or 0.0
@@ -174,9 +203,13 @@ def table(sched, S, groups, out, epochs, warm, nodes=None, comment=""):
         for g in range(len(gs)):
             v = gs[g]
             harts = sorted(machine_hart(m) for m in v["hardware_target"].split("+"))
-            mk = resolve(groups, nodes.get(node, node), hart_kind(harts[0]))
+            kind = entry_kind(harts)
+            if kind == "S":                         # vq-integ2: the split runs on the A78C team; its GPU proxy is a thread
+                harts = [h for h in harts if h != 18]
+            skind.setdefault(node, set()).add(kind == "S")
+            mk = resolve(groups, nodes.get(node, node), kind)
             if mk is None:
-                raise SystemExit(f"{node}{inst} group {g} on {hart_kind(harts[0])}: no walker model (GROUPS has none)")
+                raise SystemExit(f"{node}{inst} group {g} on {kind}: no walker model (GROUPS has none)")
             gr = groups[mk]["groups"]
             if len(gr) != len(gs):
                 raise SystemExit(f"{node}{inst}: {len(gs)} dispatches, {mk} has {len(gr)} groups")
@@ -185,6 +218,12 @@ def table(sched, S, groups, out, epochs, warm, nodes=None, comment=""):
                                  rel=inst * T, dl=inst * T + Dl, root=(g == 0), cpus=harts,
                                  preds=[(len(ents) - 1, 0)] if g else []))
     edges_and_order(ents, S)
+    nodes = dict(nodes)
+    for node, ks in skind.items():                 # vq-integ2: a split node runs MODEL@S (walker: no MODEL@B fallback)
+        if ks == {True}:
+            nodes[node] = f"{nodes.get(node, node).split('@')[0]}@S"
+        elif True in ks:
+            raise SystemExit(f"{node}: split (S) and other devices in one table; the walker runs one model per node")
     xt.write_table(out, S["hyperperiod_ms"], epochs, warm, 0.0, nodelist(S, nodes), len(jobs), ents, comment=comment)
     return ents
 

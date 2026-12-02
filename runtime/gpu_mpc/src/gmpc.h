@@ -99,7 +99,8 @@ int gmpc_gpu_probe(const gmpc_cfg *c);
 /* vq-integ: CPU backend with an external fork-join (e.g. the XPU-RT walker's team): par(pctx, n, body, arg) must call
  * body(arg, i0, i1) over a partition of [0, n) and return when all parts are done. NULL restores the own workers. */
 typedef void (*gmpc_par_fn)(void *pctx, int n, void (*body)(void *arg, int i0, int i1), void *arg);
-void gmpc_cpu_set_par(gmpc *g, gmpc_par_fn par, void *pctx);     /* debug: per-kernel private size / limits / time (gmpc_rt.c) */
+void gmpc_cpu_set_par(gmpc *g, gmpc_par_fn par, void *pctx);     /* split backend: its CPU half (vq-integ2) */
+int gmpc_split_ng(const gmpc *g);      /* vq-integ2: split backend: the GPU's samples per iteration (fixed or the current adaptive) */     /* debug: per-kernel private size / limits / time (gmpc_rt.c) */
 
 #ifdef __cplusplus
 }
