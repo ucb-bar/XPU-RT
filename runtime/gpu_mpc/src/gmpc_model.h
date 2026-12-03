@@ -76,11 +76,23 @@ __constant sampler_t GM_SMP = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_CLAMP_TO
 #define UNR
 #define MAPT const float *     /* n x n x 8 interleaved: map A (4), map B (4); see hmap */
 #ifdef GMPC_VEC
+#ifndef GMPC_VL
+#define GMPC_VL 4
+#endif
+#if GMPC_VL == 4
 typedef float V __attribute__((vector_size(16)));
 typedef int VI __attribute__((vector_size(16)));
-typedef float PT;
-#define VLANES 4
 #define VS(x) ((V){(float)(x), (float)(x), (float)(x), (float)(x)})
+#elif GMPC_VL == 8 && !defined(__aarch64__)
+/* k1-envelope opt-in: eight samples per vector (one VLEN-256 RVV register); per-sample arithmetic unchanged */
+typedef float V __attribute__((vector_size(32)));
+typedef int VI __attribute__((vector_size(32)));
+#define VS(x) ((V){(float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x)})
+#else
+#error GMPC_VL must be 4 (or 8 on non-aarch64 builds)
+#endif
+typedef float PT;
+#define VLANES GMPC_VL
 #if defined(__riscv_vector) && !defined(GMPC_RV_GENERIC_SEL)
 /* k1-envelope: GCC 14.3 (SpacemiT toolchain v1.1.2, RVV) miscompiles the generic bitwise select below when an operand is a
  * negated float: (VI)c & (VI)(-x) becomes a masked INTEGER negate (vneg.v ..., v0.t) of the float bits, so VABS(-3.5)
@@ -89,10 +101,10 @@ typedef float PT;
 #include <riscv_vector.h>
 static inline V v_sel_rvv(VI c, V a, V b)
 {
-    vbool32_t m = __riscv_vmsne_vx_i32m1_b32(__riscv_vle32_v_i32m1((const int *)&c, 4), 0, 4);
-    vfloat32m1_t r = __riscv_vmerge_vvm_f32m1(__riscv_vle32_v_f32m1((const float *)&b, 4), __riscv_vle32_v_f32m1((const float *)&a, 4), m, 4);
+    vbool32_t m = __riscv_vmsne_vx_i32m1_b32(__riscv_vle32_v_i32m1((const int *)&c, VLANES), 0, VLANES);
+    vfloat32m1_t r = __riscv_vmerge_vvm_f32m1(__riscv_vle32_v_f32m1((const float *)&b, VLANES), __riscv_vle32_v_f32m1((const float *)&a, VLANES), m, VLANES);
     V o;
-    __riscv_vse32_v_f32m1((float *)&o, r, 4);
+    __riscv_vse32_v_f32m1((float *)&o, r, VLANES);
     return o;
 }
 #define VSEL(c, a, b) v_sel_rvv((VI)(c), (V)(a), (V)(b))
@@ -114,7 +126,7 @@ static inline V v_sel_rvv(VI c, V a, V b)
 INL V v_sqrt(V x)
 {
     V r;
-    __riscv_vse32_v_f32m1((float *)&r, __riscv_vfsqrt_v_f32m1(__riscv_vle32_v_f32m1((const float *)&x, 4), 4), 4);
+    __riscv_vse32_v_f32m1((float *)&r, __riscv_vfsqrt_v_f32m1(__riscv_vle32_v_f32m1((const float *)&x, VLANES), VLANES), VLANES);
     return r;
 }
 INL V v_floor(V x)
@@ -130,8 +142,8 @@ INL V v_floor(V x)
 #define VFLOOR(x) v_floor(x)
 #define VABS(x) VSEL((x) < VS(0), -(x), x)
 #else
-INL V v_sqrt(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = sqrtf(x[i]); return r; }
-INL V v_floor(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = floorf(x[i]); return r; }
+INL V v_sqrt(V x) { V r = x; UNR for (int i = 0; i < VLANES; i++) r[i] = sqrtf(x[i]); return r; }
+INL V v_floor(V x) { V r = x; UNR for (int i = 0; i < VLANES; i++) r[i] = floorf(x[i]); return r; }
 #define VSQRT(x) v_sqrt(x)
 #define VMAX(a, b) VSEL((a) > (b), a, b)
 #define VMIN(a, b) VSEL((a) < (b), a, b)
@@ -379,7 +391,7 @@ INL H4 hmap(MAPT m, CP float *P, V x, V y)
 {
     H4 r;
 #ifdef GMPC_VEC
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < VLANES; i++) {
         float o[4];
         hmap1(m, P, x[i], y[i], o);
         r.x[i] = o[0]; r.y[i] = o[1]; r.z[i] = o[2]; r.w[i] = o[3];

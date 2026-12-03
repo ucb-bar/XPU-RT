@@ -1,5 +1,5 @@
 /* gmpc_cpu.c: CPU backend of gmpc: the same model source (gmpc_model.h) with V = 4 x float (GMPC_VEC, NEON on aarch64),
- * four samples per vector, samples split over cfg->cpu_threads threads (the caller's thread is thread 0), spin barriers
+ * four samples per vector (k1-envelope: -DGMPC_VL=8 = eight, opt-in, generic-vector / RVV builds only), samples split over cfg->cpu_threads threads (the caller's thread is thread 0), spin barriers
  * between the rollouts and the update (single-threaded, double accumulation). Env: GMPC_CPU_PIN=c0,c1,.. (pin threads). */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -81,7 +81,7 @@ static void fo_group(cpu *C, int n0)
     int K = g->HN + 1, NK = K * 12, H = g->H, N = g->N, nsub = g->c.nsub;
     const float *x0 = C->in->state;
     V Y[GMPC_MAXHN + 1][12];
-    for (int l = 0; l < 4; l++) {
+    for (int l = 0; l < VLANES; l++) {
         int n = n0 + l < N ? n0 + l : N;
         for (int j = 0; j < K; j++)
             for (int i = 0; i < 12; i++) {
@@ -136,7 +136,7 @@ static void fo_group(cpu *C, int n0)
             }
             racc += rl + rb;
         }
-        if (C->traj && n0 <= N && N < n0 + 4) {
+        if (C->traj && n0 <= N && N < n0 + VLANES) {
             int l = N - n0;
             float *o = C->traj + k * 37;
             for (int i = 0; i < 3; i++) { o[i] = B.p[i][l]; o[19 + i] = B.v[i][l]; o[22 + i] = B.w[i][l]; }
@@ -144,7 +144,7 @@ static void fo_group(cpu *C, int n0)
             for (int i = 0; i < 12; i++) { o[7 + i] = q[i][l]; o[25 + i] = qd[i][l]; }
         }
     }
-    for (int l = 0; l < 4; l++) if (n0 + l <= N) C->rew[n0 + l] = racc[l] / H;
+    for (int l = 0; l < VLANES; l++) if (n0 + l <= N) C->rew[n0 + l] = racc[l] / H;
 }
 
 static void srbd_group(cpu *C, int n0)
@@ -154,7 +154,7 @@ static void srbd_group(cpu *C, int n0)
     int K = g->HN + 1, NK = K * 12, H = g->H, N = g->N;
     const float *x0 = C->in->state;
     V Y[GMPC_MAXHN + 1][12];
-    for (int l = 0; l < 4; l++) {
+    for (int l = 0; l < VLANES; l++) {
         int n = n0 + l < N ? n0 + l : N;
         for (int j = 0; j < K; j++)
             for (int i = 0; i < 12; i++) {
@@ -181,14 +181,14 @@ static void srbd_group(cpu *C, int n0)
         for (int i = 0; i < 12; i++) pv[i] = VS(C->in->feet[12 * k + i]);
         srbd_step(P, &S, f, pv, VS(P[GP_DT]));
         racc += srbd_reward(P, &S, f);
-        if (C->traj && n0 <= N && N < n0 + 4) {
+        if (C->traj && n0 <= N && N < n0 + VLANES) {
             int l = N - n0;
             float *o = C->traj + k * 13;
             for (int i = 0; i < 3; i++) { o[i] = S.p[i][l]; o[7 + i] = S.v[i][l]; o[10 + i] = S.w[i][l]; }
             for (int i = 0; i < 4; i++) o[3 + i] = S.q[i][l];
         }
     }
-    for (int l = 0; l < 4; l++) if (n0 + l <= N) C->rew[n0 + l] = racc[l] / H;
+    for (int l = 0; l < VLANES; l++) if (n0 + l <= N) C->rew[n0 + l] = racc[l] / H;
 }
 
 /* idle-opt (heterogeneous sharding): worker id runs groups [ng * cw[id], ng * cw[id + 1]); cw from GMPC_CPU_W =
@@ -199,7 +199,7 @@ static void run_part(cpu *C, int id)
     int ng = C->gb - C->ga;
     int a = C->ga + (int)lround(ng * C->cw[id]), b = C->ga + (int)lround(ng * C->cw[id + 1]);
     const double t0 = C->wn[id] >= 0 ? gmpc_now_ms() : 0;
-    for (int i = a; i < b; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, 4 * i);
+    for (int i = a; i < b; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, VLANES * i);
     const double dt = gmpc_now_ms() - t0;
     C->wlast[id] = dt;
     C->wt[id] += dt; C->wn[id]++;
@@ -209,7 +209,7 @@ static void run_part(cpu *C, int id)
 static void group_range(void *arg, int i0, int i1)
 {
     cpu *C = arg;
-    for (int i = i0; i < i1; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, 4 * i);
+    for (int i = i0; i < i1; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, VLANES * i);
 }
 
 static long futex(atomic_int *a, int op, int v) { return syscall(SYS_futex, (int *)a, op, v, NULL, NULL, 0); }
@@ -334,7 +334,7 @@ static int cpu_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     for (int it = 0; it < nd; it++) {
         C->it = it;
         C->traj = it == nd - 1 ? out->traj : NULL;
-        if (C->par) C->par(C->pctx, (g->N + 1 + 3) / 4, group_range, C);   /* same groups, same arithmetic */
+        if (C->par) C->par(C->pctx, (g->N + VLANES) / VLANES, group_range, C);   /* same groups, same arithmetic */
         else team_run(C);
         gmpc_update(g, C->rew, C->Ys, C->Yb, &rmean);
     }
@@ -369,7 +369,7 @@ static void cpu_close(struct gmpc *g)
     cpu *C = g->impl;
     if (C) {
         if (getenv("GMPC_CPU_TIMES") && !C->par) {
-            int ng = (g->N + 1 + 3) / 4;
+            int ng = (g->N + VLANES) / VLANES;
             printf("GMPC_CPU_TIMES");
             for (int i = 0; i < C->nt; i++)
                 printf(" w%d:groups=%d,mean=%.3f,max=%.3f", i, (int)(lround(ng * C->cw[i + 1]) - lround(ng * C->cw[i])),
@@ -404,12 +404,12 @@ gmpc *gmpc_cpu_open(const gmpc_cfg *c)
     C->g = g;
     C->nt = c->cpu_threads < 1 ? 1 : (c->cpu_threads > 16 ? 16 : c->cpu_threads);
     C->spin_ns = getenv("GMPC_CPU_SPIN_US") ? (long)(atof(getenv("GMPC_CPU_SPIN_US")) * 1e3) : -1;
-    C->ga = 0; C->gb = (c->nsample + 1 + 3) / 4;
+    C->ga = 0; C->gb = (c->nsample + VLANES) / VLANES;
     if (gmpc_common_init(g, c)) { C->nt = 1; cpu_close(g); return NULL; }
     size_t N1 = c->nsample + 1, NK = (size_t)(c->hnode + 1) * 12;
     C->maps = calloc((size_t)c->map_n * c->map_n * 8, 4);
-    C->Ys = calloc(N1 + 4, NK * 4);
-    C->rew = calloc(N1 + 4, 4);
+    C->Ys = calloc(N1 + VLANES, NK * 4);
+    C->rew = calloc(N1 + VLANES, 4);
     C->Yb = calloc(NK, 4);
     {
         double w[16], tot = 0;
