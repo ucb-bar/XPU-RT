@@ -282,13 +282,23 @@ void gmpc_cpu_split_begin(struct gmpc *g, const gmpc_input *in)
     C->in = in;
     if (g->c.model == GMPC_FULL) make_maps(in->patch, g->c.map_n, g->c.map_res, C->maps);
 }
-/* groups [g0, g1) of iteration it around the nodes Yb (rows 4 g0 .. of rew / Ys); traj: the mean sample's trajectory */
+/* vq-integ2: groups [ga + i0, ga + i1) of the current split range (external fork-join body) */
+static void group_range_split(void *arg, int i0, int i1)
+{
+    cpu *C = arg;
+    group_range(C, C->ga + i0, C->ga + i1);
+}
+/* groups [g0, g1) of iteration it around the nodes Yb (rows 4 g0 .. of rew / Ys); traj: the mean sample's trajectory.
+ * vq-integ2: with an external fork-join (gmpc_cpu_set_par, e.g. the walker team) the range is split over it instead of
+ * the own workers (every group independent: same bytes for any partition) */
 void gmpc_cpu_split_run(struct gmpc *g, const float *Yb, int it, int g0, int g1, float *traj)
 {
     cpu *C = g->impl;
     memcpy(C->Yb, Yb, (g->HN + 1) * 48);
     C->it = it; C->traj = traj; C->ga = g0; C->gb = g1;
-    if (g1 > g0) team_run(C);
+    if (g1 <= g0) return;
+    if (C->par) C->par(C->pctx, g1 - g0, group_range_split, C);
+    else team_run(C);
 }
 void gmpc_cpu_set_spin(struct gmpc *g, double us)
 {
@@ -378,8 +388,10 @@ static void cpu_close(struct gmpc *g)
 /* vq-integ: run each iteration's sample groups through par (n groups of four samples, body(arg, i0, i1) over any split)
  * instead of the backend's own workers; open the handle with cpu_threads 1 so no spinning workers exist. Every sample's
  * rollout is independent and the update is serial, so the plan is byte-identical for any split. */
+void gmpc_split_set_par(gmpc *g, gmpc_par_fn par, void *pctx);
 void gmpc_cpu_set_par(gmpc *g, gmpc_par_fn par, void *pctx)
 {
+    if (g->c.backend == GMPC_SPLIT) { gmpc_split_set_par(g, par, pctx); return; }   /* vq-integ2: the split's CPU half */
     cpu *C = g->impl;
     C->par = par; C->pctx = pctx;
 }

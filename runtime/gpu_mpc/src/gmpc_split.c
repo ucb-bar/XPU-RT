@@ -12,7 +12,9 @@
  * The CPU team spins GMPC_CPU_SPIN_US (default 2000 here) for the next job, then sleeps on a futex; the plan start wakes it.
  * GMPC_SPLIT_PROXY=cpu: the GPU launch / poll runs on a proxy thread pinned to that CPU (as the walker's GPU proxies on
  * CPUs 6-7) instead of the caller (worker 0 of the CPU team); the proxy spins between jobs of a plan and sleeps (bounded
- * spin, GMPC_SPLIT_PROXY_SPIN_US, default 3000) between plans.
+ * spin, GMPC_SPLIT_PROXY_SPIN_US, default 3000) between plans; GMPC_SPLIT_PROXY_FIFO=prio runs it SCHED_FIFO (vq-integ2).
+ * vq-integ2: gmpc_cpu_set_par on a split handle runs the CPU half's groups over that fork-join (the XPU-RT walker's team)
+ * instead of the own workers (open with cpu_threads 1); same groups and arithmetic, so the same plan bytes.
  * GMPC_SPLIT_STATS=1: per-iteration time breakdown at close. Numerics: GPU and CPU rewards of a sample differ at the fp32
  * level (fast-math OpenCL vs NEON FMA), so a split plan matches neither single-device plan bit for bit; with ng = 0 it is
  * the CPU backend's plan byte for byte. */
@@ -24,6 +26,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include "gmpc_int.h"
 #include "gmpc_idx.h"
 
@@ -43,9 +48,12 @@ typedef struct {
     /* proxy */
     int proxy, proxy_on;
     pthread_t pth;
-    atomic_int pgo, pdone, pquit;
+    atomic_int pgo, pdone, pquit, psleep;
     const gmpc_input *pin; const float *pYb; int pit, png, pfirst, perr, pfb; void *pev; double penq, pseen;
     long pspin_ns;
+    int pfifo;
+    double wspin_ms;            /* vq-integ2: bounded spin of the master's wait for the GPU half, then 20 us sleeps */
+    long nslept;
 } split;
 
 static void proxy_job(split *S)
@@ -62,17 +70,31 @@ static void proxy_job(split *S)
     S->pseen = gmpc_now_ms();
 }
 
+static void pfutex(atomic_int *a, int op, int v) { syscall(SYS_futex, (int *)a, op, v, NULL, NULL, 0); }
+
 static void *proxy_main(void *arg)
 {
     split *S = arg;
     if (S->proxy >= 0) { cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(S->proxy, &cs); pthread_setaffinity_np(pthread_self(), sizeof cs, &cs); }
+    if (S->pfifo > 0) {         /* vq-integ2: the walker's --fifo priority for the proxy (read at open) */
+        struct sched_param sp = {.sched_priority = S->pfifo};
+        if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp)) fprintf(stderr, "gmpc: split proxy: SCHED_FIFO %d refused\n", sp.sched_priority);
+    }
     int seen = 0;
     for (;;) {
         double tend = gmpc_now_ms() + S->pspin_ns * 1e-6;
         int gen, k = 0;
         while ((gen = atomic_load_explicit(&S->pgo, memory_order_acquire)) == seen) {
             if (atomic_load(&S->pquit)) return NULL;
-            if (++k == 64) { k = 0; if (gmpc_now_ms() > tend) { struct timespec ts = {0, 50000}; nanosleep(&ts, NULL); } }
+            if (++k == 64) {    /* vq-integ2: past the spin budget, sleep on a futex (was a 50 us nanosleep poll) */
+                k = 0;
+                if (gmpc_now_ms() > tend) {
+                    atomic_store(&S->psleep, 1);
+                    if (atomic_load(&S->pgo) == seen && !atomic_load(&S->pquit)) pfutex(&S->pgo, FUTEX_WAIT_PRIVATE, seen);
+                    atomic_store(&S->psleep, 0);
+                    tend = gmpc_now_ms() + S->pspin_ns * 1e-6;      /* woken (job or prewake): a fresh spin budget */
+                }
+            }
         }
         seen = gen;
         if (atomic_load(&S->pquit)) return NULL;
@@ -131,7 +153,8 @@ static int split_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
         int seq = 0, pg = 0;
         if (ng > 0 && S->proxy_on) {          /* hand the launch + poll to the proxy */
             S->pin = in; S->pYb = Yb; S->pit = it; S->png = ng; S->pfirst = it == 0; S->pev = NULL;
-            pg = atomic_fetch_add_explicit(&S->pgo, 1, memory_order_acq_rel) + 1;
+            pg = atomic_fetch_add(&S->pgo, 1) + 1;
+            if (atomic_load(&S->psleep)) pfutex(&S->pgo, FUTEX_WAKE_PRIVATE, 1);
         } else if (ng > 0) seq = gmpc_gpu_split_iter(S->gg, Yb, in->seed, it, ng, &ev[it]);
         if (seq < 0) return -1;
         double tb = gmpc_now_ms();
@@ -140,7 +163,13 @@ static int split_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
         gmpc_cpu_split_run(S->gc, Yb, it, ng / 4, ngr, it == nd - 1 ? out->traj : NULL);
         double tc = gmpc_now_ms();
         if (ng > 0 && S->proxy_on) {
-            while (atomic_load_explicit(&S->pdone, memory_order_acquire) != pg) ;
+            /* vq-integ2: bounded spin, then 20 us sleeps: an unbounded spin of a SCHED_FIFO team master (the walker) on
+             * an A78C starved a kernel worker the GPU submission needed until RT throttling (0.9-1.9 s stalls of the GPU
+             * half's queued -> start in 4 of ~30 walker runs) */
+            double tw = gmpc_now_ms() + S->wspin_ms; int kk = 0, sl = 0;
+            while (atomic_load_explicit(&S->pdone, memory_order_acquire) != pg)
+                if (++kk == 64) { kk = 0; if (gmpc_now_ms() > tw) { struct timespec ts = {0, 20000}; nanosleep(&ts, NULL); sl = 1; } }
+            S->nslept += sl;
             if (S->perr) return -1;
             S->nfb += S->pfb; ev[it] = S->pev; gYs = S->gYs; S->s_penq += S->penq;
         } else if (ng > 0) { S->nfb += gmpc_gpu_split_wait(S->gg, seq, &grew, &gYs); memcpy(S->crew, grew, (size_t)ng * 4); }
@@ -193,10 +222,24 @@ static int split_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
     return 0;
 }
 
+/* vq-integ2: the CPU half's sample groups over an external fork-join (the XPU-RT walker's team; open with cpu_threads 1) */
+void gmpc_split_set_par(struct gmpc *g, gmpc_par_fn par, void *pctx)
+{
+    split *S = g->impl;
+    gmpc_cpu_set_par(S->gc, par, pctx);
+}
+/* vq-integ2: the GPU share of the next plans (fixed ng) */
+int gmpc_split_ng(const struct gmpc *g)
+{
+    const split *S = g->impl;
+    return S->ng;
+}
+
 void gmpc_split_prewake(struct gmpc *g)
 {
     split *S = g->impl;
     gmpc_cpu_split_wake(S->gc);
+    if (S->proxy_on && atomic_load(&S->psleep)) pfutex(&S->pgo, FUTEX_WAKE_PRIVATE, 1);   /* vq-integ2: the proxy spins again */
 }
 
 static int split_last(struct gmpc *g, float *rew, float *Ys)
@@ -217,15 +260,15 @@ static void split_close(struct gmpc *g)
     if (S) {
         if (S->stats && S->nit) {
             double n = (double)S->nit;
-            printf("GMPC_SPLIT plans=%ld iters=%ld ng_final=%d ng_min=%ld ng_max=%ld fixed=%d rg=%.2f rc=%.2f fallbacks=%ld | per iteration ms: "
+            printf("GMPC_SPLIT plans=%ld iters=%ld ng_final=%d ng_min=%ld ng_max=%ld fixed=%d rg=%.2f rc=%.2f fallbacks=%ld slept_waits=%ld | per iteration ms: "
                    "proxy=%d proxy_enq=%.3f iter=%.3f it0=%.3f itn=%.3f enq=%.3f maps=%.3f cpu=%.3f wait=%.3f upd=%.3f gpu_pre=%.3f gpu_dev=%.3f gpu_ready=%.3f sync=%.3f gpu_idle=%.3f | plan=%.3f\n",
-                   S->nplan, S->nit, S->ng, S->ngmin_seen, S->ngmax_seen, S->fixed, S->rg, S->rc, S->nfb,
+                   S->nplan, S->nit, S->ng, S->ngmin_seen, S->ngmax_seen, S->fixed, S->rg, S->rc, S->nfb, S->nslept + gmpc_gpu_split_nslept(S->gg),
                    S->proxy_on ? S->proxy : -1, S->s_penq / n, S->s_iter / n, S->n_it0 ? S->s_it0 / S->n_it0 : 0, S->n_itn ? S->s_itn / S->n_itn : 0, S->s_enq / n, S->s_maps / n,
                    S->s_cpu / n, S->s_wait / n, S->s_upd / n, S->s_pre / n, S->s_dev / n, S->s_ready / n, S->s_sync / n, S->s_gidle / n,
                    S->s_wall / S->nplan);
             fflush(stdout);
         }
-        if (S->proxy_on) { atomic_store(&S->pquit, 1); atomic_fetch_add(&S->pgo, 1); pthread_join(S->pth, NULL); }
+        if (S->proxy_on) { atomic_store(&S->pquit, 1); atomic_fetch_add(&S->pgo, 1); pfutex(&S->pgo, FUTEX_WAKE_PRIVATE, 1); pthread_join(S->pth, NULL); }
         if (S->gg) gmpc_close(S->gg);
         if (S->gc) gmpc_close(S->gc);
         free(S);
@@ -255,6 +298,7 @@ gmpc *gmpc_split_open(const gmpc_cfg *c)
     S->q = (S->q + 3) / 4 * 4;
     S->ngmax = 4 * (ngr - 1);               /* the CPU keeps at least the last group (it holds the mean sample N) */
     S->alpha = (e = getenv("GMPC_SPLIT_ALPHA")) ? atof(e) : 0.3;
+    S->wspin_ms = ((e = getenv("GMPC_SPLIT_SPINWAIT_US")) ? atof(e) : 1000) * 1e-3;
     S->stats = (e = getenv("GMPC_SPLIT_STATS")) && atoi(e);
     if ((e = getenv("GMPC_SPLIT_NG"))) {
         S->fixed = 1;
@@ -266,9 +310,12 @@ gmpc *gmpc_split_open(const gmpc_cfg *c)
     if ((e = getenv("GMPC_SPLIT_PROXY")) && *e) {
         S->proxy = atoi(e);
         S->pspin_ns = (long)(((e = getenv("GMPC_SPLIT_PROXY_SPIN_US")) ? atof(e) : 3000) * 1e3);
+        S->pfifo = (e = getenv("GMPC_SPLIT_PROXY_FIFO")) ? atoi(e) : 0;
         if (pthread_create(&S->pth, NULL, proxy_main, S)) goto fail;
         S->proxy_on = 1;
     }
+    /* vq-integ2: the flag poll spins on the proxy (its own A55, SCHED_OTHER), bounded on the inline master */
+    gmpc_gpu_split_wspin(S->gg, S->proxy_on ? -1 : S->wspin_ms);
     return g;
 fail:
     split_close(g);

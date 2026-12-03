@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "gmpc_int.h"
 #include "gmpc_idx.h"
 #include "gmpc_model_h.h"      /* static const char gmpc_model_h_src[] (generated) */
@@ -27,7 +28,8 @@ typedef struct {
     cl_kernel kroll, kupd, kmaps;
     cl_mem Pb, x0, patch, img, imgb, Yb[2], Bm, sig, Ys, rew, traj, part, cnt, hout, con, pf;
     float *hp, *tp;                     /* persistently mapped host-visible outputs (hout: nodes | info | flag; traj) */
-    int seq; long nflag_fallback;
+    int seq; long nflag_fallback, nslept;
+    double wspin_ms;            /* vq-integ2: split flag poll: spin budget before 20 us sleeps (< 0: spin only) */
     int prof; double pt[3]; long pn;
     int ilp2;     /* GMPC_PROF=1: summed kernel times (maps, rollouts, updates) and plans */
     size_t groll, lroll, gupd, lupd, gmaps;
@@ -200,6 +202,8 @@ int gmpc_gpu_split_iter(struct gmpc *g, const float *Yb, unsigned seed, int it, 
 }
 
 /* poll the flag; rew / Ys: the mapped host-visible arrays (rows [0, ng) valid). 0 ok, 1 = fell back to clFinish */
+long gmpc_gpu_split_nslept(struct gmpc *g) { return ((gpu *)g->impl)->nslept; }
+void gmpc_gpu_split_wspin(struct gmpc *g, double ms) { ((gpu *)g->impl)->wspin_ms = ms; }
 int gmpc_gpu_split_wait(struct gmpc *g, int seqv, const float **rew, const float **Ys)
 {
     gpu *G = (gpu *)g->impl;
@@ -208,7 +212,15 @@ int gmpc_gpu_split_wait(struct gmpc *g, int seqv, const float **rew, const float
     /* GMPC_SPLIT_WAIT: 0 the flag only (other work-groups' lines can still be in flight: measured), 1 spin on the
      * rollout event's status, 2 the flag then the event status, 3 clFinish */
     if (G->swait == 0 || G->swait == 2)
-        while (*G->sfp != seqv) if (gmpc_now_ms() > tl) { G->nflag_fallback++; clFinish(G->q); fb = 1; break; }
+    {   /* vq-integ2: bounded spin (GMPC_SPLIT_SPINWAIT_US, default 1000), then 20 us sleeps (the inline poller is the
+         * walker's SCHED_FIFO team master: an unbounded spin can starve a kernel worker the submission needs) */
+        double tw = gmpc_now_ms() + (G->wspin_ms < 0 ? 1e12 : G->wspin_ms); int kk = 0, sl = 0;   /* < 0: spin (proxy) */
+        while (*G->sfp != seqv) {
+            if (gmpc_now_ms() > tl) { G->nflag_fallback++; clFinish(G->q); fb = 1; break; }
+            if (++kk == 64) { kk = 0; if (gmpc_now_ms() > tw) { struct timespec ts = {0, 20000}; nanosleep(&ts, NULL); sl = 1; } }
+        }
+        G->nslept += sl;
+    }
     if (G->swait == 1 || G->swait == 2) {
         cl_int st = CL_QUEUED;
         while (st != CL_COMPLETE) clGetEventInfo(G->slast, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof st, &st, NULL);
