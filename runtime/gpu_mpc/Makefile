@@ -38,15 +38,15 @@ build/gmpc_bench: tools/gmpc_bench.c build/libgmpc.a
 build/gmpc_bench_cpu: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
 	mkdir -p build && $(CC) $(CFLAGS) -DGMPC_NO_GPU -Isrc -o $@ tools/gmpc_bench.c build/o/gmpc_cpu.o src/gmpc_common.c -lpthread -lm
 # SpacemiT K1 (X60, riscv64; k1-envelope): static CPU-only benches, cross-compiled on the host.
-#   make k1 CROSS=<riscv64 glibc prefix>  -> build/k1/gmpc_bench_cpu_rvv    (GCC generic vectors -> RVV, VLEN 256)
+#   make k1 CROSS=<riscv64 glibc prefix>  -> build/k1/gmpc_bench_cpu_rvv    (GCC generic vectors -> RVV, eight samples per
+#                                            vector = one VLEN-256 register: 1.3-1.4x over four, plan bytes identical)
 #                                            build/k1/gmpc_bench_cpu_scalar (rv64gc: the same source, vectors lowered to scalar)
+#   other variants: build/k1/gmpc_bench_cpu_rvv4 (four samples per vector, as NEON), _rvv4t (+ -mtune=spacemit-x60: slower)
 CROSS ?= riscv64-unknown-linux-gnu-
-K1_rvv := -march=rv64gcv_zvfh_zvl256b -mabi=lp64d
+K1_rvv4 := -march=rv64gcv_zvfh_zvl256b -mabi=lp64d
+K1_rvv4t := $(K1_rvv4) -mtune=spacemit-x60
+K1_rvv := $(K1_rvv4) -DGMPC_VL=8
 K1_scalar := -march=rv64gc -mabi=lp64d
-# opt-in variants (same plan bytes): make build/k1/gmpc_bench_cpu_{rvvt,rvv8,rvv8t} (t = -mtune=spacemit-x60, 8 = GMPC_VL 8)
-K1_rvvt := $(K1_rvv) -mtune=spacemit-x60
-K1_rvv8 := $(K1_rvv) -DGMPC_VL=8
-K1_rvv8t := $(K1_rvv) -mtune=spacemit-x60 -DGMPC_VL=8
 k1: build/k1/gmpc_bench_cpu_rvv build/k1/gmpc_bench_cpu_scalar
 build/k1/gmpc_bench_cpu_%: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
 	mkdir -p build/k1 && $(CROSS)gcc $(CFLAGS) $(K1_$*) -ffp-contract=fast -DGMPC_VEC -DGMPC_NO_GPU -Isrc -c src/gmpc_cpu.c -o build/k1/gmpc_cpu_$*.o
