@@ -13,12 +13,15 @@
  * missing.
  *
  *   xw_interp_<target> mm --models MODELS.txt --tables T1.txt[,T2.txt...] --out OUTPREFIX [--fifo PRIO] [--shed 0|1]
- *           [--shed-class NODE:CLASS,...] [--spin-us 20] [--team-spin-us 200] [--grace-s 5] [--optime] [--units]
+ *           [--shed-class NODE:CLASS,...] [--defer 0|1] [--event NODE,...] [--event-deadline-ms 5000] [--spin-us 20] [--team-spin-us 200] [--grace-s 5] [--optime] [--units]
  *           [--platform k3|vq] ...
  *
  * Shedding (Q566, DESIGN.md "Shedding"): --shed defaults to 1 on --platform vq (0 elsewhere, as before). Shed classes:
  * --shed-class, else a models-file line `shed NAME CLASS` (after the model line), else 0 (protected) for diffusion
  * students and MPC models (ddpm / hddpm / gddpm / qddpm / gmpc), else the walker core's rate-monotonic rank.
+ * Deferral and events (DESIGN.md 2.3b / 2.3c): --defer defaults to 1 on --platform vq (Q576); event work = --event
+ * NODE,..., models-file `event NAME ...` lines (node or model names) and every asr model; never shed, carried across
+ * tables, fails explicitly (status 4) after --event-deadline-ms.
  *
  * Models file and table format: as the legacy interpreter walker (see runtime/walker/DESIGN.md); every flag of the legacy interpreter walker is accepted with the same
  * meaning, and the outputs (OUTPREFIX.<i>.csv, .stat0/.stat1, RESULT / MMSTAT / MMMODEL / OPTIME lines, --dump files)
@@ -1686,6 +1689,26 @@ static int ex_shed_class(void *c, int model)
     const int t = g_models[model].type;
     return t == MT_DDPM || t == MT_HDDPM || t == MT_GDDPM || t == MT_QDDPM || t == MT_GMPC ? 0 : -1;
 }
+/* events: models-file `event NAME` lines (table node or model name, without @K) and every asr model */
+static char g_event_name[MM_MAXM][32];
+static int g_nevent;
+static _Atomic int g_event_fails;
+static int ex_is_event(void *c, int model, const char *node)
+{
+    (void)c;
+    char nm[48];
+    snprintf(nm, sizeof nm, "%s", g_models[model].name);
+    if (strchr(nm, '@')) *strchr(nm, '@') = 0;
+    for (int i = 0; i < g_nevent; i++)
+        if (!strcmp(g_event_name[i], nm) || !strcmp(g_event_name[i], node)) return 1;
+    return g_models[model].type == MT_ASR;
+}
+/* events: the robot layer's hook (stub): count the failed commands; EVENTFAIL line at the end of the run */
+static void ex_event_failed(void *c, int model, int node, int inst, int epoch)
+{
+    (void)c; (void)model; (void)node; (void)inst; (void)epoch;
+    atomic_fetch_add_explicit(&g_event_fails, 1, memory_order_relaxed);
+}
 static int ex_model_for_kind(void *c, int model, char letter)
 {   /* MODEL@K for this kind if loaded, else MODEL */
     (void)c;
@@ -2192,7 +2215,9 @@ int mbpi_mm_main(int argc, char **argv)
     cfg.team_dyn = atoi(mbpi_argval(argc, argv, "--team-dyn", vq ? "1" : "0"));
     g_fifo = cfg.fifo = atoi(mbpi_argval(argc, argv, "--fifo", "0"));
     cfg.shed = atoi(mbpi_argval(argc, argv, "--shed", vq ? "1" : "0"));   /* Q566: on by default on the VENTUNO Q */
-    cfg.defer = atoi(mbpi_argval(argc, argv, "--defer", "0"));           /* vq-rt-gantt-hs: opt-in (DESIGN.md "Deferral") */
+    cfg.defer = atoi(mbpi_argval(argc, argv, "--defer", vq ? "1" : "0"));  /* Q576: on by default on the VENTUNO Q (DESIGN.md "Deferral") */
+    cfg.event_nodes = mbpi_argval(argc, argv, "--event", NULL);           /* DESIGN.md "Events" (+ models-file `event NAME`, asr models) */
+    cfg.event_deadline_ns = (int64_t)(atof(mbpi_argval(argc, argv, "--event-deadline-ms", "5000")) * 1e6);
     cfg.shed_classes = mbpi_argval(argc, argv, "--shed-class", NULL);
 #ifdef XK_HTP
     g_fb_cpu = atoi(mbpi_argval(argc, argv, "--htp-fb-cpu", "-1"));
@@ -2251,6 +2276,15 @@ int mbpi_mm_main(int argc, char **argv)
                 printf("MMDC %s mode=%d ops=%s\n", nm, mode, ops[0] ? ops : "all");
                 continue;
             }
+            if (!strncmp(line, "event ", 6)) {         /* events: event NAME ... (table node or model names; DESIGN.md "Events") */
+                char *sv = NULL;
+                for (char *t = strtok_r(line + 6, " \t\n", &sv); t; t = strtok_r(NULL, " \t\n", &sv)) {
+                    if (g_nevent == MM_MAXM) die("too many event names", mf);
+                    snprintf(g_event_name[g_nevent++], sizeof g_event_name[0], "%s", t);
+                    printf("MMEVENT %s\n", t);
+                }
+                continue;
+            }
             if (!strncmp(line, "shed ", 5)) {          /* Q566: shed NAME CLASS (0 protected, >= 1 sheddable, higher first) */
                 char nm[32];
                 int cls;
@@ -2287,6 +2321,8 @@ int mbpi_mm_main(int argc, char **argv)
         .after_prepare = ex_after_prepare, .cut_unsafe = ex_cut_unsafe, .run = ex_run,
         .table_report = ex_table_report, .team_prewake_ns = ex_team_prewake_ns, .team_prewake = ex_team_prewake,
         .shed_class = ex_shed_class,
+        .is_event = ex_is_event,
+        .event_failed = ex_event_failed,
 #ifdef XK_HTP
         .release_wait = ex_release_wait,
 #endif
@@ -2350,6 +2386,7 @@ int mbpi_mm_main(int argc, char **argv)
         g_pwr_idle_w = pwr_stop();
     }
     const int rc = xw_run(tabs, ntab, &ex, &g_pf, &cfg, &hk);
+    printf("EVENTFAIL commands_failed=%d\n", atomic_load(&g_event_fails));
     if (rc) return rc;
     if (g_power) {              /* the measured window of the last gated table */
         const double Hs = tabs[ntab - 1]->d->hyper_ms / 1e3;

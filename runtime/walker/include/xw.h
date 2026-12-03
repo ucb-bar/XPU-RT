@@ -151,6 +151,11 @@ typedef struct xw_exec {
      * returns the models file's `shed NAME CLASS`, else 0 for diffusion students and MPC (ddpm / hddpm / gddpm / qddpm /
      * gmpc models), else -1. NULL: every node -1. */
     int (*shed_class)(void *ctx, int model);
+    /* events (optional): is this table node one-shot event work (DESIGN.md "Events")? (node name, its model) */
+    int (*is_event)(void *ctx, int model, const char *node);
+    /* events (optional): an event job failed explicitly (its per-command deadline expired, or a team event found no
+     * slot); called from the walker thread, keep it short (a robot layer hook; the plan interpreter counts) */
+    void (*event_failed)(void *ctx, int model, int node, int inst, int epoch);
 } xw_exec;
 
 /* ---- run state --------------------------------------------------------------------------------------------------- */
@@ -163,6 +168,7 @@ typedef struct {
     int model, kind, team, impl;
     int64_t start_ns, rem_ns, dl_ns;    /* start_ms / rem_ms / dl_ms * 1e6, as the legacy interpreter walker computed them */
     int64_t dur_ns;                     /* dur_ms * 1e6 (shedding) */
+    int64_t rel_ns;                     /* rel_ms * 1e6 (event deadline anchor) */
     int64_t prot_ns;                    /* shedding: the entry may start no later than base + prot_ns - dur_ns, or a
                                            later entry of a lower class on its master's list would start after its
                                            latest start (dl - rem); INT64_MAX = none */
@@ -183,7 +189,11 @@ typedef struct xw_table {
     xw_rec *rec[XW_MAXW];               /* per walker slot, preallocated: masters x epochs */
     int nrec[XW_MAXW], caprec[XW_MAXW];
     int *ncls;                          /* per node: shed class (0 protected, >= 1 sheddable, higher first) */
-    _Atomic uint32_t ndefer;            /* vq-rt-gantt-hs: entries deferred past a not-ready cross-list dependency (--defer) */
+    _Atomic uint32_t ndefer;            /* entries set aside (--defer; DESIGN.md "Deferral") */
+    _Atomic uint32_t ncarry;            /* event entries carried past the end of this table into later epochs */
+    uint8_t *evt;                       /* per node: one-shot event work (never shed; DESIGN.md "Events") */
+    _Atomic uint32_t *nfail;            /* per node: event jobs failed (status 4) */
+    _Atomic uint32_t evfail;            /* epoch + 1 of this table's last failed command (its later event entries fail too) */
     _Atomic uint32_t *nprot;            /* per node: jobs shed to protect a lower-class entry (a subset of the status 2
                                            records; the SHED report line) */
 } xw_table;
@@ -198,11 +208,13 @@ typedef struct xw_config {
                                            list past its latest start; a protected job (class 0) only once its
                                            deadline has passed. The plan interpreter defaults it on for --platform vq */
     const char *shed_classes;           /* "NODE:CLASS,..." overrides the executor's / default shed classes */
-    int defer;                          /* vq-rt-gantt-hs (with shed): a sheddable entry (class >= 1, not a team entry)
-                                           whose same-epoch dependency is not done when the walker reaches it is set
-                                           aside instead of holding the list; it runs once ready, in an idle gap that
-                                           ends before the next gated entry, or at the end of the list (DESIGN.md
-                                           "Deferral") */
+    int defer;                          /* (with shed) a sheddable entry (class >= 1, not a team entry) whose same-epoch
+                                           dependency is not done when the walker reaches it is set aside instead of
+                                           holding the list; it runs once ready, in an idle gap that ends before the next
+                                           gated entry, or at the end of the list (DESIGN.md "Deferral"). The plan
+                                           interpreter defaults it on for --platform vq */
+    const char *event_nodes;            /* "NODE,..." one-shot event work (DESIGN.md "Events"), besides the executor's */
+    int64_t event_deadline_ns;          /* event work fails explicitly (status 4) if not started by base + rel + this (5 s) */
     int team_dyn;                       /* dynamic fork split */
     int64_t spin_ns;                    /* dependency / session spin before sleeping (20 us) */
     int64_t team_spin_ns;               /* fork / join spin before sleeping (200 us) */
