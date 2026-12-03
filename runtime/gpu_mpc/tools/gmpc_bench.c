@@ -18,6 +18,7 @@
 #include <pthread.h>
 #include "gmpc.h"
 #include "gmpc_idx.h"
+#include "../../k3_place.h"
 
 
 /* standing Go1 (MuJoCo, planner model, settled 1 s at the home targets) */
@@ -39,7 +40,7 @@ static float *readf(const char *fn, size_t *n)
     return p;
 }
 
-int main(int argc, char **argv)
+__attribute__((noinline)) static int bench_main(int argc, char **argv)
 {
     int model = GMPC_FULL, backend = GMPC_GPU, Ns[32] = {1024}, nN = 1, Hs[32] = {16}, nH = 1, Ds[32] = {2}, nD = 1;
     int nsub = -1, hn = 4, iters = 50, warm = 5, wait = 3, threads = 4, rough = 0;
@@ -106,7 +107,7 @@ int main(int argc, char **argv)
             gmpc *g = gmpc_open(&c);
             if (!g) { printf("GMPC_FAIL open N=%d H=%d\n", c.nsample, c.horizon); return 3; }
             double open_ms = now_ms() - to;
-            if (pin >= 0) { cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(pin, &cs); if (sched_setaffinity(0, sizeof cs, &cs)) perror("pin"); }
+            (void)pin;                                         /* placed before bench_main (main below) */
             if (fifo > 0) { struct sched_param sp = {.sched_priority = fifo}; if (sched_setscheduler(0, SCHED_FIFO, &sp)) perror("fifo"); }
             gmpc *gw = NULL;                                   /* vq-concurrent: warm handle (tiny plan) */
             float wnodes[(GMPC_MAXHN + 1) * 12], wu0[12];
@@ -256,4 +257,29 @@ int main(int argc, char **argv)
             gmpc_close(g);
         }
     return 0;
+}
+
+/* --pin CPU (k3-rocky): the bench body runs on a thread that places itself on CPU first (k3_place.h), so it can be an
+ * A100 CPU of the K3 (the thread registers its own TID); main only parses --pin, stays where it is and joins. */
+typedef struct { int argc; char **argv; int cpu, rc; } bench_arg;
+static void *bench_thread(void *a_)
+{
+    bench_arg *a = a_;
+    if (k3_place_self(a->cpu)) { a->rc = 4; return NULL; }
+    a->rc = bench_main(a->argc, a->argv);
+    return NULL;
+}
+int main(int argc, char **argv)
+{
+    int cpu = -1;
+    for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--pin")) cpu = atoi(argv[i + 1]);
+    if (cpu < 0) return bench_main(argc, argv);
+    bench_arg a = {argc, argv, cpu, 0};
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, 64u << 20);
+    pthread_t th;
+    if (pthread_create(&th, &at, bench_thread, &a)) { perror("pthread_create"); return 4; }
+    pthread_join(th, NULL);
+    return a.rc;
 }

@@ -45,11 +45,12 @@ build/gmpc_bench_cpu: tools/gmpc_bench.c build/o/gmpc_cpu.o src/gmpc_common.c $(
 K3CC = $(CROSS)gcc
 K3VEC ?= -march=rv64gcv_zfh_zvfh -mabi=lp64d
 K3DEF ?=
+K3PL = -DK3_AI_CPU_FIRST=8
 k3: build_k3/gmpc_bench_cpu
-build_k3/o/gmpc_cpu.o: src/gmpc_cpu.c $(HDR)
-	mkdir -p build_k3/o && $(K3CC) $(CFLAGS) $(K3VEC) $(K3DEF) -fno-math-errno -ffp-contract=fast -DGMPC_VEC -DGMPC_NO_GPU -Isrc -c $< -o $@
+build_k3/o/gmpc_cpu.o: src/gmpc_cpu.c $(HDR) ../k3_place.h
+	mkdir -p build_k3/o && $(K3CC) $(CFLAGS) $(K3VEC) $(K3DEF) -fno-math-errno -ffp-contract=fast $(K3PL) -DGMPC_VEC -DGMPC_NO_GPU -Isrc -c $< -o $@
 build_k3/gmpc_bench_cpu: tools/gmpc_bench.c build_k3/o/gmpc_cpu.o src/gmpc_common.c $(HDR)
-	$(K3CC) $(CFLAGS) $(K3VEC) -DGMPC_NO_GPU -Isrc -static -o $@ tools/gmpc_bench.c build_k3/o/gmpc_cpu.o src/gmpc_common.c -lpthread -lm
+	$(K3CC) $(CFLAGS) $(K3VEC) $(K3PL) -DGMPC_NO_GPU -Isrc -static -o $@ tools/gmpc_bench.c build_k3/o/gmpc_cpu.o src/gmpc_common.c -lpthread -lm
 ref: build/libgmpc_ref64.so build/libgmpc_ref32.so build/libgmpc_cpu.so
 # host CPU backend for ctypes (scripts/closed_loop.py)
 build/libgmpc_cpu.so: tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)

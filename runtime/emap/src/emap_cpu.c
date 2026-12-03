@@ -8,6 +8,7 @@
 #include <string.h>
 #include <omp.h>
 #include "emap_int.h"
+#include "../../k3_place.h"
 #if defined(__aarch64__) && !defined(EMAP_SCALAR)
 #include <arm_neon.h>
 #define EMAP_NEON 1
@@ -31,6 +32,22 @@ typedef struct {
     float *rz, *rv;
     int T, npts[64];
 } cpu;
+
+/* EMAP_CPUS=c0,c1,.. (k3-rocky): OpenMP thread t runs on the t-th CPU, placed by itself (k3_place.h; on the K3 an
+ * A100 CPU needs the thread's own TID registered, which GOMP_CPU_AFFINITY cannot do). Thread 0 is the caller, which
+ * must already be on c0 (emap_bench places its body thread first). Each update counts threads found off their CPU. */
+static int g_place_miss;
+int emap_cpu_place_misses(void) { return g_place_miss; }
+__attribute__((noinline)) static void place_omp(int t)
+{
+    const int c = k3_cpu_list_at(getenv("EMAP_CPUS"), t);
+    if (c >= 0 && sched_getcpu() != c && k3_place_self(c)) exit(4);
+}
+static void check_omp(int t)
+{
+    const int c = k3_cpu_list_at(getenv("EMAP_CPUS"), t);
+    if (c >= 0 && sched_getcpu() != c) __atomic_fetch_add(&g_place_miss, 1, __ATOMIC_RELAXED);
+}
 
 static inline float fmaxf_(float a, float b) { return a > b ? a : b; }
 static inline float fminf_(float a, float b) { return a < b ? a : b; }
@@ -134,9 +151,11 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
     const float iv = c->init_var, tv = c->time_var, fb = p->fallback;
     const int kf = m->kf / 2, ke = m->ke / 2, noff = m->noff;
     const short *off = m->off;
+    const int pchk = getenv("EMAP_CPUS") != NULL;
 #pragma omp parallel num_threads(T)
     {
         const int t = omp_get_thread_num();
+        if (pchk) check_omp(t);
         /* points: image rows [r0, r1) into this thread's cell arrays */
         int r0 = H * t / T, r1 = H * (t + 1) / T, cnt = 0;
         float *zk = C->zk + (size_t)t * nn, *vk = C->vk + (size_t)t * nn;
@@ -286,6 +305,10 @@ emap *emap_cpu_open(const emap_cfg *c)
     C->sat = al(sizeof(int) * (size_t)(c->n + 1) * (c->n + 1));
     memset(C->sat, 0, sizeof(int) * (size_t)(c->n + 1) * (c->n + 1));
     C->lin = al(sizeof(int) * (size_t)c->W * C->T); C->rz = al(4 * (size_t)c->W * C->T); C->rv = al(4 * (size_t)c->W * C->T);
+    if (getenv("EMAP_CPUS")) {
+#pragma omp parallel num_threads(C->T)
+        place_omp(omp_get_thread_num());          /* a region with no vector code: the threads place themselves */
+    }
     m->impl = C; m->update = cpu_update; m->state = cpu_state; m->depth = cpu_depth; m->close = cpu_close;
     return m;
 }

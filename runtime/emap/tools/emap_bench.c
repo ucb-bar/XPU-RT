@@ -12,7 +12,9 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <pthread.h>
 #include "emap.h"
+#include "../../k3_place.h"
 
 static const char *arg(int argc, char **argv, const char *k, const char *d)
 {
@@ -32,7 +34,7 @@ static double pct(double *v, int n, double q)
     return r;
 }
 
-int main(int argc, char **argv)
+__attribute__((noinline)) static int bench_main(int argc, char **argv)
 {
     if (argc < 2) { fprintf(stderr, "usage: emap_bench FRAMES.bin --n N --res R [...]\n"); return 2; }
     FILE *f = fopen(argv[1], "rb");
@@ -117,6 +119,33 @@ int main(int argc, char **argv)
            c.backend == EMAP_GPU ? "gpu" : "cpu", c.threads, c.n, c.res, W, H, npts / (iters * nf), c.fill_r, c.gpu_in_map,
            period, nt, prew, pct(tw, nt, 0.5), pct(tw, nt, 0.9), pct(tw, nt, 0.99), pct(tw, nt, 1.0),
            pct(st[0], nt, 0.5), pct(st[1], nt, 0.5), pct(st[2], nt, 0.5), pct(st[3], nt, 0.5), topen);
+#ifdef EMAP_NO_GPU
+    { extern int emap_cpu_place_misses(void); if (getenv("EMAP_CPUS")) printf("EMAP_PLACE cpus=%s misses=%d\n", getenv("EMAP_CPUS"), emap_cpu_place_misses()); }
+#endif
     emap_close(m);
     return 0;
+}
+
+/* EMAP_CPUS (k3-rocky): the bench body runs on a thread that first places itself on the list's first CPU (k3_place.h),
+ * so OpenMP thread 0 can be an A100 CPU; main stays where it is and joins. */
+typedef struct { int argc; char **argv; int cpu, rc; } bench_arg;
+static void *bench_thread(void *a_)
+{
+    bench_arg *a = a_;
+    if (k3_place_self(a->cpu)) { a->rc = 4; return NULL; }
+    a->rc = bench_main(a->argc, a->argv);
+    return NULL;
+}
+int main(int argc, char **argv)
+{
+    const int cpu = k3_cpu_list_at(getenv("EMAP_CPUS"), 0);
+    if (cpu < 0) return bench_main(argc, argv);
+    bench_arg a = {argc, argv, cpu, 0};
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, 64u << 20);
+    pthread_t th;
+    if (pthread_create(&th, &at, bench_thread, &a)) { perror("pthread_create"); return 4; }
+    pthread_join(th, NULL);
+    return a.rc;
 }

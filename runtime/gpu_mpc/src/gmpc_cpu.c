@@ -15,6 +15,7 @@
 #include <string.h>
 #include "gmpc_model.h"
 #include "gmpc_int.h"
+#include "../../k3_place.h"
 
 #ifndef GMPC_VEC
 #error gmpc_cpu.c needs -DGMPC_VEC
@@ -214,7 +215,7 @@ static void group_range(void *arg, int i0, int i1)
 
 static long futex(atomic_int *a, int op, int v) { return syscall(SYS_futex, (int *)a, op, v, NULL, NULL, 0); }
 
-static void *worker_main(void *arg)
+__attribute__((noinline)) static void *worker_loop(void *arg)
 {
     worker *w = arg;
     cpu *C = w->C;
@@ -246,15 +247,18 @@ static void *worker_main(void *arg)
     }
 }
 
+/* GMPC_CPU_PIN=c0,c1,..: thread id places itself on the id-th CPU (k3_place.h: on the K3 an A100 CPU needs the
+ * thread's own TID registered first, so placement is done by the thread itself, never by its creator) */
 static void pin(int id)
 {
-    const char *s = getenv("GMPC_CPU_PIN");
-    if (!s) return;
-    int c = -1, k = 0;
-    for (const char *p = s; *p; ) { int v = atoi(p); if (k++ == id) { c = v; break; } while (*p && *p != ',') p++; if (*p) p++; }
-    if (c < 0) return;
-    cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(c, &cs);
-    pthread_setaffinity_np(pthread_self(), sizeof cs, &cs);
+    const int c = k3_cpu_list_at(getenv("GMPC_CPU_PIN"), id);
+    if (c >= 0 && sched_getcpu() != c && k3_place_self(c)) exit(4);
+}
+
+static void *worker_main(void *arg)      /* places itself first: no frame of the worker loop exists yet */
+{
+    pin(((worker *)arg)->id);
+    return worker_loop(arg);
 }
 
 static void team_run(cpu *C)       /* one job over groups [ga, gb) on the own workers; the caller is worker 0 */
@@ -425,13 +429,6 @@ gmpc *gmpc_cpu_open(const gmpc_cfg *c)
     for (int i = 1; i < C->nt; i++) {
         C->w[i].C = C; C->w[i].id = i;
         pthread_create(&C->w[i].th, NULL, worker_main, &C->w[i]);
-    }
-    for (int i = 1; i < C->nt; i++) {
-        if (getenv("GMPC_CPU_PIN")) {
-            const char *s = getenv("GMPC_CPU_PIN"); int cc = -1, k = 0;
-            for (const char *p = s; *p; ) { int v = atoi(p); if (k++ == i) { cc = v; break; } while (*p && *p != ',') p++; if (*p) p++; }
-            if (cc >= 0) { cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(cc, &cs); pthread_setaffinity_np(C->w[i].th, sizeof cs, &cs); }
-        }
     }
     return g;
 }
