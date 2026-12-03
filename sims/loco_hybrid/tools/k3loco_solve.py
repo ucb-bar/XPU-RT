@@ -30,7 +30,10 @@ PROF = {"stu": {"X": {"1": [18.86], "2": [10.20], "4": [5.93], "8": [3.69]}, "A"
         "mpc": {"X": {"1": [92.0], "2": [47.0], "4": [25.0], "8": [13.3]}, "A": {"1": [356.0], "2": [182.0], "4": [95.0], "8": [51.0]}},
         "_src": "ModelBlaster notes/k3_rocky/REPORT.md: 1c A2 (stu fp16), 3b A2 106x60/101 (map, 1 thread), 2 A2 c2 (mpc N256 H25 nd2)"}
 GROUPS = {"stu": {"groups": [[0, 373]]}, "map": {"groups": [[0, 1]]}, "mpc2": {"groups": [[0, 1]]}}
-MODES = {"M2": dict(table="m3_M2_mpc_lo.table", H=100.0, nets={"stu": 20.0, "map": 100.0, "mpc": 20.0}, model={"mpc": "mpc2"})}
+MPC3 = {"X": {"1": [183.0], "2": [93.0], "4": [48.0], "8": [26.0]}, "A": {"1": [710.0], "2": [363.0], "4": [188.0], "8": [101.0]}}  # REPORT 2 c1 N256 H25 nd4
+MODES = {"M2": dict(table="m3_M2_mpc_lo.table", H=100.0, nets={"stu": 20.0, "map": 100.0, "mpc": 20.0}, model={"mpc": "mpc2"}),
+         "M3": dict(table="m4_M3_mpc_hi.table", H=100.0, nets={"stu": 20.0, "map": 100.0, "mpc": 20.0}, model={"mpc": "mpc3"}, prof={"mpc": MPC3})}
+GROUPS["mpc3"] = {"groups": [[0, 1]]}
 
 
 def k3_devices():
@@ -72,18 +75,20 @@ def main():
     ap.add_argument("--solver", default="cpsat"); ap.add_argument("--time-limit", type=int, default=600)
     ap.add_argument("--py", default="/scratch2/dima/k3_rt/venv/bin/python", help="python with the XPU-RT scheduler deps (ortools)")
     ap.add_argument("--mpc-dl-periods", type=float, default=2.0)
+    ap.add_argument("--mpc-window-periods", type=float, default=1.0, help="the MPC's deadline in the solve, in periods (1 = deadline = period, as VQ)")
     a = ap.parse_args()
     k3_devices()
     M = MODES[a.mode]; O = os.path.abspath(a.out); os.makedirs(O, exist_ok=True)
     name = f"k3loco_{a.mode}"
-    P = {n: PROF[n] for n in M["nets"]}; P["_src"] = PROF["_src"]
+    P = {n: (M.get("prof") or {}).get(n, PROF[n]) for n in M["nets"]}; P["_src"] = PROF["_src"]
     json.dump(P, open(f"{O}/{name}.prof.json", "w"), indent=1); json.dump(GROUPS, open(f"{O}/{name}.groups.json", "w"), indent=1)
     shutil.rmtree(f"{O}/gen", ignore_errors=True); gen(P, f"{O}/gen")
     wl = {"_comment": f"k3-rocky loco-hybrid {a.mode} (MODES_V4) on the K3, deadlines = periods", "hyperperiod_ms": M["H"],
           "scheduler": {"random_seed": 42, "solver_verbosity": 1, "time_limit": a.time_limit, "cpsat_time_limit": float(a.time_limit),
                         "use_profiled": True, "prune_periodic": False, "restrict_makespan_to_nonperiodic": False,
                         "machine_combination_mode": "shard", "enable_impls": False, "enforce_same_processor_combinations": True},
-          "networks": {n: {"id": i, "period": p, "window_duration": p} for i, (n, p) in enumerate(M["nets"].items())}, "edges": []}
+          "networks": {n: {"id": i, "period": p, "window_duration": p * (a.mpc_window_periods if n == "mpc" else 1.0)}
+                       for i, (n, p) in enumerate(M["nets"].items())}, "edges": []}
     json.dump(wl, open(f"{O}/{name}.wl.json", "w"), indent=1)
     S = V.spec(f"{O}/{name}.wl.json", f"{O}/gen", f"{O}/{name}.spec.json")
     S["hardware"].pop("serial_devices", None); json.dump(S, open(f"{O}/{name}.spec.json", "w"), indent=1)
