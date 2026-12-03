@@ -10,7 +10,7 @@ export PLANNER=k3 GMPC_THREADS=8 GMPC_K3_PINS="0,1,2,3,4,5,6,7"
 bash $J/job.sh $T 1 19000 k3 --scenario course --levels 5 --num_envs 3 --physics rigid --gravel_physics static --modes v4 --map mini \
   --map_delay 1 --lat k3board $FT3 --seed $s --settle_cache $OUT/cache/course_s$s.npz --arb $arb --video $OUT/media/$T.mp4 --video_env 1
 touch $GMPC_K3_SOCK.stop; sleep 10
-$A tail $ID > $OUT/logs/k3session_$ID.log 2>&1
+$A tail -n 10000000 $ID > $OUT/logs/k3session_$ID.log 2>&1
 $CTRL_PY $J/../tools/plot_loco_gantt.py --res $OUT/res/$T.json --trace $OUT/logs/k3session_$ID.log --out $OUT/media/$T.gantt.png --env 1 \
   --title "$T: MPC + map on the K3 (board in the loop), student modelled"
 echo "$(date -u +%T) GANTT_DONE $T" >> $OUT/progress.log

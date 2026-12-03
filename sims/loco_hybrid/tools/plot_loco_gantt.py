@@ -47,7 +47,7 @@ def main():
         if t0 - 0.1 <= t <= t1:
             ok = min(ms, 20.0) / 1e3
             ax1.barh(2, ok, left=t, height=0.6, color=COL["mpc"], edgecolor="k", lw=0.3)
-            if ms > 20.0: ax1.barh(2, (ms - 20.0) / 1e3, left=t + 0.02, height=0.6, color=COL["over"], edgecolor="k", lw=0.3)
+            if ms > 20.0: ax1.barh(2, (ms - 20.0) / 1e3, left=t + 0.02, height=0.35, color=COL["over"], edgecolor="k", lw=0.3, zorder=3)
     for t, ms in e.get("board_maps", []):
         if t0 - 0.1 <= t <= t1: ax1.barh(1, ms / 1e3, left=t, height=0.6, color=COL["map"], edgecolor="k", lw=0.3)
     for t in np.arange(np.ceil(t0 / 0.02) * 0.02, t1, 0.02):

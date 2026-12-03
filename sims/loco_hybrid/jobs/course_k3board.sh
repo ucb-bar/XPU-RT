@@ -11,4 +11,4 @@ MAB_DEV=cpu bash $J/../tools/mab.sh k3board "--backend k3 --sock $EMAP_K3_SOCK -
 bash $J/course2.sh k3board emc "$ARMS" ${2:-0}
 bash $J/course2.sh k3board k3 "${K3MAP_ARMS:-proactive_la2 mpc}" ${2:-0}
 touch $GMPC_K3_SOCK.stop
-$A tail $ID > $OUT/logs/k3session_$ID.log 2>&1
+$A tail -n 10000000 $ID > $OUT/logs/k3session_$ID.log 2>&1
