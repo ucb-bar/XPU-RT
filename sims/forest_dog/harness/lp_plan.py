@@ -28,8 +28,10 @@ Post-processing (Post):
               solution) on a body-frame grid from the class image projected to the ground (inverse perspective, flat
               ground at the camera height): trail 0, off-trail ground 1, obstacle / person / static 20, unseen 0.4;
               plus a soft prior to the input path and a goal-progress term.
-Follower PurePursuit: curvature pure pursuit w = 2 v sin(alpha) / L, L = clip(1.5 s * v, 1.5, 3.0) m, |w| <= 0.785
-rad/s, |dw/dt| <= 2 rad/s^2, speed ramp 1.25 m/s^2, turn-in-place above 0.7 rad as the CMU follower.
+Follower PurePursuit = the weave-diag RECOMMENDED_FOLLOWER.md spec (2026-12-03): L = clip(1.5 s * v_max, 1.5, 3.0) m,
+target = the farthest plan point within L of the base, w = 2 max(v, 0.3) sin(alpha) / L, |w| <= 0.785 rad/s,
+|dw/dt| <= 2 rad/s^2; forward speed as the CMU follower (ramp 1.25 m/s^2, turn in place above 0.7 rad, slow-down at the
+path end), then the safety gate.
 """
 import math
 import os
@@ -572,10 +574,11 @@ class PurePursuit:
         j = int(np.argmin(np.hypot(P[:, 0], P[:, 1])))
         P = np.vstack([[0.0, 0.0], P[j:]])
         vm = float(self.vmax[i]); L = float(np.clip(c["L_s"] * vm, c["L_lo"], c["L_hi"]))
-        s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
-        tg = point_at_arc(P, L) if s[-1] > 1e-3 else P[-1]
+        # weave-diag RECOMMENDED_FOLLOWER.md (2026-12-03): target = the farthest plan point within L of the base
+        dd = np.hypot(P[:, 0], P[:, 1]); inside = np.where(dd <= L)[0]
+        tg = P[inside[np.argmax(dd[inside])]] if len(inside) else P[-1]
         self.tgt[i] = tg
-        al = math.atan2(tg[1], tg[0]); Ld = max(float(np.hypot(*tg)), 0.3)
+        al = math.atan2(tg[1], tg[0]); Ld = L
         vt = vm
         dend = float(np.hypot(*P[-1]))
         if dend < c["slow_dist"]: vt = vm * dend / c["slow_dist"]
