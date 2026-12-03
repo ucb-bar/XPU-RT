@@ -116,11 +116,12 @@ class Ledger:
         if not cand:
             return d0
         pts = sorted({start} | {max(start, s) for s, _e, _d in cand} | {e for _s, e, _d in cand if e > start})
+        cv = [(s, e, self.M.contrib(dem, d)) for s, e, d in cand]     # once per candidate, not per segment
         work, t = d0, start
         for k, a in enumerate(pts):
             b = pts[k + 1] if k + 1 < len(pts) else float("inf")
             mid = a + 1e-6
-            L = sum(self.M.contrib(dem, d) for s, e, d in cand if s <= mid < e)
+            L = sum(c for s, e, c in cv if s <= mid < e)
             s_ = self.M.slowdown_at(dem, L)
             span = b - a
             if work * s_ <= span + _EPS:

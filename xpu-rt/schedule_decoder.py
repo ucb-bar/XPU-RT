@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import os
 
+import bisect
+
 import numpy as np
 
 _EPS = 1e-9
@@ -296,7 +298,7 @@ def _decode_once(ctx: DecoderContext, priority: np.ndarray,
     chosen = np.full(n, -1, dtype=int)
     # busy[c] holds (start, end) intervals already committed on combination c,
     # kept sorted so the gap scan below is a single pass.
-    busy: list[list[tuple[float, float]]] = [[] for _ in range(n_combos)]
+    busy: list[list[tuple[float, float]]] = _Busy([] for _ in range(n_combos))
     # F5: release time of the chain each placed interval belongs to (the
     # earliest release among its op's ancestors), keyed by (combo, start, end).
     rel = np.zeros(n)
@@ -441,14 +443,26 @@ def _priority_order(ctx: DecoderContext, priority: np.ndarray) -> list[int]:
     return order
 
 
+class _Busy(list):
+    """busy[c] lists, plus the longest interval committed so far (`maxd`, kept by _commit): an interval starting
+    before `after - maxd` ends before `after` and cannot affect a slot search from `after`."""
+    maxd = None
+
+
 def _earliest_slot(ctx: DecoderContext, busy, combo: int, after: float,
                    duration: float, insertion: bool) -> float:
     """Earliest start >= `after` on `combo` where `duration` fits without
     overlapping anything already placed on a conflicting combination."""
     intervals = []
+    D = getattr(busy, "maxd", None)
     for c2 in range(ctx.n_combos):
         if ctx.conflict[combo][c2]:
-            intervals.extend(busy[c2])
+            lst = busy[c2]
+            if D is not None and lst:
+                # skip the intervals that end before `after` (sorted by start; exact: the scan below skips them)
+                intervals.extend(lst[bisect.bisect_left(lst, (after - D - 1.0,)):])
+            else:
+                intervals.extend(lst)
     if not intervals:
         return after
     intervals.sort()
@@ -495,6 +509,8 @@ def _commit(ctx: DecoderContext, busy, combo: int, start: float, end: float) -> 
     while k < len(lst) and lst[k][0] < start:
         k += 1
     lst.insert(k, (start, end))
+    if isinstance(busy, _Busy):
+        busy.maxd = max(busy.maxd or 0.0, end - start)
 
 
 def evaluate(ctx: DecoderContext, t: np.ndarray, alpha: np.ndarray,
