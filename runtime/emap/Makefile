@@ -1,6 +1,9 @@
 # runtime/emap: robot-centric elevation map (MiniMap port) on the CPU (NEON + OpenMP) and the Adreno GPU (OpenCL).
 #   make          -> build/emap_bench (CPU + GPU backends), build/libemap.a
 #   make cpu      -> build/emap_bench_cpu (CPU backend only, no OpenCL)
+#   make k3 CROSS=<riscv64-...-> -> build_k3/emap_bench_cpu: the CPU backend for the SpacemiT K3 (RVV 1.0, static,
+#                    -ffp-contract=off so the binning matches NEON's separate multiplies and adds; k3-rocky).
+#                    K3DEF=-DEMAP_SCALAR selects the scalar row_points instead of RVV.
 # On the board: gcc + the vendor libOpenCL. Elsewhere: OCL=<prefix with include/CL and lib/libOpenCL> (e.g. pocl).
 CC ?= gcc
 CFLAGS ?= -O3 -Wall -Wno-unused-function
@@ -31,6 +34,17 @@ build/emap_bench: tools/emap_bench.c build/libemap.a
 cpu: build/emap_bench_cpu
 build/emap_bench_cpu: tools/emap_bench.c build/o/emap_common_nogpu.o build/o/emap_cpu.o
 	$(CC) $(CFLAGS) -Isrc -o $@ $^ -fopenmp -lm
+K3CC = $(CROSS)gcc
+K3VEC ?= -march=rv64gcv_zfh_zvfh -mabi=lp64d
+K3DEF ?=
+K3F = $(CFLAGS) $(K3VEC) $(K3DEF) -ffp-contract=off
+k3: build_k3/emap_bench_cpu
+build_k3/o/emap_cpu.o: src/emap_cpu.c $(HDR)
+	mkdir -p build_k3/o && $(K3CC) $(K3F) -fopenmp -Isrc -c $< -o $@
+build_k3/o/emap_common_nogpu.o: src/emap_common.c $(HDR)
+	mkdir -p build_k3/o && $(K3CC) $(K3F) -DEMAP_NO_GPU -Isrc -c $< -o $@
+build_k3/emap_bench_cpu: tools/emap_bench.c build_k3/o/emap_common_nogpu.o build_k3/o/emap_cpu.o
+	$(K3CC) $(K3F) -Isrc -static -o $@ $^ -fopenmp -lm
 clean:
-	rm -rf build
-.PHONY: all cpu clean
+	rm -rf build build_k3
+.PHONY: all cpu clean k3

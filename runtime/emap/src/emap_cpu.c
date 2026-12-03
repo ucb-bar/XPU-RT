@@ -11,6 +11,9 @@
 #if defined(__aarch64__) && !defined(EMAP_SCALAR)
 #include <arm_neon.h>
 #define EMAP_NEON 1
+#elif defined(__riscv_vector) && !defined(EMAP_SCALAR)
+#include <riscv_vector.h>
+#define EMAP_RVV 1           /* k3-rocky: RVV 1.0 row_points (SpacemiT K3), the NEON block op for op */
 #endif
 
 #define ZNONE (-1e9f)
@@ -66,6 +69,38 @@ static int row_points(const emap *m, const float *P, const float *dep, float yv,
         l = vbslq_s32(vandq_u32(ok, in), l, vm1);
         vst1q_s32(lin + u, l); vst1q_f32(rz + u, wz); vst1q_f32(rv + u, mv);
         cnt -= vaddvq_s32(vreinterpretq_s32_u32(ok));
+    }
+#endif
+#ifdef EMAP_RVV
+    /* the NEON sequence: separate multiplies and adds in the same order (build with -ffp-contract=off), a true divide,
+     * round to nearest even (vfcvt.x.f under the default frm = nearbyintf); VL = the whole row up to VLMAX */
+    for (size_t vl; u < W; u += (int)vl) {
+        vl = __riscv_vsetvl_e32m4((size_t)(W - u));
+        vfloat32m4_t dz = __riscv_vle32_v_f32m4(dep + u, vl), xr = __riscv_vle32_v_f32m4(m->xr + u, vl);
+        vbool8_t ok = __riscv_vmand_mm_b8(__riscv_vmfgt_vf_f32m4_b8(dz, lo, vl), __riscv_vmflt_vf_f32m4_b8(dz, hi, vl), vl);
+        vfloat32m4_t x = __riscv_vfmul_vv_f32m4(xr, dz, vl), y = __riscv_vfmul_vf_f32m4(dz, yv, vl);
+        vfloat32m4_t z = __riscv_vfneg_v_f32m4(dz, vl);
+#define RV_ROW(a, b, c, t) __riscv_vfadd_vf_f32m4(__riscv_vfadd_vv_f32m4(__riscv_vfadd_vv_f32m4( \
+            __riscv_vfmul_vf_f32m4(x, P[a], vl), __riscv_vfmul_vf_f32m4(y, P[b], vl), vl), __riscv_vfmul_vf_f32m4(z, P[c], vl), vl), P[t], vl)
+        vfloat32m4_t wx = RV_ROW(0, 1, 2, 9), wy = RV_ROW(3, 4, 5, 10), wz = RV_ROW(6, 7, 8, 11);
+#undef RV_ROW
+        vint32m4_t ix = __riscv_vfcvt_x_f_v_i32m4(__riscv_vfadd_vf_f32m4(__riscv_vfdiv_vf_f32m4(
+            __riscv_vfsub_vf_f32m4(wx, c0, vl), resf, vl), half, vl), vl);
+        vint32m4_t iy = __riscv_vfcvt_x_f_v_i32m4(__riscv_vfadd_vf_f32m4(__riscv_vfdiv_vf_f32m4(
+            __riscv_vfsub_vf_f32m4(wy, c1, vl), resf, vl), half, vl), vl);
+        vbool8_t in = __riscv_vmand_mm_b8(
+            __riscv_vmand_mm_b8(__riscv_vmsge_vx_i32m4_b8(ix, 0, vl), __riscv_vmslt_vx_i32m4_b8(ix, n, vl), vl),
+            __riscv_vmand_mm_b8(__riscv_vmsge_vx_i32m4_b8(iy, 0, vl), __riscv_vmslt_vx_i32m4_b8(iy, n, vl), vl), vl);
+        vfloat32m4_t r = __riscv_vfsqrt_v_f32m4(__riscv_vfadd_vv_f32m4(__riscv_vfadd_vv_f32m4(
+            __riscv_vfmul_vv_f32m4(x, x, vl), __riscv_vfmul_vv_f32m4(y, y, vl), vl), __riscv_vfmul_vv_f32m4(z, z, vl), vl), vl);
+        vfloat32m4_t sv = __riscv_vfmul_vv_f32m4(__riscv_vfmul_vf_f32m4(r, sn, vl), r, vl);
+        vfloat32m4_t mv = __riscv_vfadd_vf_f32m4(__riscv_vfmul_vv_f32m4(sv, sv, vl), 1e-6f, vl);
+        vint32m4_t l = __riscv_vadd_vv_i32m4(__riscv_vmul_vx_i32m4(iy, n, vl), ix, vl);
+        l = __riscv_vmerge_vvm_i32m4(__riscv_vmv_v_x_i32m4(-1, vl), l, __riscv_vmand_mm_b8(ok, in, vl), vl);
+        __riscv_vse32_v_i32m4(lin + u, l, vl);
+        __riscv_vse32_v_f32m4(rz + u, wz, vl);
+        __riscv_vse32_v_f32m4(rv + u, mv, vl);
+        cnt += (int)__riscv_vcpop_m_b8(ok, vl);
     }
 #endif
     for (; u < W; u++) {
