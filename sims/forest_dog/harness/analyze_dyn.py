@@ -42,6 +42,9 @@ def load(files):
                 continue
             ag = agents.get((d["trail_seed"], d["rep"], f))
             r, hz, v = m.group(1), int(m.group(2)), float(m.group(3))
+            ms_ = float(((d.get("arm_spec") or {}).get("vip") or {}).get("npu_ms", NPU[r]))
+            if abs(ms_ - NPU[r]) > 0.5:      # latency variant of the rung: its own cell
+                NPU[f"{r}L{int(round(ms_))}"] = ms_; r = f"{r}L{int(round(ms_))}"
             enc = d["dyn"]["enc"]
             goal = d["goal_len"]; cap = 1.6 * goal / v
             coll = [e["coll"] for e in enc]
@@ -170,7 +173,7 @@ def main():
                 + " |"]
     rh = sorted({(k[0], k[1]) for k in cells}, key=lambda x: (-NPU[x[0]] * x[1], x))
     enc_rows.append("|" + "---|" * (len(rh) + 2))
-    bins = {"pcross": [0, 0.5, 1.0, 1.5, 2.0], "bcross": [0, 0.5, 1.0, 1.5, 2.0], "bstop": [2.0, 2.5, 3.0, 3.5, 4.0]}
+    bins = {"pcross": [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], "bcross": [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], "bstop": [2.0, 2.5, 3.0, 3.5, 4.0]}
     for kind, B in bins.items():
         for lo_, hi_ in zip(B[:-1], B[1:]):
             cellv = []
@@ -215,8 +218,8 @@ def main():
         import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
         speeds = sorted({k[2] for k in cells})
         fig, axs = plt.subplots(1, len(speeds), figsize=(3.6 * len(speeds), 3.4), sharey=True, squeeze=False)
-        col = {"R0": "#1b6ca8", "R2": "#d1495b", "R5": "#2e933c", "G2": "#8d6a9f"}
-        mk = {5: "o", 10: "s", 20: "^"}
+        col = collections.defaultdict(lambda: "#777777", {"R0": "#1b6ca8", "R2": "#d1495b", "R5": "#2e933c", "G2": "#8d6a9f"})
+        mk = collections.defaultdict(lambda: "D", {5: "o", 10: "s", 20: "^"})
         for ax, v in zip(axs[0], speeds):
             for (r, hz, vv), E in cells.items():
                 if vv != v:
@@ -225,7 +228,7 @@ def main():
                 ax.errorbar([u], [k_ / n], yerr=[[k_ / n - lo], [hi - k_ / n]], fmt=mk[hz], color=col[r], ms=6, capsize=2,
                             label=f"{r} @ {hz} Hz")
             ax.set_title(f"v = {v} m/s", fontsize=9); ax.set_xlabel("NPU utilisation (plan latency x rate)")
-            ax.set_xlim(0, 0.8); ax.grid(alpha=0.3)
+            ax.set_xlim(0, max(0.8, max(NPU[k[0]] * k[1] / 1000.0 for k in cells) + 0.05)); ax.grid(alpha=0.3)
         axs[0][0].set_ylabel("episode success (Wilson 95 %)"); axs[0][0].set_ylim(-0.05, 1.05)
         h, l = axs[0][0].get_legend_handles_labels(); u_ = dict(zip(l, h))
         fig.legend(u_.values(), u_.keys(), fontsize=7, ncol=6, loc="lower center", frameon=False)
