@@ -200,6 +200,44 @@ platforms keep the old default, off).
 - A table planned within the cap runs exactly as before unless reality falls behind the plan: the rules only fire on
   lateness.
 
+### 2.3b Deferral (vq-rt-gantt-hs, 2026-12-03; with shedding; on by default for `--platform vq` (Q576), `--defer 0` opts out)
+
+A fixed-order list blocks on every entry's dependencies. When a sheddable entry (class >= 1, not a team entry) depends
+in the same epoch on an entry of another list that has not finished (the VENTUNO command table: the parser's first call
+waits on the ASR on the A78C; the ASR ran 778 ms against 529 ms planned and the NPU list stalled, shedding 11 protected
+students as stale), the walker sets it aside instead of waiting. Before each later entry of the list, a set-aside entry
+whose dependencies are done runs if its planned duration ends before that entry's gate (an idle gap); an entry that
+depends on a set-aside one first runs the set-aside entries before it, in order. At the end of the list a set-aside
+entry runs only if it can end before the table does (base + hyperperiod); otherwise it is shed (status 2, its job's
+later entries skipped), so the next epoch's entries are never held behind it (board stress s2_late: a chain flushed
+past the table end made 7 students stale).
+The protect rule (latest start of a later lower-class entry, computed for the planned list position) does not apply to
+a set-aside entry, which only runs in a gap that ends before the next gate; the deadline rule still does. A table whose
+dependencies are on time runs exactly as before. `DEFER table=... deferred_entries=N` follows the SHED lines.
+Host test: tests/host/test_defer.py.
+
+### 2.3c Events (2026-12-03; with shedding)
+
+Event work is one-shot work that is not released periodically: the ASR, the parser calls and the grounding pass of a
+voice command. Nodes are event nodes by `--event NODE,...`, a models-file line `event NAME ...` (a table node name or
+a model name), or by model kind (every `asr` model). Event work is never shed: periodic work keeps the shedding rules
+of 2.3a.
+- A non-team event entry is set aside (2.3b) when its dependency is not done or when running it now would push a later
+  lower-class entry past its latest start; it runs in idle gaps that end before the next gate.
+- At the end of its table, set-aside event work is carried over into the next tables of the run (FIFO per walker, ahead
+  of the next table's set-aside entries) and runs in their gaps; a carried job in progress completes before another job
+  of the same model starts (one arena per model); a carried entry does not hold the next table's switch wait; whatever
+  is still carried at the end of the run runs then.
+- Each event entry has a per-command deadline, `--event-deadline-ms` (default 5000) after its table epoch's base + its
+  release (for a command table that starts at the end-of-utterance detection: 5 s from it). Event work not started by
+  then fails explicitly: trace status 4 (distinct from a shed, 2), the table's later event work of that epoch fails too
+  (one command per event-table epoch), the executor's `event_failed` hook hears of the command's first failure (the plan
+  interpreter counts: `EVENTFAIL commands_failed=N`), and `EVENT table=... node=... failed_jobs=N` follows the SHED lines.
+- A team event entry (e.g. the ASR on the A78C team) cannot be set aside; it is never shed, and fails explicitly when
+  running it would push a later lower-class entry of its list past its latest start.
+Host test: tests/host/test_events.py (a 7x late ASR: the parser chain carried into later tables completes, 0 students
+shed or late; an ASR past a 50 ms deadline: the chain fails with status 4, nothing shed).
+
 ### 2.4 Tables
 
 Text (Linux): MMTABLE 1/2/3, the legacy interpreter walker's format, unchanged:
