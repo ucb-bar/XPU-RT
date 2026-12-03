@@ -639,7 +639,8 @@ void k_upd(__global const float *rew, __global const float *Ys, __global float *
     barrier(CLK_GLOBAL_MEM_FENCE);
     if (lid == 0) {
         /* the flag's release fence must cover the host: with memory_scope_device the host (wait mode 3) saw the flag
-         * before some 64-B lines of the nodes (GMPC_FLAG_VERIFY: ~2 % of values over 150-200 plans). -DUPD_SCOPE=0: old */
+         * before some 64-B lines of the nodes (GMPC_FLAG_VERIFY: 224 / 720 / 128 stale values at N256 / N512 / N1024).
+         * All-SVM-devices scope: 0 stale, byte-equal to the clFinish wait, latency unchanged. -DUPD_SCOPE=0: old */
 #ifndef UPD_SCOPE
 #define UPD_SCOPE 1
 #endif
