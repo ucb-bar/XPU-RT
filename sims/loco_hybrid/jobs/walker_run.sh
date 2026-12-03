@@ -19,5 +19,7 @@ until $A tail $ID 2>/dev/null | grep -q "SESSION ENDED\|exit="; do sleep 5; done
 $A tail -n 1000000 $ID > $OUT/logs/${TAG}_session.log 2>&1
 echo "$(date -u +%T) END $TAG rc=$rc $(grep -o '"res": .*' $OUT/logs/$TAG.log | tail -1 | cut -c1-300)" >> $OUT/progress.log
 D=$RD/${WALKER_DIR:-wtabs/serve}
+SL=(); P=$(grep -o " ft3/pk_[a-z0-9]*" $D/models.txt | head -1)
+[ -n "$P" ] && SL=(--stu-label "student (ft_T3 ${P##*pk_}, 2 steps, live wire)")
 ${CTRL_PY:-python3} $J/../tools/plot_walker_gantt.py --tables $(ls $D/m?_*.table | tr '\n' , | sed 's/,$//') --trace $RD/out/$TAG/serve.err \
-  --out $OUT/media/walker/gantt/${TAG}_gantt.png --t0 ${GANTT_T0:-0} --win ${GANTT_WIN:-3} --title "XPU-RT walker mode tables on the K3, Isaac course ($TAG)" | tee -a $OUT/progress.log
+  --out $OUT/media/walker/gantt/${TAG}_gantt.png --t0 ${GANTT_T0:-0} --win ${GANTT_WIN:-3} --title "XPU-RT walker mode tables on the K3, Isaac course ($TAG)" "${SL[@]}" | tee -a $OUT/progress.log

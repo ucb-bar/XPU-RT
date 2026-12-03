@@ -47,9 +47,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tables", required=True); ap.add_argument("--log", default=None); ap.add_argument("--csv", default=None)
     ap.add_argument("--trace", default=None); ap.add_argument("--out", required=True)
+    ap.add_argument("--stu-label", default=None, help="legend text of the student (default: the stairs 1b load)")
     ap.add_argument("--t0", type=float, default=0.0); ap.add_argument("--win", type=float, default=3.0)
     ap.add_argument("--title", default="XPU-RT walker mode tables on the K3, loco-hybrid (student + map + MPC)")
     a = ap.parse_args()
+    if a.stu_label: LAB["stu"] = a.stu_label
     tabs = [read_table(p) for p in a.tables.split(",")]
     # epochs: (table index, base ms)
     eps, t0ns = [], None

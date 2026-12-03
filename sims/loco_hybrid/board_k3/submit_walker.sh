@@ -11,6 +11,9 @@ D=${WALKER_DIR:-wtabs/serve}
 export WALKER_TABLES=${WALKER_TABLES:-$(cd $RD && ls $D/m?_*.table | tr '\n' , | sed 's/,$//')}
 export WALKER_MODELS=${WALKER_MODELS:-$D/models.txt} WALKER_SPEC=${WALKER_SPEC:-$D/serve_spec.txt}
 FILES="$(cd $RD && ls $D/* req/*.open.bin req/*.reqs.bin) emap/frames_106x60.bin stairs/pk_fp16.plan stairs/pk_fp16.wblob stairs/pk_fp16.cblob stairs/eval/win_2.bin stairs/eval/sched_2.bin stairs/eval/temb.bin"
+if grep -q " ft3/" $RD/$WALKER_MODELS; then    # mk_k3loco --stu ft3: the ft_T3 port as the live wire student
+  P=$(grep -o "ft3/pk_[a-z0-9]*" $RD/$WALKER_MODELS | head -1)
+  FILES="$FILES $P.plan $P.wblob $P.cblob ft3/eval/win_2.bin ft3/eval/sched_2.bin ft3/eval/temb.bin"; fi
 chmod -R a+rX $RD/$D $H $(dirname $K3BIN) 2>/dev/null || true
 mkdir -p $RD/jobs; J=$RD/jobs/${WALKER_TAG}_$(date +%Y%m%d_%H%M%S).sh
 { echo '#!/bin/bash'
