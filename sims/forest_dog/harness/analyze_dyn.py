@@ -17,8 +17,18 @@ with a 95 % trail-cluster bootstrap. NPU utilisation = modelled plan latency x p
 import collections, json, math, re, sys
 import numpy as np
 
-REF = "R0_h10"
-NPU = {"R0": 60.0, "R2": 35.0, "R5": 21.3, "G2": 12.8}
+import os
+REF = os.environ.get("DYN_REF", "R0_h10")      # forest-speed: DYN_REF=R2_h10 (R2 is the default rung since 2026-12-03)
+_NPU = {"R0": 60.0, "R2": 35.0, "R3": 27.2, "R5": 21.3, "G2": 12.8}
+
+
+class _NpuMap(dict):
+    """rung -> plan latency ms; tagged rungs (forest-speed: R2ns = R2 without speed scaling) use their base rung."""
+    def __missing__(self, k):
+        return _NPU[k[:2]]
+
+
+NPU = _NpuMap(_NPU)
 
 
 def wilson(k, n, z=1.96):
@@ -37,11 +47,11 @@ def load(files):
             if d.get("dyn") and d["dyn"].get("agents"):
                 agents[(d["trail_seed"], d["rep"], f)] = d["dyn"]["agents"]
         for d in recs:
-            m = re.match(r"([RG]\d)_h(\d+)_v([\d.]+)", d["arm"])
+            m = re.match(r"([RG]\d)_h(\d+)_v([\d.]+)(?:_(\w+))?$", d["arm"])
             if not m or not d.get("dyn"):
                 continue
             ag = agents.get((d["trail_seed"], d["rep"], f))
-            r, hz, v = m.group(1), int(m.group(2)), float(m.group(3))
+            r, hz, v = m.group(1) + (m.group(4) or ""), int(m.group(2)), float(m.group(3))
             enc = d["dyn"]["enc"]
             goal = d["goal_len"]; cap = 1.6 * goal / v
             coll = [e["coll"] for e in enc]
@@ -128,7 +138,7 @@ def main():
     for e in eps:
         cells[(e["rung"], e["hz"], e["v"])].append(e)
     rows = []
-    hdr = ("| v m/s | rung | Hz | NPU util | n | success [95 % CI] | diff vs R0@10 [95 % CI] | any avoidable coll | person coll (avoidable) | ball-cross coll "
+    hdr = ("| v m/s | rung | Hz | NPU util | n | success [95 % CI] | diff vs " + REF.replace("_h", "@") + " [95 % CI] | any avoidable coll | person coll (avoidable) | ball-cross coll "
            "| ball-stop coll | min clear person / ball median m | near miss < 0.3 m | safety stops / ep | halt s / ep | fall | timeout+late "
            "| static obstacle | median t success s | success incl. unavoidable | unavoidable coll |")
     rows += [hdr, "|" + "---|" * (hdr.count("|") - 1)]
@@ -215,7 +225,7 @@ def main():
         import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
         speeds = sorted({k[2] for k in cells})
         fig, axs = plt.subplots(1, len(speeds), figsize=(3.6 * len(speeds), 3.4), sharey=True, squeeze=False)
-        col = {"R0": "#1b6ca8", "R2": "#d1495b", "R5": "#2e933c", "G2": "#8d6a9f"}
+        col = {"R0": "#1b6ca8", "R2": "#d1495b", "R3": "#e09f3e", "R5": "#2e933c", "G2": "#8d6a9f", "R2ns": "#888888"}
         mk = {5: "o", 10: "s", 20: "^"}
         for ax, v in zip(axs[0], speeds):
             for (r, hz, vv), E in cells.items():
@@ -225,7 +235,7 @@ def main():
                 ax.errorbar([u], [k_ / n], yerr=[[k_ / n - lo], [hi - k_ / n]], fmt=mk[hz], color=col[r], ms=6, capsize=2,
                             label=f"{r} @ {hz} Hz")
             ax.set_title(f"v = {v} m/s", fontsize=9); ax.set_xlabel("NPU utilisation (plan latency x rate)")
-            ax.set_xlim(0, 0.8); ax.grid(alpha=0.3)
+            ax.set_xlim(0, 1.25); ax.axvline(0.91, color="k", lw=0.8, ls="--"); ax.grid(alpha=0.3)
         axs[0][0].set_ylabel("episode success (Wilson 95 %)"); axs[0][0].set_ylim(-0.05, 1.05)
         h, l = axs[0][0].get_legend_handles_labels(); u_ = dict(zip(l, h))
         fig.legend(u_.values(), u_.keys(), fontsize=7, ncol=6, loc="lower center", frameon=False)
