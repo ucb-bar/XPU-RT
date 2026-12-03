@@ -93,6 +93,25 @@ def resolve_caps(spec: dict, cli=None):
     return caps
 
 
+def planned_misses(dispatches, spec: dict) -> int:
+    """jobs of a schedule whose dispatches end after release + window (the spec's networks; a solver's hint fallback can
+    return such a schedule). k1-envelope: a spec with hardware.util_cap_no_miss true accepts a step only if this is 0."""
+    nets = spec.get("networks") or {}
+    win = {n: float(v.get("window_duration") or v.get("period") or 0) for n, v in nets.items()}
+    names = sorted(win, key=len, reverse=True)
+    late = set()
+    rows = dispatches.values() if isinstance(dispatches, dict) else dispatches
+    for d in rows:
+        job = str(d.get("job_name", ""))
+        net = next((n for n in names if job.startswith(n) and job[len(n):].isdigit()), None)
+        if net is None or not win.get(net):
+            continue
+        rel = float(d.get("release_us", 0.0)) / 1000.0
+        if float(d["start_time"]) + float(d["duration"]) > rel + win[net] + 1e-6:
+            late.add(job)
+    return len(late)
+
+
 def schedule_util(dispatches, hyper_ms: float) -> dict:
     """modelled utilisation per machine: summed dispatch durations on that machine / hyperperiod. A dispatch on a
     core group ('GPU#0+CPU_P#0+...') occupies every machine of the group."""

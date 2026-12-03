@@ -10,6 +10,8 @@ cap (xpu-rt/util_cap.py) is set in the spec to 0.91 per machine (the VENTUNO val
 
   xw_k1_devices.py gen PROFILE.json --out GEN
   xw_k1_devices.py spec WORKLOAD.json --gen GEN --out SPEC.json [--cap 0.91]
+  xw_k1_devices.py table SCHED.json SPEC.json GROUPS.json --out T.txt [--epochs E --warm W --nodes node=model,...]
+      (xw_vq_devices.py's walker table with the K1 hart map: CPU_P#i -> hart i, CPU_E#i -> hart 4 + i)
 """
 import argparse
 import json
@@ -33,18 +35,28 @@ def spec(W, genroot, out, cap):
     S["hardware"].pop("serial_devices", None)
     S["hardware"].pop("combined_devices", None)
     S["hardware"]["util_cap"] = {"cpu_p": cap, "cpu_e": cap}
+    S["hardware"]["util_cap_no_miss"] = True          # a solver hint fallback with late jobs is not a plan
     json.dump(S, open(out, "w"), indent=1)
     return S
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["gen", "spec"])
+    ap.add_argument("cmd", choices=["gen", "spec", "table"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--out")
     ap.add_argument("--gen")
     ap.add_argument("--cap", type=float, default=0.91)
+    ap.add_argument("--epochs", type=int, default=20)
+    ap.add_argument("--warm", type=int, default=2)
+    ap.add_argument("--nodes", default="")
+    ap.add_argument("--comment", default="")
     a = ap.parse_args()
+    if a.cmd == "table":
+        V.table(a.args[0], json.load(open(a.args[1])), json.load(open(a.args[2])), a.out, a.epochs, a.warm,
+                V.kv(a.nodes), a.comment)
+        print(json.dumps(V.predict(a.out), indent=1))
+        return
     if a.cmd == "gen":
         print(json.dumps(V.gen(json.load(open(a.args[0])), a.out), indent=1))
     else:

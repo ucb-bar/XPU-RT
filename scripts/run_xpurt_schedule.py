@@ -1493,6 +1493,12 @@ def schedule_with_util_cap(networks_json_path: str, util_cap_cli=None, **kw):
         print(f"UTILCAP step '{name}': util={util} over_cap={over}", flush=True)
         if over:
             continue
+        if (spec.get("hardware") or {}).get("util_cap_no_miss"):      # k1-envelope, opt-in: planned misses reject a step
+            nm = util_cap.planned_misses(sched["dispatches"], S)
+            tried[-1]["planned_misses"] = nm
+            if nm:
+                print(f"UTILCAP step '{name}': {nm} jobs late in the plan (solver fallback): rejected", flush=True)
+                continue
         lb = util_cap.lower_bound_util(S)
         if step is None:            # within the cap as written: the schedule stays the file it always was
             util_cap.write_json(util_cap.sidecar_path(out), util_cap.record(caps, util, [], "within_cap", tried, lb=lb))

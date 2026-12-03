@@ -14,8 +14,8 @@ Modes (vq-rt-gantt + the k1-envelope brief):
 As written = VENTUNO's unbudgeted fidelity: student 50 Hz, R2 at 10 Hz, support 10 Hz, MPC M3 (N256 H25 D4) 50 Hz.
 Ladder order (first = most preferred; a later knob in this list degrades first):
   student rate (50 > 25 Hz), navigation rate (10 > 5 > 2 > 1 > 0.5 Hz), navigation rung (R2 > R5 > G2),
-  MPC (M3 50 > M2 50 > M3 25 > M2 25 > M2 10 Hz), support rate (10 > 5 > 2 > 1 > 0.5 Hz).
-Steps that change the student or MPC rate have no closed-loop validation: their names say 'unvalidated'. Steps that fail the
+  MPC (M3 50 > M2 50 > N64 D2 50 (reduced sampling) > M3 25 > M2 25 > M3 10 > M2 10 Hz), support rate (10 > 5 > 2 > 1 > 0.5 Hz).
+Steps that change the student or MPC rate, and the N64 MPC, have no closed-loop validation: their names say 'unvalidated'. Steps that fail the
 hart-time bound (bound(): necessary conditions, incl. the frame chain within its window) are left out of the XPU-RT ladder and listed in wl.json _pruned_by_bound.
 
   gen_modes.py PROFILE.json OUTDIR [--student stu|stu8] [--depth-suffix _i8] [--modes E,V,G,O]
@@ -32,7 +32,7 @@ RUNGS = {"R2": ("da2", "clips"), "R5": ("da2s", "clips"), "G2": ("da2s", None)}
 STU_RATES = [50, 25]
 NAV_RATES = [10, 5, 2, 1, 0.5]
 NAV_RUNGS = ["R2", "R5", "G2"]
-MPC_LEVELS = [("M3", 50), ("M2", 50), ("M3", 25), ("M2", 25), ("M2", 10)]
+MPC_LEVELS = [("M3", 50), ("M2", 50), ("N64", 50), ("M3", 25), ("M2", 25), ("M3", 10), ("M2", 10)]
 SUP_RATES = [10, 5, 2, 1, 0.5]
 
 
@@ -64,7 +64,8 @@ def name_of(key):
     if sup:
         n += f", support {sup:g} Hz"
     if mpc:
-        n += f", MPC {mpc[0]} {mpc[1]} Hz" + (" (unvalidated rate)" if mpc[1] != 50 else "")
+        n += f", MPC {mpc[0]} {mpc[1]} Hz" + (" (unvalidated rate)" if mpc[1] != 50 else "") + \
+            (" (unvalidated config)" if mpc[0] == "N64" else "")
     if shz != 50:
         n += f", student {shz} Hz (unvalidated rate)"
     return n
