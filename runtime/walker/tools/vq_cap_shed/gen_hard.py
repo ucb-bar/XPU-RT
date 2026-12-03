@@ -98,10 +98,20 @@ def load_profiles():
             ms = IW[c]["groups"][n]
             assert len(ms) == len(ng[key][0]), (key, len(ms), len(ng[key][0]))
             ng[key] = (ng[key][0], ms)
+    # Q580 rungs R3 / R5: DA-V2 210x378 / 154x266 depth (vq-concurrent groups); in-walker group medians where measured
+    # (vq-rt-gantt-hs: h04 for 154x266 = its da2s, g12 for 210x378), else vq-concurrent's isolated profiles
+    for key, (f, n) in {"da2_154": ("/scratch2/dima/vq_rt_gantt/hs/results/prof_hs.json", "da2s"),
+                        "da2_210": ("/scratch2/dima/vq_rt_gantt/hs/results/prof_r3.json", "da2m")}.items():
+        ng[key] = (GR[key]["groups"], P[key])
+        if os.environ.get("PROF", "inwalker") == "inwalker" and os.path.exists(f):
+            ms = json.load(open(f))[n]
+            assert len(ms) == len(ng[key][0]), (key, len(ms), len(ng[key][0]))
+            ng[key] = (ng[key][0], ms)
     return ng
 
 
-RUNG = {"R0": "clip352", "R2": "clip160"}
+RUNG = {"R0": "clip352", "R2": "clip160", "R3": "clip160", "R5": "clip160"}      # segmentation per rung
+DEPTH = {"R0": "da2_252", "R2": "da2_252", "R3": "da2_210", "R5": "da2_154"}      # depth per rung (Q580: + R3, R5)
 SUPM = {"S": "supS", "B": "supB"}
 
 
@@ -124,7 +134,7 @@ def make_jobs(cfg, ng, nH=1):
     Pn = 1000.0 / fnav
     for k in range(int(round(nH * H / Pn))):
         r = Pn * k
-        a = add("da2", "da2_252", k, r, r + Pn, [], 2)
+        a = add("da2", DEPTH[rung], k, r, r + Pn, [], 2)
         b = add("clip", RUNG[rung], k, r, r + Pn, [], 2)
         add("vipl", "vipl", k, r, r + Pn, [a, b], 2)
     for j in range(int(round(nH * H / 20.0))):
@@ -254,7 +264,7 @@ def metrics(J, endt, t_lo, t_hi):
 
 def util(cfg, ng):
     rung, fnav, sup = parse(cfg)
-    u = fnav * (sum(ng["da2_252"][1]) + sum(ng[RUNG[rung]][1]) + sum(ng["vipl"][1])) / 1000 + 50 * sum(ng["stu"][1]) / 1000
+    u = fnav * (sum(ng[DEPTH[rung]][1]) + sum(ng[RUNG[rung]][1]) + sum(ng["vipl"][1])) / 1000 + 50 * sum(ng["stu"][1]) / 1000
     if sup:
         u += sup[1] * sum(ng[SUPM[sup[0]]][1]) / 1000
     return u
@@ -349,6 +359,10 @@ def table_base(path, J, epochs, warm, comment):
 
 CLIPL = {"R0": "model clip@H hrun /home/arduino/dima_vq_kern_clip/clip/pk /home/arduino/dima_vq_kern_clip/clip/in1.bin",
          "R2": "model clip@H hrun /home/arduino/dima_vq_light/clip160_p4/pk /home/arduino/dima_vq_light/clip160_p4/in1.bin"}
+CLIPL["R3"] = CLIPL["R5"] = CLIPL["R2"]
+DEPL = {r: "model da2@H hrun /home/arduino/dima_vq_kern/da2/pk /home/arduino/dima_vq_kern/da2/in1.bin" for r in ("R0", "R2")}
+DEPL["R3"] = "model da2@H hrun /home/arduino/dima_vq_light/da2_210x378/pk /home/arduino/dima_vq_light/da2_210x378/in1.bin"
+DEPL["R5"] = "model da2@H hrun /home/arduino/dima_vq_conc/plans/da2_154x266/pk /home/arduino/dima_vq_conc/plans/da2_154x266/in1.bin"
 SUPL = {"S": f"model sup@H hrun {LV}/sups2_224x308/pk {LV}/sups2_224x308/in1.bin",
         "B": f"model sup@H hrun {LV}/supb_224x308/pk {LV}/supb_224x308/in1.bin"}
 
@@ -358,8 +372,7 @@ def models_text(rung, sup):
          "env HTP_F16HMX=1 HTP_HOIST=1",
          "model stu@H hddpm /home/arduino/dima_vq_integ/m/ft3/pk /home/arduino/dima_vq_integ/m/ft3/win_ft3_ddpm2.bin "
          "/home/arduino/dima_vq_integ/m/ft3/sched_ft3_ddpm2.bin /home/arduino/dima_vq_integ/m/ft3/temb.bin",
-         "env HTP_HOIST=", "env HTP_SDPA_HMX=1 HTP_BMM_HMX=1",
-         "model da2@H hrun /home/arduino/dima_vq_kern/da2/pk /home/arduino/dima_vq_kern/da2/in1.bin"]
+         "env HTP_HOIST=", "env HTP_SDPA_HMX=1 HTP_BMM_HMX=1", DEPL[rung]]
     if sup:
         L.append(SUPL[sup])
     L += ["env HTP_SDPA_HMX= HTP_BMM_HMX=", CLIPL[rung],

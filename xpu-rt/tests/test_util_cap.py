@@ -219,3 +219,25 @@ def test_lower_bound_from_gen_tree(tmp):
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+# ---- Q580: the VENTUNO navigation ladder (default R2; support rate, then R2 -> R3, then rate, R5 last) ---------------
+def test_vq_nav_ladder_default_r2():
+    L = uc.vq_nav_ladder(None, 20, 10)
+    assert L[0] == ("R2", 20, 10)
+    assert L[:7] == [("R2", 20, 10), ("R2", 20, 5), ("R2", 20, 0), ("R3", 20, 10), ("R3", 20, 5), ("R3", 20, 0),
+                     ("R2", 15, 10)]
+    assert all(r != "R0" for r, _, _ in L)                      # R0 only as an explicit request
+    i5 = [i for i, (r, _, _) in enumerate(L) if r == "R5"]
+    assert i5 and min(i5) > max(i for i, (r, _, _) in enumerate(L) if r != "R5")   # R5 after every rate
+    assert L[-1] == ("R5", 10, 0)
+
+
+def test_vq_nav_ladder_explicit_r0_and_unchecked_rung():
+    L = uc.vq_nav_ladder("R0", 15, 10)
+    assert L[:6] == [("R0", 15, 10), ("R0", 15, 5), ("R0", 15, 0), ("R2", 15, 10), ("R2", 15, 5), ("R2", 15, 0)]
+    assert L[6] == ("R3", 15, 10)
+    N = uc.vq_nav_ladder("R2", 20, 0, checked=("R0", "R2", "R5"))   # R3 without a numerics check: left out
+    assert N == [("R2", 20, 0), ("R2", 15, 0), ("R2", 10, 0), ("R5", 20, 0), ("R5", 15, 0), ("R5", 10, 0)]
+    with pytest.raises(ValueError):
+        uc.vq_nav_ladder("R4", 20, 0)

@@ -6,8 +6,9 @@ Mode (gen_hard.py): navigation chain (DA-V2 252x448 + CLIPSeg -> ViPlanner) at r
 160) and 10 / 15 / 20 Hz; support net DINOv2-S (S) or DINOv2-B (B) at 0 / 5 / 10 Hz; the DiffuseLoco student at 50 Hz
 (fixed). One NPU; XPU-RT list schedule (gap fitting), hyperperiod 200 ms.
 Fidelity ladder of the mode (highest fidelity first, as the run-time shed priority): support rate is degraded first
-(10 -> 5 Hz -> off), then the navigation rung (R0 -> R2, support back at its requested rate), then the navigation rate
-(20 -> 15 -> 10 Hz); the student is never degraded. The first configuration whose modelled NPU utilisation is within the
+(10 -> 5 Hz -> off), then the navigation rung (R2 -> R3; from an explicit R0: R0 -> R2 -> R3; support back at its
+requested rate), then the navigation rate (20 -> 15 -> 10 Hz), and only then R5 (Q580, util_cap.vq_nav_ladder; default
+rung R2); the student is never degraded. The first configuration whose modelled NPU utilisation is within the
 cap (xpu-rt/util_cap.py: 0.91) and whose list schedule ends within the hyperperiod is the plan.
 
   gen_cap.py OUT CFG [CFG ...] [--cap 0.91|off]
@@ -25,25 +26,25 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "xpu-rt"))
 import gen_hard as gh  # noqa: E402
 import util_cap  # noqa: E402
 
-RATES = (20, 15, 10)
-RUNGS = ("R0", "R2")
-SUPR = (10, 5, 0)
-
-
 def cfg_name(r, f, s):
     return f"{r}_{f}_{'none' if not s or not s[1] else s[0] + str(s[1])}"
 
 
+def norm(cfg):
+    """a request without a rung (e.g. 20_S10) takes the default rung R2 (Q580)"""
+    return cfg if cfg[0] == "R" else f"{util_cap.VQ_DEFAULT_RUNG}_{cfg}"
+
+
 def ladder(cfg):
-    """the configurations to try, highest fidelity first (see the module doc)"""
-    r0, f0, s0 = gh.parse(cfg)
+    """the configurations to try, highest fidelity first: util_cap.vq_nav_ladder (Q580: support rate, then the rung
+    R2 -> R3 (R0 -> R2 -> R3 from an explicit R0), then the navigation rate, R5 last)"""
+    r0, f0, s0 = gh.parse(norm(cfg))
+    kind = s0[0] if s0 else "S"
     out = []
-    for f in [x for x in RATES if x <= f0]:
-        for r in RUNGS[RUNGS.index(r0):]:
-            for sr in ([x for x in SUPR if x <= s0[1]] if s0 else [0]):
-                c = cfg_name(r, f, (s0[0], sr) if s0 and sr else None)
-                if c not in out:
-                    out.append(c)
+    for r, f, sr in util_cap.vq_nav_ladder(r0, f0, s0[1] if s0 else 0):
+        c = cfg_name(r, f, (kind, sr) if sr else None)
+        if c not in out:
+            out.append(c)
     return out
 
 
@@ -79,7 +80,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     ng = gh.load_profiles()
     meta = json.load(open(f"{out}/planned.json")) if os.path.exists(f"{out}/planned.json") else {}
-    for cfg in args:
+    for cfg in [norm(a) for a in args]:
         c, J, tried = plan(cfg, ng, cap)
         rec = {"requested": cfg, "cap_htp": cap, "cap_note": util_cap.CAP_NOTES["htp"], "tried": tried,
                "status": "infeasible" if c is None else ("within_cap" if c == cfg else "degraded"), "plan": c}

@@ -48,6 +48,46 @@ SENTINEL_MS = 1e5                # profile values at or above this are XPU-RT's 
 EPS = 1e-9
 
 
+# VENTUNO navigation rungs and their ladder (Q580, Dima 2026-12-03). Rungs (vq-light-percep / percep-rungs-cl): R0 =
+# DA-V2 252x448 + CLIPSeg@352; R2 = DA-V2 252x448 + CLIPSeg@160; R3 = DA-V2 210x378 + CLIPSeg@160; R5 = DA-V2 154x266 +
+# CLIPSeg@160. The default rung is R2; R0 only as an explicit request. Under pressure, at each navigation rate (requested,
+# then lower) the support-net rate degrades first, then the rung (R2 -> R3; from an explicit R0: R0 -> R2 -> R3), the
+# rung and support returning to the requested ones at each lower rate; R5 only after every rate (closed-loop knee between
+# R3 and R5: R5 loses 0.24 nav success near people). VQ_NAV_RUNGS_NUMERICS: the rungs whose NPU plans passed the golden
+# check vs fp32 (a rung outside it is left out of the ladder).
+VQ_DEFAULT_RUNG = "R2"
+VQ_NAV_RUNGS = ("R0", "R2", "R3")         # the rung steps, in order (R5 is the last resort)
+VQ_NAV_LAST_RUNG = "R5"
+VQ_NAV_RATES = (20, 15, 10)
+VQ_SUPPORT_RATES = (10, 5, 0)
+VQ_NAV_RUNGS_NUMERICS = ("R0", "R2", "R3", "R5")
+
+
+def vq_nav_ladder(rung=None, nav_hz=20, support_hz=0, rates=VQ_NAV_RATES, support_rates=VQ_SUPPORT_RATES,
+                  checked=VQ_NAV_RUNGS_NUMERICS):
+    """the VENTUNO navigation fidelity ladder from a requested (rung, nav Hz, support Hz), highest fidelity first, as
+    (rung, nav_hz, support_hz) tuples; the request itself is the first entry"""
+    rung = rung or VQ_DEFAULT_RUNG
+    if rung not in VQ_NAV_RUNGS + (VQ_NAV_LAST_RUNG,):
+        raise ValueError(f"unknown navigation rung {rung!r}")
+    steps = [r for r in VQ_NAV_RUNGS[VQ_NAV_RUNGS.index(rung):] if r in checked] if rung in VQ_NAV_RUNGS else []
+    sup = [x for x in support_rates if x <= support_hz] if support_hz else [0]
+    out = []
+    for f in [x for x in rates if x <= nav_hz]:
+        for r in steps:
+            for s in sup:
+                if (r, f, s) not in out:
+                    out.append((r, f, s))
+    if VQ_NAV_LAST_RUNG in checked:
+        for f in [x for x in rates if x <= nav_hz]:
+            for s in sup:
+                if (VQ_NAV_LAST_RUNG, f, s) not in out:
+                    out.append((VQ_NAV_LAST_RUNG, f, s))
+    if not out or out[0] != (rung, nav_hz, support_hz):
+        out.insert(0, (rung, nav_hz, support_hz))
+    return out
+
+
 def machine_kind(m: str) -> str:
     """'HTP#0' -> 'htp', 'CPU_P#2' -> 'cpu_p'"""
     return m.split("#", 1)[0].strip().lower()
