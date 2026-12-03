@@ -43,6 +43,10 @@ build/gmpc_bench_cpu: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
 CROSS ?= riscv64-unknown-linux-gnu-
 K1_rvv := -march=rv64gcv_zvfh_zvl256b -mabi=lp64d
 K1_scalar := -march=rv64gc -mabi=lp64d
+# opt-in variants (same plan bytes): make build/k1/gmpc_bench_cpu_{rvvt,rvv8,rvv8t} (t = -mtune=spacemit-x60, 8 = GMPC_VL 8)
+K1_rvvt := $(K1_rvv) -mtune=spacemit-x60
+K1_rvv8 := $(K1_rvv) -DGMPC_VL=8
+K1_rvv8t := $(K1_rvv) -mtune=spacemit-x60 -DGMPC_VL=8
 k1: build/k1/gmpc_bench_cpu_rvv build/k1/gmpc_bench_cpu_scalar
 build/k1/gmpc_bench_cpu_%: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
 	mkdir -p build/k1 && $(CROSS)gcc $(CFLAGS) $(K1_$*) -ffp-contract=fast -DGMPC_VEC -DGMPC_NO_GPU -Isrc -c src/gmpc_cpu.c -o build/k1/gmpc_cpu_$*.o
