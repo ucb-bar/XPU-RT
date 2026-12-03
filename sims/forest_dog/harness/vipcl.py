@@ -168,6 +168,7 @@ N = len(ARMS) * R
 V = args.speed
 dev = "cpu"; ndev = "cuda:0"
 arm_of = [ARMS[i // R] for i in range(N)]
+VARM = torch.tensor([float(a_.get("speed", args.speed)) for a_ in arm_of])      # hard-smoke: per-env nominal speed (arm key "speed")
 rep_of = [args.rep0 + i % R for i in range(N)]
 
 V2 = args.env == "forest_ground_v2"
@@ -370,6 +371,8 @@ if VIPA:
     assert all(arm_of[i].get("persons") == "none" for i in VIP_IDX)
     VIPM = VM.VIP(args.vip_model, ndev)
     FOL = VF.Follower(N, maxSpeed=V, lookAheadDistance=args.vip_look)
+    for i in range(N):
+        if "speed" in arm_of[i]: FOL.vmax[i] = float(arm_of[i]["speed"])      # hard-smoke: per-arm nominal speed
     VSPEC = {i: dict(dict(sem="gt", depth="gt", prompts="p1", dhw=[252, 448], hz=args.vip_hz), **arm_of[i].get("vip", {})) for i in VIP_IDX}
     VSEG, VDEP = {}, {}
     BRD = None
@@ -1163,7 +1166,7 @@ for k in range(S - 1):
     if k % ctl_every == 0:
         wz_ = om_tot + torch.where(M_PS, torch.zeros_like(vlat), torch.atan2(vlat, vf.clamp_min(0.15)))
         if not bool(M_KIN.all()):
-            ctl.step(vf.clamp(0.0, V), wz_, dt=ctl_every * dt, live=~done)
+            ctl.step(torch.minimum(vf.clamp_min(0.0), VARM.to(vf.device)), wz_, dt=ctl_every * dt, live=~done)
         if (k // ctl_every) % 5 == 0:      # 10 Hz log: t, commanded (vx, wz) after the skill clamp, skill id, measured vx, wz (body)
             _vb = rob.data.root_lin_vel_b[:, 0].cpu(); _wb = rob.data.root_ang_vel_b[:, 2].cpu(); _c = ctl.cmd.cpu(); _s = ctl.skill.cpu()
             for i_ in torch.nonzero(~done).view(-1).tolist():
@@ -1351,7 +1354,7 @@ with open(args.out, "a") as fo:
     for i in range(N):
         lt = max(float(live_t[i]), 1e-6)
         fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
-                                 split=args.pr_split, speed=V, outcome=outcome[i], success=outcome[i] == "success",
+                                 split=args.pr_split, speed=float(VARM[i]), outcome=outcome[i], success=outcome[i] == "success",
                                  t=t_end[i], progress=float(min(float(maxprog[i]), GOAL)) / GOAL, goal_len=GOAL, dog=DOG[i], soft_contacts=float(soft_cnt[i]), radius=args.radius,
                                  dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt,
                                  min_person_dist=float(min_pd[i]), hit_kind=hit_kind[i], hit_state=hit_state[i],
