@@ -81,7 +81,24 @@ typedef int VI __attribute__((vector_size(16)));
 typedef float PT;
 #define VLANES 4
 #define VS(x) ((V){(float)(x), (float)(x), (float)(x), (float)(x)})
+#if defined(__riscv_vector) && !defined(GMPC_RV_GENERIC_SEL)
+/* k1-envelope: GCC 14.3 (SpacemiT toolchain v1.1.2, RVV) miscompiles the generic bitwise select below when an operand is a
+ * negated float: (VI)c & (VI)(-x) becomes a masked INTEGER negate (vneg.v ..., v0.t) of the float bits, so VABS(-3.5)
+ * = 1.25 and every rollout is wrong (found under qemu-riscv64 and in the disassembly). Lane select via vmerge instead:
+ * the same result for comparison masks (all-ones / zero lanes). -DGMPC_RV_GENERIC_SEL restores the generic form. */
+#include <riscv_vector.h>
+static inline V v_sel_rvv(VI c, V a, V b)
+{
+    vbool32_t m = __riscv_vmsne_vx_i32m1_b32(__riscv_vle32_v_i32m1((const int *)&c, 4), 0, 4);
+    vfloat32m1_t r = __riscv_vmerge_vvm_f32m1(__riscv_vle32_v_f32m1((const float *)&b, 4), __riscv_vle32_v_f32m1((const float *)&a, 4), m, 4);
+    V o;
+    __riscv_vse32_v_f32m1((float *)&o, r, 4);
+    return o;
+}
+#define VSEL(c, a, b) v_sel_rvv((VI)(c), (V)(a), (V)(b))
+#else
 #define VSEL(c, a, b) ((V)(((VI)(c) & (VI)(a)) | (~(VI)(c) & (VI)(b))))
+#endif
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #define VSQRT(x) ((V)vsqrtq_f32((float32x4_t)(x)))
@@ -89,6 +106,29 @@ typedef float PT;
 #define VMIN(a, b) ((V)vminq_f32((float32x4_t)(a), (float32x4_t)(b)))
 #define VFLOOR(x) ((V)vrndmq_f32((float32x4_t)(x)))
 #define VABS(x) ((V)vabsq_f32((float32x4_t)(x)))
+#elif defined(__riscv_vector) && !defined(GMPC_RV_LIBM)
+/* k1-envelope (SpacemiT K1 X60, RVV 1.0): lane-wise sqrt and floor without four scalar libm calls per vector; both
+ * bit-identical to sqrtf / floorf (vfsqrt is correctly rounded; floor via truncation, exact for |x| < 2^23, x itself
+ * otherwise, for +-0, NaN and inf). -DGMPC_RV_LIBM keeps the generic per-lane libm path below. */
+#include <riscv_vector.h>
+INL V v_sqrt(V x)
+{
+    V r;
+    __riscv_vse32_v_f32m1((float *)&r, __riscv_vfsqrt_v_f32m1(__riscv_vle32_v_f32m1((const float *)&x, 4), 4), 4);
+    return r;
+}
+INL V v_floor(V x)
+{
+    V tf = __builtin_convertvector(__builtin_convertvector(x, VI), V);   /* trunc toward zero */
+    V f = VSEL(tf > x, tf - VS(1), tf);
+    V ax = VSEL(x < VS(0), -x, x);
+    return VSEL((ax < VS(8388608.0f)) & (x != VS(0)), f, x);
+}
+#define VSQRT(x) v_sqrt(x)
+#define VMAX(a, b) VSEL((a) > (b), a, b)
+#define VMIN(a, b) VSEL((a) < (b), a, b)
+#define VFLOOR(x) v_floor(x)
+#define VABS(x) VSEL((x) < VS(0), -(x), x)
 #else
 INL V v_sqrt(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = sqrtf(x[i]); return r; }
 INL V v_floor(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = floorf(x[i]); return r; }
@@ -324,7 +364,12 @@ INL void hmap1(MAPT m, CP float *P, HR x, HR y, HR *o)
     if (!(fx == fx)) fx = 0;      /* NaN-safe index (a diverged sample must not read outside the patch) */
     if (!(fy == fy)) fy = 0;
     fx = fx < 0 ? 0 : (fx > lim ? lim : fx); fy = fy < 0 ? 0 : (fy > lim ? lim : fy);
+#if defined(GMPC_VEC) && defined(__riscv) && !defined(GMPC_RV_LIBM)
+    /* k1-envelope: fx, fy are clamped to [0, lim] here, so floor = truncation (+-0 kept as is): no libm call */
+    HR flx = fx == 0 ? fx : (HR)(int)fx, fly = fy == 0 ? fy : (HR)(int)fy;
+#else
     HR flx = floor(fx), fly = floor(fy);
+#endif
     int ix = (int)flx, iy = (int)fly;
     HR tx = fx - flx, ty = fy - fly;
     const float *a = m + 8 * (iy * n + ix), *b = a + 8 * n;

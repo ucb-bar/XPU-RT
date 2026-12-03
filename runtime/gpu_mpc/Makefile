@@ -37,6 +37,16 @@ build/gmpc_bench: tools/gmpc_bench.c build/libgmpc.a
 	$(CC) $(CFLAGS) -Isrc -o $@ $< build/libgmpc.a $(OCLL) -lpthread -lm
 build/gmpc_bench_cpu: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
 	mkdir -p build && $(CC) $(CFLAGS) -DGMPC_NO_GPU -Isrc -o $@ tools/gmpc_bench.c build/o/gmpc_cpu.o src/gmpc_common.c -lpthread -lm
+# SpacemiT K1 (X60, riscv64; k1-envelope): static CPU-only benches, cross-compiled on the host.
+#   make k1 CROSS=<riscv64 glibc prefix>  -> build/k1/gmpc_bench_cpu_rvv    (GCC generic vectors -> RVV, VLEN 256)
+#                                            build/k1/gmpc_bench_cpu_scalar (rv64gc: the same source, vectors lowered to scalar)
+CROSS ?= riscv64-unknown-linux-gnu-
+K1_rvv := -march=rv64gcv_zvfh_zvl256b -mabi=lp64d
+K1_scalar := -march=rv64gc -mabi=lp64d
+k1: build/k1/gmpc_bench_cpu_rvv build/k1/gmpc_bench_cpu_scalar
+build/k1/gmpc_bench_cpu_%: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
+	mkdir -p build/k1 && $(CROSS)gcc $(CFLAGS) $(K1_$*) -ffp-contract=fast -DGMPC_VEC -DGMPC_NO_GPU -Isrc -c src/gmpc_cpu.c -o build/k1/gmpc_cpu_$*.o
+	$(CROSS)gcc $(CFLAGS) $(K1_$*) -DGMPC_NO_GPU -Isrc -static -o $@ tools/gmpc_bench.c build/k1/gmpc_cpu_$*.o src/gmpc_common.c -lpthread -lm
 ref: build/libgmpc_ref64.so build/libgmpc_ref32.so build/libgmpc_cpu.so
 # host CPU backend for ctypes (scripts/closed_loop.py)
 build/libgmpc_cpu.so: tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
@@ -47,4 +57,4 @@ build/libgmpc_ref32.so: src/gmpc_ref.c $(HDR)
 	mkdir -p build && $(CC) -O2 -shared -fPIC -DREAL=float -ffp-contract=off -Isrc -o $@ $< -lm
 clean:
 	rm -rf build
-.PHONY: all ref clean gen
+.PHONY: all ref clean gen k1
