@@ -19,10 +19,10 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "xpu-rt"))
 from memctn import MemModel  # noqa: E402
-from memctn_sched import retime, machine_cpu, node_of_job  # noqa: E402
+from memctn_sched import retime, machine_cpu, node_of_job, model_of_net  # noqa: E402
 
 
-def load(sched, spec, params, profile):
+def load(sched, spec, params, profile, edges=False):
     S = json.load(open(spec))
     M = MemModel.from_json(params)
     prof = json.load(open(profile))["profile"]
@@ -34,29 +34,30 @@ def load(sched, spec, params, profile):
     for k in keys:
         v = D[k]
         job = v["job_name"]
-        net = node_of_job(job)
+        net = node_of_job(job, list(S["networks"]))
         kinst = int(job[len(net):] or 0)
         g = int(k.rsplit("_dispatch_", 1)[1])
         cpus = tuple(sorted(machine_cpu(m) for m in v["hardware_target"].split("+")))
         kind = "X" if cpus[0] < 8 else "A"
-        model = nodes.get(net)
+        model = model_of_net(nodes, net)
         T = float(prof[model][kind][str(len(cpus))][g])
         nw = S["networks"][net]
         rel = kinst * float(nw["period"])
         ops.append(dict(key=k, net=net, model=model, kind=kind, inst=kinst, g=g, cpus=cpus, T=T, dem=M.demand(model, g, kind, cpus, T),
                         # walker: no data edges between nodes (a consumer reads the latest output); chain only
-                        preds=[idx[p] for p in v.get("dependencies", []) if p in idx and D[p]["job_name"] == job],
+                        preds=[idx[p] for p in v.get("dependencies", []) if p in idx and (edges or D[p]["job_name"] == job)],
+                        root=not any(p in idx and D[p]["job_name"] == job for p in v.get("dependencies", [])),
                         start=float(v["start_time"]), dur=float(v["duration"]), rel=rel,
                         dl=rel + float(nw.get("window_duration", nw["period"]))))
     return S, M, D, keys, ops
 
 
-def run(sched, spec, params, profile, epochs=4, shed=True, tail=False):
-    S, M, D, keys, ops = load(sched, spec, params, profile)
+def run(sched, spec, params, profile, epochs=4, shed=True, tail=False, edges=False):
+    S, M, D, keys, ops = load(sched, spec, params, profile, edges)
     H = float(S["hyperperiod_ms"])
     Tw = np.array([o["T"] * (M.tail(o["model"], o["kind"]) if tail else 1.0) for o in ops])
     res = retime(M, [o["cpus"] for o in ops], Tw, [o["dem"] for o in ops],
-                 [o["preds"] for o in ops], [o["start"] if not o["preds"] else None for o in ops],
+                 [o["preds"] for o in ops], [o["start"] if o["root"] else None for o in ops],
                  np.array([o["start"] for o in ops]), [o["net"] for o in ops], [o["inst"] for o in ops],
                  np.array([o["dl"] for o in ops]), H=H, epochs=epochs, planned=np.array([o["dur"] for o in ops]),
                  shed=shed)
@@ -87,9 +88,13 @@ def main():
     ap.add_argument("--epochs", type=int, default=4)
     ap.add_argument("--shed", type=int, default=1)
     ap.add_argument("--tail", type=int, default=0, help="1: every dispatch at its tail allowance")
+    ap.add_argument("--edges", type=int, default=0, help="1: keep the schedule's dependencies between jobs (chain "
+                    "edges the walker table enforces as same-instance predecessors; a job's first group is gated "
+                    "at its table start and waits for them)")
     ap.add_argument("--out"); ap.add_argument("--json")
     A = ap.parse_args()
-    summ, res, D, keys, ops = run(A.sched, A.spec, A.params, A.profile, A.epochs, bool(A.shed), bool(A.tail))
+    summ, res, D, keys, ops = run(A.sched, A.spec, A.params, A.profile, A.epochs, bool(A.shed), bool(A.tail),
+                                  bool(A.edges))
     print(json.dumps(summ))
     if A.json:
         json.dump(summ, open(A.json, "w"), indent=1)

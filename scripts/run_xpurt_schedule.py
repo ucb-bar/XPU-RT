@@ -579,6 +579,9 @@ def schedule_iree_networks(
             # Read by schedule_decoder.DecoderContext; the greedy pickers,
             # CP-SAT and the MILP do not look at it.
             workload.core_time_price = _price_policy
+        # Network names for job -> (network, instance) splits (job_names.split_job_name); read by the
+        # memctn adapter (memctn_sched), where a trailing-digit split would merge det0..det7 into one network.
+        workload.network_names = sorted({str(v.get("identifier", k)) for k, v in networks.items()})
         return workload
 
     def _create_workload():
