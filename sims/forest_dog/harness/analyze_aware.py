@@ -114,6 +114,11 @@ def main():
         excl = {int(x) for x in files[0].split("=", 1)[1].split(",") if x}; files = files[1:]
     eps = [e for e in load(files) if e["trail"] not in excl]
     SD = stop_dist([e for e in eps if e["stack"] == "B"] or eps)
+    for kv in os.environ.get("AW_STOP", "").split(","):      # e.g. AW_STOP=0.8:0.22,1.0:0.27 (forest-dynamic v1 measured, n 194 / 142)
+        if ":" in kv:
+            v_, d_ = (float(x) for x in kv.split(":"))
+            if v_ in SD:
+                SD[v_] = dict(n=SD[v_]["n"], d=d_, t=SD[v_]["t"], measured=False)
     classify(eps, SD)
     for e in eps:
         e["fstops"] = false_stops(e)
@@ -195,7 +200,7 @@ def main():
         u, P = u_combined(key[:5], v)
         dl = "n320 @ 10 Hz (plan rate)" if st in ("B", "F") else f"{det}{DET_EST[det]} @ {hz} Hz"
         brows.append(f"| {v} | {st}_{r}_{det}_d{hz}_L{lat} | {dl} | {util(key[:5]):.3f} | {u:.3f} | {P['det']:.3f} | {'yes' if u <= CAP else 'NO'} |")
-    sd_txt = "; ".join(f"v {v}: {SD[v]['d']:.2f} m in {SD[v]['t']:.2f} s (n={SD[v]['n']}{'' if SD[v]['measured'] else ', assumed'})" for v in SD)
+    sd_txt = "; ".join(f"v {v}: {SD[v]['d']:.2f} m in {SD[v]['t']:.2f} s (n={SD[v]['n']}{'' if SD[v]['measured'] else ', set from forest-dynamic v1'})" for v in SD)
     nav = sum(en.get("avoidable", False) for e in eps for en in e["enc"] if en.get("fired"))
     nall = sum(1 for e in eps for en in e["enc"] if en.get("fired"))
     txt = ("\n".join(rows) + f"\n\nStopping distance (baseline-gate halts): {sd_txt}. Avoidable encounters: {nav}/{nall}.\n\n"
