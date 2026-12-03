@@ -51,6 +51,7 @@ from postprocessing import trim_periodic_after_nonperiodic_makespan, output_sche
 from granularity_advisor import analyze_granularity, from_workload
 import plot
 import util_cap
+import power_budget
 
 # Path of the schedule JSON the last schedule_iree_networks call wrote (the utilisation cap reads it back).
 LAST_OUTPUT_PATH = None
@@ -1446,37 +1447,56 @@ def schedule_iree_networks(
 
     return combined_workload, t, alpha
 
-def schedule_with_util_cap(networks_json_path: str, util_cap_cli=None, **kw):
-    """schedule_iree_networks under the per-device utilisation cap (xpu-rt/util_cap.py, Q566).
+def schedule_with_util_cap(networks_json_path: str, util_cap_cli=None, power_budget_cli=None, **kw):
+    """schedule_iree_networks under the per-device utilisation cap (xpu-rt/util_cap.py, Q566) and the board power budget
+    (xpu-rt/power_budget.py, 2026-12-02).
 
-    No cap in force for this spec (non-VENTUNO targets by default, --util-cap off, hardware.util_cap false): exactly
-    schedule_iree_networks. Otherwise the spec as written is solved first; a schedule whose modelled utilisation is
-    within the cap on every machine is left byte-identical and the cap record goes to the sidecar
-    <schedule>.util_cap.json. Above the cap, each scheduler.fidelity_ladder step is tried in order (a step whose
-    single-kind work alone exceeds the cap is skipped without solving); the first one within the cap is written to the
-    spec's own schedule path with metadata.util_cap (the step, the derived spec, the walker models of degraded nodes).
-    None within the cap: the over-cap schedule (if the spec as written was solved) is moved to <schedule>.overcap.json,
-    the sidecars (<schedule>.util_cap.json and <spec>.util_cap.json) say infeasible, and the process exits 3."""
+    No cap and no budget in force for this spec (non-VENTUNO targets by default, --util-cap off, hardware.util_cap false;
+    the budget is off unless hardware.power_budget or --power-budget gives one): exactly schedule_iree_networks.
+    Otherwise the spec as written is solved first; a schedule whose modelled utilisation is within the cap on every
+    machine (and, with a budget, whose modelled power above idle is within the budget) is left byte-identical and the
+    record goes to the sidecar <schedule>.util_cap.json. Otherwise each scheduler.fidelity_ladder step is tried in order
+    (a step whose single-kind work alone exceeds the cap, or whose placement-free job power alone exceeds the budget, is
+    skipped without solving); the first one within both is written to the spec's own schedule path with metadata.util_cap
+    (the step, the derived spec, the walker models of degraded nodes; with a budget also its "power_budget" record).
+    None within both: the last solved over-limit schedule of the spec as written (if solved) is moved to
+    <schedule>.overcap.json, the sidecars (<schedule>.util_cap.json and <spec>.util_cap.json) say infeasible, and the
+    process exits 3. Without a budget every file is as before the budget existed."""
     if not os.path.isabs(networks_json_path):
         networks_json_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), networks_json_path)
     with open(networks_json_path) as f:
         spec = json.load(f)
     caps = util_cap.resolve_caps(spec, util_cap_cli)
-    if caps is None:
+    budget = power_budget.resolve_budget(spec, power_budget_cli)
+    if caps is None and budget is None:
         return schedule_iree_networks(networks_json_path=networks_json_path, **kw)
     H = float(spec["hyperperiod_ms"])
-    print(f"UTILCAP caps={caps} hyperperiod_ms={H}", flush=True)
+    if caps is not None:
+        print(f"UTILCAP caps={caps} hyperperiod_ms={H}", flush=True)
+    pmodel = None
+    if budget is not None:
+        pmodel = power_budget.resolve_model(spec)
+        print(f"POWERBUDGET budget_above_idle_W={budget} hyperperiod_ms={H}", flush=True)
     steps = [None] + util_cap.ladder(spec)
     tried, out0, res = [], None, None
+    ptried = []
     for i, step in enumerate(steps):
         name = "as written" if step is None else step.get("name", f"step {i}")
         S = spec if step is None else util_cap.apply_step(spec, step)
-        lb_over = util_cap.lower_bound_over(S, caps)
-        if lb_over:
-            tried.append({"step": name, "status": "skipped: single-kind work over the cap",
-                          "lower_bound_util": util_cap.lower_bound_util(S)})
-            print(f"UTILCAP step '{name}': lower bound over the cap {lb_over}: not solved", flush=True)
-            continue
+        if caps is not None:
+            lb_over = util_cap.lower_bound_over(S, caps)
+            if lb_over:
+                tried.append({"step": name, "status": "skipped: single-kind work over the cap",
+                              "lower_bound_util": util_cap.lower_bound_util(S)})
+                print(f"UTILCAP step '{name}': lower bound over the cap {lb_over}: not solved", flush=True)
+                continue
+        if budget is not None:
+            p_lb = power_budget.spec_power(S, pmodel)
+            if p_lb is not None and power_budget.over_budget(p_lb, budget):
+                ptried.append({"step": name, "status": "skipped: job power over the budget", "jobs_P_W": p_lb})
+                tried.append({"step": name, "status": "skipped: job power over the power budget", "jobs_P_W": p_lb})
+                print(f"POWERBUDGET step '{name}': job power {p_lb} W over the budget {budget} W: not solved", flush=True)
+                continue
         path = networks_json_path
         if step is not None:
             path = os.path.splitext(networks_json_path)[0] + f"__cap{i}.json"
@@ -1487,19 +1507,38 @@ def schedule_with_util_cap(networks_json_path: str, util_cap_cli=None, **kw):
             out0 = out
         with open(out) as f:
             sched = json.load(f)
-        util = util_cap.schedule_util(sched["dispatches"], H)
-        over = util_cap.over_cap(util, caps)
-        tried.append({"step": name, "util": util, "over_cap": [list(x) for x in over]})
-        print(f"UTILCAP step '{name}': util={util} over_cap={over}", flush=True)
-        if over:
+        util = util_cap.schedule_util(sched["dispatches"], float(S["hyperperiod_ms"]))   # a step may set its own period
+        over = util_cap.over_cap(util, caps) if caps is not None else []
+        row = {"step": name, "util": util, "over_cap": [list(x) for x in over]}
+        pw = None
+        if budget is not None:
+            pw = power_budget.schedule_power(S, sched["dispatches"], pmodel)
+            row["power_W"] = pw["P_W"]
+            row["over_budget"] = power_budget.over_budget(pw["P_W"], budget)
+            ptried.append({"step": name, "power": pw, "over_budget": row["over_budget"]})
+            print(f"POWERBUDGET step '{name}': P={pw['P_W']} W (budget {budget}) over={row['over_budget']}", flush=True)
+        tried.append(row)
+        if caps is not None:
+            print(f"UTILCAP step '{name}': util={util} over_cap={over}", flush=True)
+        if over or (pw is not None and row["over_budget"]):
             continue
-        lb = util_cap.lower_bound_util(S)
-        if step is None:            # within the cap as written: the schedule stays the file it always was
-            util_cap.write_json(util_cap.sidecar_path(out), util_cap.record(caps, util, [], "within_cap", tried, lb=lb))
+        lb = util_cap.lower_bound_util(S) if caps is not None else {}
+        prec = None
+        if budget is not None:
+            prec = power_budget.record(budget, pmodel, pw, "within_budget" if step is None else "degraded", ptried,
+                                       power_budget.MODEL_NOTES.get(
+                                           (((spec.get("hardware") or {}).get("profile") or {}).get("target") or "").lower()))
+        if step is None:            # within the cap (and budget) as written: the schedule stays the file it always was
+            rec = util_cap.record(caps or {}, util, [], "within_cap", tried, lb=lb)
+            if prec is not None:
+                rec["power_budget"] = prec
+            util_cap.write_json(util_cap.sidecar_path(out), rec)
             print(f"UTILCAP status=within_cap schedule={out}", flush=True)
             return res
-        rec = util_cap.record(caps, util, [], "degraded", tried, chosen=step, spec_path=os.path.abspath(path),
+        rec = util_cap.record(caps or {}, util, [], "degraded", tried, chosen=step, spec_path=os.path.abspath(path),
                               nodes=step.get("nodes") or {}, lb=lb)
+        if prec is not None:
+            rec["power_budget"] = prec
         sched.setdefault("metadata", {})["util_cap"] = rec
         dst = out0 or out.replace(os.path.splitext(os.path.basename(path))[0],
                                   os.path.splitext(os.path.basename(networks_json_path))[0])
@@ -1508,13 +1547,17 @@ def schedule_with_util_cap(networks_json_path: str, util_cap_cli=None, **kw):
         util_cap.write_json(util_cap.sidecar_path(dst), rec)
         print(f"UTILCAP status=degraded step='{name}' schedule={dst} (solved from {path})", flush=True)
         return res
-    rec = util_cap.record(caps, tried[0].get("util", {}) if tried else {}, tried[0].get("over_cap", []) if tried else [],
-                          "infeasible", tried, lb=util_cap.lower_bound_util(spec))
+    t0 = next((t for t in tried if "util" in t), None) if budget is not None else (tried[0] if tried else None)
+    rec = util_cap.record(caps or {}, (t0 or {}).get("util", {}), (t0 or {}).get("over_cap", []),
+                          "infeasible", tried, lb=util_cap.lower_bound_util(spec) if caps is not None else {})
+    if budget is not None:
+        rec["power_budget"] = power_budget.record(budget, pmodel, None, "infeasible", ptried)
     if out0 and os.path.exists(out0):
         os.replace(out0, os.path.splitext(out0)[0] + ".overcap.json")
         util_cap.write_json(util_cap.sidecar_path(out0), rec)
     util_cap.write_json(util_cap.sidecar_path(networks_json_path), rec)
-    print(f"UTILCAP status=infeasible: no fidelity ladder step fits the cap ({len(tried)} tried)", flush=True)
+    what = "the cap" if budget is None else ("the power budget" if caps is None else "the cap and the power budget")
+    print(f"UTILCAP status=infeasible: no fidelity ladder step fits {what} ({len(tried)} tried)", flush=True)
     raise SystemExit(3)
 
 
@@ -1751,6 +1794,13 @@ if __name__ == "__main__":
               "the spec overrides the default, this flag overrides both. Above the cap the solve degrades along "
               "scheduler.fidelity_ladder or exits 3 (infeasible)."),
     )
+    parser.add_argument(
+        "--power-budget", default=None, metavar="off|W",
+        help=("Board power budget in W ABOVE IDLE per plan (xpu-rt/power_budget.py): the plan's modelled mean power over "
+              "its hyperperiod (per-job energies x rates + static terms of the device kinds used) must be within it, "
+              "else the solve degrades along scheduler.fidelity_ladder (as the utilisation cap) or exits 3. Default: "
+              "hardware.power_budget of the spec, else off (output byte-identical)."),
+    )
     args = parser.parse_args()
     if args.release_overrun_margin:
         os.environ["XPURT_RELEASE_OVERRUN_MARGIN"] = str(args.release_overrun_margin)
@@ -1761,6 +1811,7 @@ if __name__ == "__main__":
     schedule_with_util_cap(
         args.networks_json,
         util_cap_cli=util_cap.parse_cli(args.util_cap),
+        power_budget_cli=power_budget.parse_cli(args.power_budget),
         solver=args.solver,
         solver_verbosity=args.solver_verbosity,
         time_limit=args.time_limit,

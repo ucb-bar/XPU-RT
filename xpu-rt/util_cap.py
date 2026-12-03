@@ -21,6 +21,8 @@ Fidelity ladder (spec scheduler.fidelity_ladder): the mode's allowed degradation
 (highest fidelity first). Each step is an alternative to the spec as written (not cumulative), tried in order after the
 spec itself; the first one within the cap is the plan:
   {"name": "support 5 Hz", "networks": {NET: OVERRIDE, ...}, "nodes": {NET: WALKER_MODEL, ...}}
+A step may also set "hyperperiod_ms": the plan period changes, periodic networks keep their period (their instance counts
+follow) and the networks without a period (a once-per-plan chain, e.g. the perception frame) run once per new period.
 OVERRIDE: null = drop the network (and its edges); {"period": P} = new rate (window_duration and num_instances follow
 unless given); {"as": OTHER} = a lower rung: the network is replaced by network OTHER of the device model gen tree
 (its profile and dispatch graph; job and table node names become OTHER, edges follow); keys may combine. "nodes" maps
@@ -193,6 +195,11 @@ def apply_step(spec: dict, step: dict) -> dict:
     """the spec with one ladder step applied (see the module doc); the input is not modified"""
     S = copy.deepcopy(spec)
     S.get("scheduler", {}).pop("fidelity_ladder", None)
+    if "hyperperiod_ms" in step:                    # a new plan period (e.g. a lower rate of a once-per-period chain):
+        S["hyperperiod_ms"] = float(step["hyperperiod_ms"])   # periodic networks keep their rate, so their count follows
+        for v in S["networks"].values():
+            if v.get("period"):
+                v["num_instances"] = int(round(S["hyperperiod_ms"] / float(v["period"])))
     H = float(S["hyperperiod_ms"])
     nets = S["networks"]
     for name, ov in (step.get("networks") or {}).items():

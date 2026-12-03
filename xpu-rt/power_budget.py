@@ -1,0 +1,172 @@
+"""Board power model of XPU-RT plans and the power-budget constraint (VENTUNO Q, 2026-12-02; Dima's approval of the same
+date: "synthesise schedules / fidelities under a board power budget, like the utilisation cap but in watts").
+
+Power model (board input power above idle, W, averaged over the plan's hyperperiod H):
+
+    P = sum over jobs j of E_j * r_j  +  sum over device kinds d used by the plan of S_d
+
+  E_j  energy per job above idle (mJ), by network identifier (energy_mJ). A network without an entry falls back to
+       active_W[kind] x its modelled busy time on that kind (dispatch durations of the solved schedule; before the solve,
+       the cheapest single-kind profile time), i.e. a per-device active power.
+  r_j  jobs per second (num_instances / H).
+  S_d  static power of a device kind that the plan uses at all (static_W): the burst-clock / keep-warm residency the
+       per-job energies (measured back to back by `htp run` / the benches) do not include.
+P_idle (the board with every model loaded and its accelerator votes held, no work) is not part of P: the walker measures
+it before every run (--power 1) and it drifts between runs (6.9-7.5 W on the VENTUNO Q), so budgets are given ABOVE IDLE.
+
+Budget: hardware.power_budget in the spec (W above idle; false / absent = none) or the scheduler CLI --power-budget W
+(off | W). Off by default for every target: without a budget the scheduler output is byte-identical to before. With a
+budget a plan is accepted only if its modelled P is at or below the budget (and, where the utilisation cap is on,
+within the cap); otherwise the spec's scheduler.fidelity_ladder is walked as for the cap (util_cap.py) and the first
+step within both is the plan. The budget is per plan, i.e. per mode table: it bounds the mode's mean power over its
+hyperperiod (a per-mode peak); an average over a mission is the caller's (mode sequence) business.
+
+Model parameters: DEFAULT_MODELS[target] (VENTUNO Q fit below); a spec overrides with hardware.power_model
+({"energy_mJ": {...}, "active_W": {...}, "static_W": {...}}, partial maps merge with the defaults).
+"""
+from __future__ import annotations
+
+import copy
+
+# VENTUNO Q (QCS8275) power model, fitted 2026-12-02 (/scratch2/dima/power_budget, code/fit_model.py; see MODEL_NOTES).
+# Per-job energies are board INA232 measurements above idle at burst (vq-light-percep `htp run`, loco-vision, vq-stairs-port)
+# except where the note says FITTED; fitted terms are least squares on the walker runs of hard-smoke, xpurt-cap-shed and
+# the power-budget calibration runs (one mode table alone each). Keys are network identifiers of the vq-rt-gantt /
+# vq-power-budget workloads.
+DEFAULT_MODELS = {
+    "qcs8275": {
+        "energy_mJ": {
+            "stu": 5.1,        # DiffuseLoco ft3 2-pass student (vq-stairs-port), NPU
+            "da2": 163.78,     # Depth Anything V2 252x448 (vq-light-percep htp run, burst, above idle), NPU
+            "da2m": 105.81,    # Depth Anything V2 210x378 (R3 depth)
+            "da2s": 54.51,     # Depth Anything V2 154x266 (R5 depth)
+            "clips": 61.32,    # CLIPSeg@160 p4
+            "clip": 278.85,    # CLIPSeg@352 p5 (R0 segmentation)
+            "sup": 70.0,       # support-surface net, DINOv2-S 224x308 (loco-vision sups)
+            "supb": 228.0,     # support-surface net, DINOv2-B (loco-vision supb)
+            "vipl": 46.6,      # ViPlanner p13k W8A8: FITTED (no standalone measurement)
+            "mpc": 37.0,       # sampling MPC v4m3, CPU + GPU split form, per plan: FITTED (one config, vq-power-budget c_G_w)
+            "mpcg": 18.6,      # sampling MPC v4m3, GPU form, per plan: FITTED (one config, c_G_s0)
+            "asr": 2041.8,     # whisper tiny.en on the A78C x4, per command: FITTED (one config, c_LA)
+            "q0": 86.3,        # Qwen2.5-1.5B parser group plan g0, per call: FITTED (one config, c_LR)
+            "qh": 62.2,        # parser head: q0 x its in-walker time ratio 11.745 / 16.287
+            "map": 0.0,        # elevation map 10 Hz + Silero VAD 40 Hz on the A55s: fitted -0.135 W together, below
+            "vad": 0.0,        # the sensor resolution: held at 0
+        },
+        "active_W": {"htp": 7.5, "gpu": 2.0, "cpu_p": 1.0, "cpu_e": 0.2},   # fallback only (networks without an energy)
+        "static_W": {"htp": 0.206},                                          # NPU in use: FITTED
+    },
+}
+MODEL_NOTES = {"qcs8275": "vq-power-budget fit 2026-12-02 (/scratch2/dima/power_budget/results/power_model_fit.md): 23 board "
+                          "configs (hard-smoke, xpurt-cap-shed, 11 calibration runs), 6 parameters, rms 0.10 W, max 0.20 W, "
+                          "leave-one-out max 0.25 W; MPC / ASR / parser energies each set by one config; active_W "
+                          "fallbacks are UNVERIFIED guesses"}
+EPS = 1e-9
+
+
+def machine_kind(m: str) -> str:
+    return m.split("#", 1)[0].strip().lower()
+
+
+def parse_cli(s):
+    """--power-budget value: None (not given), False ('off'), or W above idle (float)"""
+    if s is None:
+        return None
+    s = str(s).strip()
+    if s.lower() in ("off", "none", "false"):
+        return False
+    return float(s)
+
+
+def resolve_budget(spec: dict, cli=None):
+    """budget in W above idle in force for this spec, or None (no budget). cli: parse_cli() result."""
+    if cli is False:
+        return None
+    if isinstance(cli, (int, float)) and not isinstance(cli, bool):
+        return float(cli)
+    b = (spec.get("hardware") or {}).get("power_budget", None)
+    if b is None or b is False:
+        return None
+    if isinstance(b, dict):
+        b = b.get("above_idle_W")
+        return None if b is None else float(b)
+    return float(b)
+
+
+def resolve_model(spec: dict) -> dict:
+    hw = spec.get("hardware") or {}
+    target = ((hw.get("profile") or {}).get("target") or "").lower()
+    m = copy.deepcopy(DEFAULT_MODELS.get(target) or {"energy_mJ": {}, "active_W": {}, "static_W": {}})
+    for k, v in (hw.get("power_model") or {}).items():
+        if isinstance(v, dict):
+            m.setdefault(k, {}).update(v)
+        else:
+            m[k] = v
+    return m
+
+
+def _net_ident(name, net):
+    return net.get("identifier", name)
+
+
+def schedule_power(spec: dict, dispatches, model: dict | None = None) -> dict:
+    """modelled power above idle (W) of a solved schedule: per-network energy x instances / H for networks with an
+    energy, active_W x dispatch time for the rest, plus the static term of every device kind with a dispatch.
+    Returns {"P_W", "jobs_W": {network: W}, "static_W": {kind: W}, "fallback": [networks timed by active_W]}."""
+    model = model or resolve_model(spec)
+    H = float(spec["hyperperiod_ms"])
+    E, act, stat = model.get("energy_mJ", {}), model.get("active_W", {}), model.get("static_W", {})
+    nets = spec["networks"]
+    rows = list(dispatches.values()) if isinstance(dispatches, dict) else list(dispatches)
+    names = sorted(nets, key=len, reverse=True)
+    kinds, busy_by_net = set(), {}
+    for v in rows:
+        tg = [machine_kind(m) for m in str(v["hardware_target"]).split("+")]
+        kinds.update(tg)
+        jn = str(v.get("job_name", ""))
+        net = next((n for n in names if jn == n or (jn.startswith(n) and jn[len(n):].isdigit())), None)
+        if net is None:
+            continue
+        for k in tg:
+            busy_by_net.setdefault(net, {}).setdefault(k, 0.0)
+            busy_by_net[net][k] += float(v["duration"])
+    jobs_W, fallback = {}, []
+    for n, net in nets.items():
+        ident = _net_ident(n, net)
+        inst = int(net.get("num_instances") or 1)
+        if ident in E:
+            jobs_W[n] = inst * float(E[ident]) / H        # mJ / ms = W
+        else:
+            fallback.append(n)
+            jobs_W[n] = sum(act.get(k, 0.0) * ms for k, ms in busy_by_net.get(n, {}).items()) / H
+    static = {k: float(stat.get(k, 0.0)) for k in sorted(kinds) if stat.get(k, 0.0)}
+    P = sum(jobs_W.values()) + sum(static.values())
+    return {"P_W": round(P, 4), "jobs_W": {k: round(v, 4) for k, v in jobs_W.items()},
+            "static_W": static, "fallback": fallback}
+
+
+def spec_power(spec: dict, model: dict | None = None):
+    """the model's P before solving, or None when a network has no per-job energy (its power depends on the placement).
+    Per-job energies are placement-free, so for such specs this is exactly the solved schedule's P less the static
+    terms of kinds the solve might leave unused: a pre-screen that never rejects a step the solve would accept as long
+    as static_W is taken over the kinds the spec's networks can run on only."""
+    model = model or resolve_model(spec)
+    H = float(spec["hyperperiod_ms"])
+    E = model.get("energy_mJ", {})
+    tot = 0.0
+    for n, net in spec["networks"].items():
+        ident = _net_ident(n, net)
+        if ident not in E:
+            return None
+        tot += int(net.get("num_instances") or 1) * float(E[ident]) / H
+    return round(tot, 4)
+
+
+def over_budget(P: float, budget: float) -> bool:
+    return P > budget + EPS
+
+
+def record(budget, model, power, status, tried, note=None):
+    """the power-budget record written into the cap / budget sidecar (key "power_budget")"""
+    return {"budget_above_idle_W": budget, "model": model, "model_note": note or "", "power": power,
+            "status": status, "tried": tried}
