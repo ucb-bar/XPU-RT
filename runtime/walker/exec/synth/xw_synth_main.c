@@ -1,6 +1,9 @@
 /* xw_synth_main.c -- hosted driver of the walker core with the synth executor (no plan interpreter):
  *   xwsynth_host MODELS.txt TABLE.txt[,TABLE2.txt...] OUTPREFIX [--platform k3|flat] [--shed 0|1]
- * MODELS.txt: lines `model NAME synth 0 0 NUNITS WORK` (the plan interpreter's models file form). Writes OUTPREFIX.<i>.csv. */
+ *                [--shed-class NODE:CLASS,...]
+ * MODELS.txt: lines `model NAME synth 0 0 NUNITS WORK` (the plan interpreter's models file form) or `model NAME spin 0 0
+ * NUNITS US` (US microseconds of wall time per unit). Writes OUTPREFIX.<i>.csv.
+ * Shedding stays off by default here (a test driver); the synth executor has no shed-class opinion. */
 #include "xw.h"
 #include "xw_exec_synth.h"
 
@@ -19,7 +22,7 @@ static void done(void *c, int t, const xw_table *T)
 
 int main(int argc, char **argv)
 {
-    if (argc < 4) { fprintf(stderr, "usage: %s MODELS TABLES OUT [--platform k3|flat] [--shed 0|1]\n", argv[0]); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: %s MODELS TABLES OUT [--platform k3|flat] [--shed 0|1] [--shed-class NODE:CLASS,...]\n", argv[0]); return 2; }
     setvbuf(stdout, NULL, _IOLBF, 0);
     static xw_synth S;
     xw_synth_init(&S);
@@ -30,6 +33,7 @@ int main(int argc, char **argv)
         char nm[32];
         int a, b, n, w;
         if (sscanf(line, "model %31s synth %d %d %d %d", nm, &a, &b, &n, &w) == 5) xw_synth_add(&S, strdup(nm), n, w);
+        else if (sscanf(line, "model %31s spin %d %d %d %d", nm, &a, &b, &n, &w) == 5) xw_synth_add_spin(&S, strdup(nm), n, w);
     }
     fclose(f);
     g_out = argv[3];
@@ -40,6 +44,7 @@ int main(int argc, char **argv)
     for (int i = 4; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--platform")) flat = !strcmp(argv[i + 1], "flat");
         if (!strcmp(argv[i], "--shed")) cfg.shed = atoi(argv[i + 1]);
+        if (!strcmp(argv[i], "--shed-class")) cfg.shed_classes = argv[i + 1];
     }
     if (flat) xw_platform_flat(&pf);
     else xw_platform_k3(&pf);

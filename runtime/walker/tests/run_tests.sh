@@ -2,7 +2,8 @@
 # Canonical walker tests without boards.
 #   tests/run_tests.sh MB=<ModelBlaster checkout> [DC16=<vsros-a9-k3-dc16 checkout>] [MODELS=<dir with models.txt>]
 #        [CROSS=<riscv64 linux prefix>] [SPIKE=<spike>] [PK=<pk>] [QEMU_USER=<qemu-riscv64>] [WORK=<dir>]
-# host: the interpreter's tests_mm on the canonical build and on the legacy interpreter walker built from the same sources, the parity test (MODELS);
+# host: the priority-shedding test (synth executor), the interpreter's tests_mm on the canonical build and on the legacy
+# interpreter walker built from the same sources, the parity test (MODELS);
 # riscv64: Spike + pk one-walker table (--walker-inline 1), qemu-riscv64 user walker + parity tests.
 # Zephyr: see tests/zephyr_app/CMakeLists.txt (west / cmake build for qemu_riscv64/qemu_virt_riscv64/smp).
 set -e
@@ -11,7 +12,8 @@ X=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${WORK:-$PWD/xw_test_work}
 MBI=$([ -d "$MB/interp" ] && echo "$MB/interp" || echo "$MB/harness_k3ir")   # plan interpreter dir (either layout)
 mkdir -p "$WORK"
-make -C "$X" -s host ref MB="$MB"
+make -C "$X" -s host ref xwsynth MB="$MB"
+python3 "$X/tests/host/test_shed.py" "$X/build/xwsynth_host" "$WORK/shed" | tail -1
 ( cd "$MBI" && python3 tests_mm/test_walker_host.py "$X/build/xw_interp_host" "$WORK/walker_canon" | tail -1
   python3 tests_mm/test_walker_host.py "$X/build/legacy_ref_host" "$WORK/walker_ref" | tail -1 )
 if [ -n "$MODELS" ]; then

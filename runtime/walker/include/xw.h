@@ -145,6 +145,12 @@ typedef struct xw_exec {
     /* optional (vq-integ2): called by the master when that prewake starts (team open): the executor may wake the
      * model's own helper threads too (gmpc split: its GPU proxy) */
     void (*team_prewake)(void *ctx, int model);
+    /* optional (Q566 shedding): shed class of `model`'s node: 0 = protected (locomotion / control: never shed while its
+     * job can still meet its deadline, never shed to make room), 1, 2, ... = sheddable, higher classes shed first; -1 =
+     * no opinion (the core ranks such nodes rate-monotonically: shortest deadline = class 1). The plan interpreter
+     * returns the models file's `shed NAME CLASS`, else 0 for diffusion students and MPC (ddpm / hddpm / gddpm / qddpm /
+     * gmpc models), else -1. NULL: every node -1. */
+    int (*shed_class)(void *ctx, int model);
 } xw_exec;
 
 /* ---- run state --------------------------------------------------------------------------------------------------- */
@@ -156,6 +162,10 @@ typedef struct { int entry, role, wid; } xw_item;   /* role 0 master, 1 helper; 
 typedef struct {
     int model, kind, team, impl;
     int64_t start_ns, rem_ns, dl_ns;    /* start_ms / rem_ms / dl_ms * 1e6, as the legacy interpreter walker computed them */
+    int64_t dur_ns;                     /* dur_ms * 1e6 (shedding) */
+    int64_t prot_ns;                    /* shedding: the entry may start no later than base + prot_ns - dur_ns, or a
+                                           later entry of a lower class on its master's list would start after its
+                                           latest start (dl - rem); INT64_MAX = none */
 } xw_entry_rt;
 
 typedef struct xw_table {
@@ -172,13 +182,21 @@ typedef struct xw_table {
     int64_t t0, H;
     xw_rec *rec[XW_MAXW];               /* per walker slot, preallocated: masters x epochs */
     int nrec[XW_MAXW], caprec[XW_MAXW];
+    int *ncls;                          /* per node: shed class (0 protected, >= 1 sheddable, higher first) */
+    _Atomic uint32_t *nprot;            /* per node: jobs shed to protect a lower-class entry (a subset of the status 2
+                                           records; the SHED report line) */
 } xw_table;
 
 typedef struct xw_config {
     const char *tag;                    /* message prefix ("k3mm" keeps the legacy interpreter walker's message prefix) */
     int fifo;                           /* walkers' SCHED_FIFO level after preparation (0 = default policy) */
     int lane_boost;                     /* S8 lane walkers: fifo + lane_boost (1-9) */
-    int shed;                           /* drop a job whose remaining work would miss its deadline */
+    int shed;                           /* priority shedding (Q566; DESIGN.md "Shedding"): a sheddable job (class
+                                           >= 1) is dropped when its remaining work would miss its deadline, or when
+                                           running the entry would push a later entry of a lower class on the same
+                                           list past its latest start; a protected job (class 0) only once its
+                                           deadline has passed. The plan interpreter defaults it on for --platform vq */
+    const char *shed_classes;           /* "NODE:CLASS,..." overrides the executor's / default shed classes */
     int team_dyn;                       /* dynamic fork split */
     int64_t spin_ns;                    /* dependency / session spin before sleeping (20 us) */
     int64_t team_spin_ns;               /* fork / join spin before sleeping (200 us) */

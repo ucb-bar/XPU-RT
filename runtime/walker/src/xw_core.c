@@ -288,6 +288,76 @@ static void *bind_fail(const xw_config *cfg, const char *what, const char *path)
     return NULL;
 }
 
+/* ---- shedding (Q566): node classes and per-entry protection bounds ------------------------------------------------- */
+static int shed_class_cfg(const char *spec, const char *node)
+{   /* "NODE:CLASS,..." -> CLASS of node, -1 if absent */
+    const size_t n = strlen(node);
+    for (const char *q = spec; q && *q;) {
+        const char *c = strchr(q, ':'), *end = strchr(q, ',');
+        if (!end) end = q + strlen(q);
+        if (c && c < end && (size_t)(c - q) == n && !strncmp(q, node, n)) {
+            int v = 0;
+            for (const char *x = c + 1; x < end && *x >= '0' && *x <= '9'; x++) v = v * 10 + (*x - '0');
+            return v;
+        }
+        q = *end ? end + 1 : end;
+    }
+    return -1;
+}
+
+/* classes: --shed-class (cfg) > executor (models file / model kind) > rate-monotonic rank of the rest (shortest
+ * deadline = class 1). Bounds: for the master item of each entry with class c >= 1, prot = min over the following
+ * items of its list (up to one hyperperiod ahead, wrapping into the next epoch at + H) with class < c of
+ * (dl - rem of that item) - (planned durations of the class < c items between); the entry is shed if it would end
+ * after base + prot. */
+static void shed_bind(xw_table *T, const xw_exec *ex, const xw_config *cfg)
+{
+    const xw_table_desc *d = T->d;
+    T->ncls = xw_os_calloc((size_t)d->nnodes + 1, sizeof(int));
+    T->nprot = xw_os_calloc((size_t)d->nnodes + 1, sizeof(uint32_t));
+    for (int i = 0; i < d->nnodes; i++) {
+        int c = shed_class_cfg(cfg->shed_classes, d->nodes[i].name);
+        if (c < 0 && ex->shed_class) c = ex->shed_class(ex->ctx, T->node_model[i]);
+        T->ncls[i] = c;
+    }
+    uint8_t *un = xw_os_calloc((size_t)d->nnodes + 1, 1);     /* unclassed nodes: rate-monotonic rank */
+    for (int i = 0; i < d->nnodes; i++) un[i] = T->ncls[i] < 0;
+    for (int i = 0; i < d->nnodes; i++) {
+        if (!un[i]) continue;
+        int rank = 1;               /* 1 + distinct shorter deadlines among the unclassed nodes */
+        for (int j = 0; j < d->nnodes; j++) {
+            if (!un[j] || !(d->nodes[j].deadline_ms < d->nodes[i].deadline_ms)) continue;
+            int first = 1;
+            for (int k = 0; k < j; k++)
+                if (un[k] && d->nodes[k].deadline_ms == d->nodes[j].deadline_ms) first = 0;
+            rank += first;
+        }
+        T->ncls[i] = rank;
+    }
+    xw_os_free(un);
+    for (int sl = 0; sl < XW_MAXW; sl++) {
+        const int n = T->nlist[sl];
+        for (int k = 0; k < n; k++) {
+            const xw_item *it = &T->list[sl][k];
+            if (it->role) continue;
+            const int ck = T->ncls[d->ent[it->entry].node];
+            if (ck <= 0) continue;
+            int64_t acc = 0, best = INT64_MAX;
+            for (int j = 1; j < n; j++) {
+                const int q = (k + j) % n;
+                const int64_t wrap = k + j >= n ? T->H : 0;
+                const xw_entry_desc *x = &d->ent[T->list[sl][q].entry];
+                const xw_entry_rt *y = &T->e[T->list[sl][q].entry];
+                if (T->ncls[x->node] >= ck) continue;
+                const int64_t b = wrap + y->dl_ns - y->rem_ns - acc;
+                if (b < best) best = b;
+                acc += y->dur_ns;
+            }
+            T->e[it->entry].prot_ns = best;
+        }
+    }
+}
+
 xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg)
 {
     xw_table *T = xw_os_calloc(1, sizeof *T);
@@ -328,6 +398,8 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
         r->start_ns = (int64_t)(e->start_ms * 1e6);
         r->rem_ns = (int64_t)(e->rem_ms * 1e6);
         r->dl_ns = (int64_t)(e->dl_ms * 1e6);
+        r->dur_ns = (int64_t)(e->dur_ms * 1e6);
+        r->prot_ns = INT64_MAX;
     }
     for (int i = 0; i < d->nlists; i++) {
         const xw_list_desc *L = &d->lists[i];
@@ -386,6 +458,7 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
     T->wmask = xw_os_calloc((size_t)d->nent + 1, sizeof(uint64_t));
     T->drop = xw_os_calloc((size_t)d->njobs + 1, sizeof(uint32_t));
     T->H = (int64_t)(d->hyper_ms * 1e6);
+    shed_bind(T, ex, cfg);
     return T;
 }
 
@@ -505,8 +578,15 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
             if (ne >= 0 && (tix < 0 || e->eoff[p] == 0 || atomic_load_explicit(&g_mode_of[ne], memory_order_acquire) == tix))
                 wait_done(T, me, e->pred[p], (uint32_t)ne + 1);
         }
-        int status = 0, opened = 0;
-        if (e->root && H > 0 && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
+        int status = 0, opened = 0, why = 0;
+        /* Q566: a sheddable root entry the shed rules would drop at its gate is dropped now, without waiting for the
+         * gate (an infeasible plan's late gates must not hold the list; the rules give the same answer at any later time) */
+        if (G->shed && H > 0 && e->root && T->ncls[e->node] > 0 &&
+            atomic_load_explicit(&T->drop[e->job], memory_order_acquire) != v) {
+            const int64_t now = xw_os_now_ns(), t = now > base + r->start_ns ? now : base + r->start_ns;
+            why = t + r->rem_ns > base + r->dl_ns ? 1 : (r->prot_ns != INT64_MAX && t + r->dur_ns > base + r->prot_ns ? 2 : 0);
+        }
+        if (e->root && H > 0 && !why && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
             const int64_t gate = base + r->start_ns;
             /* vq-integ2: team prewake (xw_exec.team_prewake_ns): open the session `lead` before the gate, team spins to it */
             const int64_t lead = tm && g_ex->team_prewake_ns ? g_ex->team_prewake_ns(g_ex->ctx, r->model) : 0;
@@ -528,9 +608,18 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
         const int64_t st = xw_os_now_ns();
         if (atomic_load_explicit(&g_stop, memory_order_relaxed)) status = 3;
         else if (atomic_load_explicit(&T->drop[e->job], memory_order_acquire) == v) status = 1;
-        else if (G->shed && H > 0 && st + r->rem_ns > base + r->dl_ns) {
-            atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
-            status = 2;
+        else if (G->shed && H > 0) {
+            /* Q566 priority shedding: a sheddable job (class >= 1) whose remaining work would miss its deadline, or
+             * whose entry would push a later lower-class entry of this list past its latest start (prot); a protected
+             * job (class 0) only once its deadline has passed (a stale output) */
+            const int cls = T->ncls[e->node];
+            if (!why) why = (cls > 0 ? st + r->rem_ns > base + r->dl_ns : st > base + r->dl_ns) ? 1
+                          : (cls > 0 && r->prot_ns != INT64_MAX && st + r->dur_ns > base + r->prot_ns ? 2 : 0);
+            if (why) {
+                status = 2;
+                if (why == 2) atomic_fetch_add_explicit(&T->nprot[e->node], 1, memory_order_relaxed);
+                atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
+            }
         }
         if (status) {
             if (tm && opened) {
@@ -683,6 +772,25 @@ static void walker_entry(void *arg)
     }
     me->ok = 1;
     walker_body(me);
+}
+
+/* Q566: per-node shed classes and shed counts of a drained table (records of every epoch, warm-up included) */
+static void shed_report(const xw_table *T, const xw_config *cfg)
+{
+    if (!cfg->shed) return;
+    const xw_table_desc *D = T->d;
+    for (int i = 0; i < D->nnodes; i++) {
+        uint64_t n[4] = {0};
+        for (int h = 0; h < XW_MAXW; h++)
+            for (int r = 0; r < T->nrec[h]; r++) {
+                const xw_rec *x = &T->rec[h][r];
+                if (D->ent[x->entry].node == i && x->status >= 0 && x->status <= 3) n[x->status]++;
+            }
+        const uint64_t np = atomic_exchange_explicit(&((xw_table *)T)->nprot[i], 0, memory_order_relaxed);
+        printf("SHED table=%s node=%s class=%d shed_jobs=%llu shed_protect=%llu skipped_entries=%llu run_entries=%llu\n",
+               D->path, D->nodes[i].name, T->ncls[i], (unsigned long long)n[2], (unsigned long long)np,
+               (unsigned long long)n[1], (unsigned long long)n[0]);
+    }
 }
 
 void xw_trace_print(const xw_table *T, int t)
@@ -850,6 +958,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                    "stopped=%llu stop_raised=%d shed=%d fifo=%d\n", D->path, D->nent, E, D->hyper_ms,
                    (unsigned long long)nrun, (unsigned long long)nskip, (unsigned long long)ndrop,
                    (unsigned long long)nstop, stopped, cfg->shed, cfg->fifo);
+            shed_report(T, cfg);
         }
         if (ex->table_report) ex->table_report(ex->ctx);
         for (int h = 0; h < XW_MAXW; h++) {
@@ -937,6 +1046,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                "stopped=%llu stop_raised=%d shed=%d fifo=%d\n", D->path, D->nent, D->epochs, D->hyper_ms,
                (unsigned long long)nrun, (unsigned long long)nskip, (unsigned long long)ndrop,
                (unsigned long long)nstop, stopped, cfg->shed, cfg->fifo);
+        shed_report(T, cfg);
         if (ex->table_report) ex->table_report(ex->ctx);
         for (int h = 0; h < XW_MAXW; h++) {
             if (!g_used[h]) continue;
