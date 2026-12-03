@@ -2192,6 +2192,7 @@ int mbpi_mm_main(int argc, char **argv)
     cfg.team_dyn = atoi(mbpi_argval(argc, argv, "--team-dyn", vq ? "1" : "0"));
     g_fifo = cfg.fifo = atoi(mbpi_argval(argc, argv, "--fifo", "0"));
     cfg.shed = atoi(mbpi_argval(argc, argv, "--shed", vq ? "1" : "0"));   /* Q566: on by default on the VENTUNO Q */
+    cfg.defer = atoi(mbpi_argval(argc, argv, "--defer", "0"));           /* vq-rt-gantt-hs: opt-in (DESIGN.md "Deferral") */
     cfg.shed_classes = mbpi_argval(argc, argv, "--shed-class", NULL);
 #ifdef XK_HTP
     g_fb_cpu = atoi(mbpi_argval(argc, argv, "--htp-fb-cpu", "-1"));

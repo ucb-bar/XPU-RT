@@ -44,6 +44,7 @@ int main(int argc, char **argv)
     for (int i = 4; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--platform")) flat = !strcmp(argv[i + 1], "flat");
         if (!strcmp(argv[i], "--shed")) cfg.shed = atoi(argv[i + 1]);
+        if (!strcmp(argv[i], "--defer")) cfg.defer = atoi(argv[i + 1]);
         if (!strcmp(argv[i], "--shed-class")) cfg.shed_classes = argv[i + 1];
     }
     if (flat) xw_platform_flat(&pf);
