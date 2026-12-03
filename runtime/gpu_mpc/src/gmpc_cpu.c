@@ -3,6 +3,7 @@
  * between the rollouts and the update (single-threaded, double accumulation). Env: GMPC_CPU_PIN=c0,c1,.. (pin threads). */
 #define _GNU_SOURCE
 #include <pthread.h>
+#include <math.h>
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -30,6 +31,9 @@ struct cpu {
     int it;
     gmpc_par_fn par;                /* vq-integ: external fork-join (the XPU-RT walker's team) instead of the workers */
     void *pctx;
+    double cw[17];                  /* idle-opt: cumulative share boundaries of the workers (GMPC_CPU_W), cw[nt] = 1 */
+    double wt[16], wmax[16];        /* idle-opt: per-worker time in run_part (sum, max) over parts, GMPC_CPU_TIMES=1 */
+    long wn[16];
 };
 
 /* ---- maps (dial_go1._maps + np.gradient), host side: n x n x 8 = height, d/dx, d/dy, cost | filled, 0, 0, 0 */
@@ -179,11 +183,18 @@ static void srbd_group(cpu *C, int n0)
     for (int l = 0; l < 4; l++) if (n0 + l <= N) C->rew[n0 + l] = racc[l] / H;
 }
 
+/* idle-opt (heterogeneous sharding): worker id runs groups [ng * cw[id], ng * cw[id + 1]); cw from GMPC_CPU_W =
+ * per-worker weights (default equal = the original split). Rollouts are independent and the update serial: any split
+ * gives the same plan bytes. */
 static void run_part(cpu *C, int id)
 {
     int ng = (C->g->N + 1 + 3) / 4;
-    int a = (int)((long)ng * id / C->nt), b = (int)((long)ng * (id + 1) / C->nt);
+    int a = (int)lround(ng * C->cw[id]), b = (int)lround(ng * C->cw[id + 1]);
+    const double t0 = C->wn[id] >= 0 ? gmpc_now_ms() : 0;
     for (int i = a; i < b; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, 4 * i);
+    const double dt = gmpc_now_ms() - t0;
+    C->wt[id] += dt; C->wn[id]++;
+    if (dt > C->wmax[id]) C->wmax[id] = dt;
 }
 
 static void group_range(void *arg, int i0, int i1)
@@ -274,6 +285,14 @@ static void cpu_close(struct gmpc *g)
 {
     cpu *C = g->impl;
     if (C) {
+        if (getenv("GMPC_CPU_TIMES") && !C->par) {
+            int ng = (g->N + 1 + 3) / 4;
+            printf("GMPC_CPU_TIMES");
+            for (int i = 0; i < C->nt; i++)
+                printf(" w%d:groups=%d,mean=%.3f,max=%.3f", i, (int)(lround(ng * C->cw[i + 1]) - lround(ng * C->cw[i])),
+                       C->wn[i] ? C->wt[i] / C->wn[i] : 0, C->wmax[i]);
+            printf("\n");
+        }
         atomic_store(&C->quit, 1);
         for (int i = 1; i < C->nt; i++) pthread_join(C->w[i].th, NULL);
         free(C->maps); free(C->Ys); free(C->rew); free(C->Yb);
@@ -304,6 +323,16 @@ gmpc *gmpc_cpu_open(const gmpc_cfg *c)
     C->Ys = calloc(N1 + 4, NK * 4);
     C->rew = calloc(N1 + 4, 4);
     C->Yb = calloc(NK, 4);
+    {
+        double w[16], tot = 0;
+        const char *ws = getenv("GMPC_CPU_W");
+        for (int i = 0; i < C->nt; i++) w[i] = 1;
+        for (int i = 0; ws && *ws && i < C->nt; i++) { w[i] = atof(ws); ws = strchr(ws, ','); if (ws) ws++; else break; }
+        for (int i = 0; i < C->nt; i++) tot += w[i] > 0 ? w[i] : 0;
+        C->cw[0] = 0;
+        for (int i = 0; i < C->nt; i++) C->cw[i + 1] = C->cw[i] + (w[i] > 0 ? w[i] : 0) / tot;
+        C->cw[C->nt] = 1;
+    }
     pin(0);
     for (int i = 1; i < C->nt; i++) {
         C->w[i].C = C; C->w[i].id = i;
