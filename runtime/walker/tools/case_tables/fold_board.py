@@ -29,8 +29,8 @@ for name, s in SETS.items():
     if not runs:
         print("no runs for", name)
         continue
-    for member in s["members"]:
-        arm, v = member.split("_v")
+    for member in [m_ for x in s["members"] for m_ in ([x, x.replace("pro_", "rea_")] if x.startswith("pro_") else [x])]:
+        arm, v = member.split("_v")       # rea: the pro tables with reactive switching (same board runs)
         T = json.load(open(f"{V}/sched_planned/{member}.json"))
         mods = {}
         for m in "EVGX":
@@ -73,3 +73,22 @@ for name, s in SETS.items():
         summary[member]["cmd"] = cl
 json.dump(summary, open(f"{V}/board_summary.json", "w"), indent=1)
 print(json.dumps(summary, indent=0)[:3000])
+# TABLES.md (the summary next to the schedule JSONs): per arm x speed the board-run tables
+L = ["| v m/s | arm | E | V | G | X | E+C / V+C / G+C / X+C (cmd ms) | v_max E / V / X / X+C |", "|---|---|---|---|---|---|---|---|"]
+for v in ("1.0", "1.5", "2.0", "2.5"):
+    for arm in ("pro", "rea", "static", "slow"):
+        p = f"{OUT}/{arm}_v{v}.json"
+        if not os.path.exists(p):
+            continue
+        T = json.load(open(p))
+        Mo = T["modes"]
+        cell = lambda k: (f"{Mo[k]['rung']} {Mo[k]['nav_hz']}/{Mo[k]['sup_hz']} Hz nav {Mo[k]['nav_lat_ms']} sup {Mo[k]['sup_lat_ms']} "  # noqa: E731
+                          f"U {Mo[k]['U_npu']} {Mo[k]['power_W']} W")
+        cc = " / ".join(f"{Mo[k + 'C']['rung']} {Mo[k + 'C']['nav_hz']}/{Mo[k + 'C']['sup_hz']} ({T['cmd_lat_ms'][k]:.0f})" for k in "EVGX")
+        vm = " / ".join(str(Mo[k].get("v_max", "-")) for k in ("E", "V", "X", "XC"))
+        L.append(f"| {v} | {arm} | {cell('E')} | {cell('V')} | {cell('G')} | {cell('X')} | {cc} | {vm} |")
+L.append("")
+L.append("Board-run XPU-RT tables (case-tables, VENTUNO Q, medians of per-run p50 over 3 runs); ref is not board-run "
+         "(host-model isolated latencies, ref_v*.json unchanged). nav = frame -> ViPlanner end ms, sup = support response ms, "
+         "U = NPU busy, W = INA232 whole-board mean.")
+open(f"{OUT}/TABLES.md", "w").write("\n".join(L) + "\n")
