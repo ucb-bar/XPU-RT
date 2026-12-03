@@ -54,9 +54,16 @@ int fo_rollout(const float *P, const float *maps, const REAL *x0, const REAL *ac
     memcpy(x, x0, sizeof x);
     for (int k = 0; k < H; k++) {
         for (int j = 0; j < 12; j++) tgt[j] = mode ? act[12 * k + j] : fo_target(P, j % 3, act[12 * k + j]);
-        for (int s = 0; s < nsub; s++) fo_step(P, maps, x, tgt, dts, fn ? fn + 4 * k : 0);
+        REAL e = 0;
+        for (int s = 0; s < nsub; s++) {
+            if (P[GP_WTAU] > 0 || P[GP_WPOS] > 0) e += fo_energy(P, tgt, x + 7, x + 25);     /* gmpc-efficient, opt-in */
+            fo_step(P, maps, x, tgt, dts, fn ? fn + 4 * k : 0);
+        }
         memcpy(xs + 37 * k, x, sizeof x);
-        if (rew) rew[k] = fo_reward(P, maps, x, (REAL)P[GP_T0] + (k + 1) * (REAL)P[GP_DT]);
+        if (rew) {
+            rew[k] = fo_reward(P, maps, x, (REAL)P[GP_T0] + (k + 1) * (REAL)P[GP_DT]);
+            if (P[GP_WTAU] > 0 || P[GP_WPOS] > 0) rew[k] -= e / nsub;
+        }
     }
     return 0;
 }

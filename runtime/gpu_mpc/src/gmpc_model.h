@@ -919,4 +919,21 @@ INL float gm_normal(unsigned seed, unsigned it, unsigned n, unsigned j)
     return sqrtf(-2.0f * logf(u1)) * cosf(6.283185307179586f * u2);
 #endif
 }
+/* ------------------------------------------------------------------ gmpc-efficient energy cost (opt-in, GP_WTAU / GP_WPOS > 0;
+ * 0 = off, default, byte-identical): per physics substep, units of 100 W. tau = the actuator's clipped PD torque at the substep's
+ * start state (the explicit part of fo_leg_phase1's torque); copper loss R/Kt^2 (tau / (G eta_g))^2 with R/Kt^2 = 25 W/(N m)^2
+ * motor side, G 6.33 (hip, thigh) / 9.495 (calf), eta_g 0.95 (loco-energy energy.py Go1Params); positive mechanical power
+ * max(tau qd, 0). The backends subtract (sum over substeps) / nsub from each tick's reward. CPU backend and scalar reference only. */
+INL V fo_energy(CP float *P, const PRIV V *tgt, const PRIV V *q, const PRIV V *qd)
+{
+    V cu = VS(0), pp = VS(0);
+    UNR for (int i = 0; i < 12; i++) {
+        CP PT *a = G_ACT + 4 * (i % 3);
+        V tau = VS(a[0]) * (tgt[i] - q[i]) - VS(a[1]) * qd[i];
+        tau = VMAX(VMIN(tau, VS(a[2])), VS(-a[2]));
+        cu += VS(i % 3 == 2 ? 0.30725776f : 0.69132996f) * tau * tau;
+        pp += VMAX(tau * qd[i], VS(0));
+    }
+    return VS(0.01f) * (VS(PRM(GP_WTAU)) * cu + VS(PRM(GP_WPOS)) * pp);
+}
 #endif

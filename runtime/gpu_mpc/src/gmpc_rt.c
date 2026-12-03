@@ -248,6 +248,7 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
     gpu *G = calloc(1, sizeof *G);
     g->impl = G; g->plan = gpu_plan; g->close = gpu_close; g->last = gpu_last;
     if (gmpc_common_init(g, c)) goto fail;
+    if (g->P[GP_WTAU] > 0 || g->P[GP_WPOS] > 0) { fprintf(stderr, "gmpc: the energy term (GP_WTAU / GP_WPOS) is CPU / reference only\n"); goto fail; }
     int full = c->model == GMPC_FULL;
     cl_int e;
     CKN(clGetPlatformIDs(1, &G->p, NULL), "platform");

@@ -84,8 +84,9 @@ static void fo_group(cpu *C, int n0)
     for (int i = 0; i < 3; i++) { B.p[i] = VS(x0[i]); B.v[i] = VS(x0[19 + i]); B.w[i] = VS(x0[22 + i]); }
     for (int i = 0; i < 4; i++) B.q[i] = VS(x0[3 + i]);
     for (int i = 0; i < 12; i++) { q[i] = VS(x0[7 + i]); qd[i] = VS(x0[25 + i]); }
-    V dts = VS(P[GP_DT] / nsub), racc = VS(0);
+    V dts = VS(P[GP_DT] / nsub), racc = VS(0), eacc = VS(0);
     const float *Bf = g->Bf;
+    const int en = P[GP_WTAU] > 0 || P[GP_WPOS] > 0;      /* gmpc-efficient energy term (off: the default path is unchanged) */
     for (int k = 0; k < H; k++) {
         V tgt[12];
         for (int i = 0; i < 12; i++) {
@@ -94,6 +95,7 @@ static void fo_group(cpu *C, int n0)
             tgt[i] = fo_target(P, i % 3, a);
         }
         for (int s = 0; s < nsub; s++) {
+            if (en) eacc += fo_energy(P, tgt, q, qd);
             V R[9], v0[6], IA[21], pA[6], a0[6], qdd[12];
             LegW W[4];
             fo_base_frame(&B, R, v0);
@@ -122,6 +124,7 @@ static void fo_group(cpu *C, int n0)
             }
             racc += rl + rb;
         }
+        if (en) { racc -= eacc * VS(1.0f / nsub); eacc = VS(0); }
         if (C->traj && n0 <= N && N < n0 + 4) {
             int l = N - n0;
             float *o = C->traj + k * 37;

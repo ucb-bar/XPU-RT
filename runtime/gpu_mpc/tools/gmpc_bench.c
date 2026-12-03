@@ -1,7 +1,7 @@
 /* gmpc_bench: latency of gmpc plans, and the validation dump.
  *   gmpc_bench [--model full|srbd] [--backend gpu|cpu] [--N 256,1024] [--H 8,16] [--nd 1,2] [--nsub 1] [--hn 4]
  *              [--iters 50] [--warm 5] [--period MS (0 = back-to-back)] [--wait 0|1|2] [--threads 4] [--terrain flat|rough]
- *              [--jlim 0|1 (joint limits, default 1)] [--costv1 0|1 (round-1 reward)] [--wclr W (its clearance weight)] [--penmax M] [--slopemax S] (contact lip fix, 0 = off) [--jrange lo0,hi0,lo1,hi1,lo2,hi2] [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
+ *              [--jlim 0|1 (joint limits, default 1)] [--costv1 0|1 (round-1 reward)] [--wclr W (its clearance weight)] [--wtau W] [--wpos W] (energy cost, CPU only) [--penmax M] [--slopemax S] (contact lip fix, 0 = off) [--jrange lo0,hi0,lo1,hi1,lo2,hi2] [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
  * One line per configuration: GMPC key=value ... (wall = gmpc_plan wall time; dev = first kernel start -> last kernel end).
  * Input file (float32): FULL: state 37 | nodes (hn+1)x12 | cx cy vx wz heading t0 | seed (as u32) | patch n x n;
  *   SRBD: state 13 | nodes | vx vy wz heading zref t0 | seed | contact H x 4 | feet H x 12. */
@@ -41,7 +41,7 @@ int main(int argc, char **argv)
     double period = 0;
     const char *fin = NULL, *fout = NULL;
     int probe = 0, jlim = 1, costv1 = 0;
-    float wclr = 400, penmax = 0, slopemax = 0, jr[6];
+    float wclr = 400, penmax = 0, slopemax = 0, wtau = 0, wpos = 0, jr[6];
     int have_jr = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
@@ -63,6 +63,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--jlim")) { jlim = atoi(v); i++; }
         else if (!strcmp(a, "--costv1")) { costv1 = atoi(v); i++; }
         else if (!strcmp(a, "--wclr")) { wclr = atof(v); i++; }
+        else if (!strcmp(a, "--wtau")) { wtau = atof(v); i++; }
+        else if (!strcmp(a, "--wpos")) { wpos = atof(v); i++; }
         else if (!strcmp(a, "--penmax")) { penmax = atof(v); i++; }
         else if (!strcmp(a, "--jrange")) { have_jr = sscanf(v, "%f,%f,%f,%f,%f,%f", jr, jr + 1, jr + 2, jr + 3, jr + 4, jr + 5) == 6; i++; }
         else if (!strcmp(a, "--slopemax")) { slopemax = atof(v); i++; }
@@ -78,6 +80,7 @@ int main(int argc, char **argv)
             c.params[GP_JLIM] = (float)jlim;
             c.params[GP_COSTV1] = (float)costv1;
             c.params[GP_WCLR] = wclr; c.params[GP_PENMAX] = penmax; c.params[GP_SLOPEMAX] = slopemax;
+            c.params[GP_WTAU] = wtau; c.params[GP_WPOS] = wpos;
             if (have_jr) for (int k = 0; k < 6; k++) c.params[GP_JLO0 + k] = jr[k];
             int maxd = 0;
             for (int d = 0; d < nD; d++) if (Ds[d] > maxd) maxd = Ds[d];
