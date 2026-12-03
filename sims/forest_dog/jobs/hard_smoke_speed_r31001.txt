@@ -1,0 +1,1 @@
+--env forest_ground_v2 --arms @{ARMS} --trail_seed 31001 --pr_split test --reps 1 --speed 1.2 --episode_s 181 --cam_period 0.05 --people 0 --out {RUNS}/hs_31001.jsonl
