@@ -1,7 +1,8 @@
 #!/bin/bash
 # garden: solve.sh MODE TAG [BUDGET|step:K] : xw_vq_devices gen + spec of mode MODE (solve/prof_MODE.json, wl_MODE.json), then
 # XPU-RT CP-SAT (vq-rt-gantt settings) and the walker table solve/TAG/cpsat.table.
-#   BUDGET (W above idle): run_xpurt_schedule.py --power-budget BUDGET (degrades along the mode's fidelity ladder);
+#   BUDGET (W above idle): run_xpurt_schedule.py --power-budget BUDGET --power-guard ${PB_GUARD_ARG:-0.3} (degrades along
+#   the mode's fidelity ladder to fit BUDGET - guard);
 #   step:K: the K-th ladder step forced (util_cap.apply_step; no budget), for calibration tables; none: as written.
 set -uo pipefail
 V=/scratch2/dima/power_budget; X=$V/XPU-RT; T=$X/runtime/walker/tools/xw_vq_devices.py; P=/scratch2/dima/k3_rt/venv/bin/python
@@ -22,7 +23,7 @@ json.dump(D, open(p, "w"), indent=1)
 print("forced step", st["name"])
 PY
   ;;
-  *) PB="--power-budget $B";;
+  *) PB="--power-budget $B --power-guard ${PB_GUARD_ARG:-0.3}";;
 esac
 rm -f $X/schedules/scheduled_spec_${N}_cpsat_profiled.json $X/schedules/scheduled_spec_${N}_cpsat_profiled.util_cap.json
 t0=$(date +%s)

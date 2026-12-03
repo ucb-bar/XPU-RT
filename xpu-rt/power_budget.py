@@ -15,7 +15,8 @@ P_idle (the board with every model loaded and its accelerator votes held, no wor
 it before every run (--power 1) and it drifts between runs (6.9-7.5 W on the VENTUNO Q), so budgets are given ABOVE IDLE.
 
 Budget: hardware.power_budget in the spec (W above idle; false / absent = none) or the scheduler CLI --power-budget W
-(off | W). Off by default for every target: without a budget the scheduler output is byte-identical to before. With a
+(off | W). Plans are fitted to budget - guard: the guard band (hardware.power_guard or --power-guard W, default
+DEFAULT_GUARD_W = 0.3 W, Dima's Q574 call) absorbs the model and idle-drift error; 0 fits the budget itself. Off by default for every target: without a budget the scheduler output is byte-identical to before. With a
 budget a plan is accepted only if its modelled P is at or below the budget (and, where the utilisation cap is on,
 within the cap); otherwise the spec's scheduler.fidelity_ladder is walked as for the cap (util_cap.py) and the first
 step within both is the plan. The budget is per plan, i.e. per mode table: it bounds the mode's mean power over its
@@ -47,8 +48,9 @@ DEFAULT_MODELS = {
             "vipl": 46.6,      # ViPlanner p13k W8A8: FITTED (no standalone measurement)
             "mpc": 37.0,       # sampling MPC v4m3, CPU + GPU split form, per plan: FITTED (one config, vq-power-budget c_G_w)
             "mpcg": 18.6,      # sampling MPC v4m3, GPU form, per plan: FITTED (one config, c_G_s0)
-            "asr": 2041.8,     # whisper tiny.en on the A78C x4, per command: FITTED (one config, c_LA)
-            "q0": 86.3,        # Qwen2.5-1.5B parser group plan g0, per call: FITTED (one config, c_LR)
+            "asr": 1550.0,     # whisper tiny.en on the A78C x4, per command: FITTED on 18 single command events (cev1,
+                               # 2026-12-03; se 0.16 J); the back-to-back calibration (c_LA) had given 2.04 J
+            "q0": 86.3,        # Qwen2.5-1.5B parser group plan g0, per group: FITTED (c_LR; cev1 scale 1.02 +- 0.08)
             "qh": 62.2,        # parser head: q0 x its in-walker time ratio 11.745 / 16.287
             "map": 0.0,        # elevation map 10 Hz + Silero VAD 40 Hz on the A55s: fitted -0.135 W together, below
             "vad": 0.0,        # the sensor resolution: held at 0
@@ -57,11 +59,17 @@ DEFAULT_MODELS = {
         "static_W": {"htp": 0.206},                                          # NPU in use: FITTED
     },
 }
+# NPU wake-up energy of an NPU job gated after an idle gap (a stretched parser call): 82 mJ (cev1, se 44 mJ); used by the
+# command composites (runtime/walker/tools/vq_power_budget), not by solved plans
+WAKE_MJ = {"qcs8275": {"htp": 82.0}}
 MODEL_NOTES = {"qcs8275": "vq-power-budget fit 2026-12-02 (/scratch2/dima/power_budget/results/power_model_fit.md): 23 board "
                           "configs (hard-smoke, xpurt-cap-shed, 11 calibration runs), 6 parameters, rms 0.10 W, max 0.20 W, "
-                          "leave-one-out max 0.25 W; MPC / ASR / parser energies each set by one config; active_W "
+                          "leave-one-out max 0.25 W; MPC / parser energies each set by one config, ASR refit on 18 single events (2026-12-03); active_W "
                           "fallbacks are UNVERIFIED guesses"}
 EPS = 1e-9
+# Guard band (Dima, Q574 option 1, 2026-12-03): plans are fitted to budget - guard. The default covers the measured model
+# + idle error of the first board validation (4 command phases 0.16-0.31 W over a budget planned exactly to it).
+DEFAULT_GUARD_W = 0.3
 
 
 def machine_kind(m: str) -> str:
@@ -91,6 +99,21 @@ def resolve_budget(spec: dict, cli=None):
         b = b.get("above_idle_W")
         return None if b is None else float(b)
     return float(b)
+
+
+def parse_guard_cli(s):
+    """--power-guard value: None (not given) or W (0 = plan to the budget itself)"""
+    if s is None:
+        return None
+    return float(s)
+
+
+def resolve_guard(spec: dict, cli=None) -> float:
+    """guard band in W subtracted from the budget: CLI, else hardware.power_guard, else DEFAULT_GUARD_W"""
+    if cli is not None:
+        return float(cli)
+    g = (spec.get("hardware") or {}).get("power_guard", None)
+    return DEFAULT_GUARD_W if g is None else float(g)
 
 
 def resolve_model(spec: dict) -> dict:
@@ -166,7 +189,7 @@ def over_budget(P: float, budget: float) -> bool:
     return P > budget + EPS
 
 
-def record(budget, model, power, status, tried, note=None):
-    """the power-budget record written into the cap / budget sidecar (key "power_budget")"""
-    return {"budget_above_idle_W": budget, "model": model, "model_note": note or "", "power": power,
-            "status": status, "tried": tried}
+def record(budget, model, power, status, tried, note=None, guard=0.0):
+    """the power-budget record written into the cap / budget sidecar (key "power_budget"); plans fit budget - guard"""
+    return {"budget_above_idle_W": budget, "guard_W": guard, "limit_W": round(budget - guard, 6), "model": model,
+            "model_note": note or "", "power": power, "status": status, "tried": tried}

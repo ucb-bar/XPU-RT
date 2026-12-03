@@ -48,6 +48,13 @@ def test_resolve_budget():
     assert pb.resolve_budget(s) is None
 
 
+def test_resolve_guard():
+    assert pb.resolve_guard(VQ) == pb.DEFAULT_GUARD_W == 0.3
+    assert pb.resolve_guard({"hardware": {"power_guard": 0.5}}) == 0.5
+    assert pb.resolve_guard({"hardware": {"power_guard": 0.5}}, pb.parse_guard_cli("0")) == 0.0   # CLI wins
+    assert pb.parse_guard_cli(None) is None
+
+
 def test_resolve_model_overrides():
     m = pb.resolve_model(VQ)
     assert m["energy_mJ"]["stu"] == pb.DEFAULT_MODELS["qcs8275"]["energy_mJ"]["stu"]
@@ -123,7 +130,7 @@ def _workload(ladder=None, budget=None):
     return W
 
 
-def _solve(tmp, name, W, *extra, model=MODEL, budget=None):
+def _solve(tmp, name, W, *extra, model=MODEL, budget=None, guard=None):
     gen = os.path.join(tmp, "gen")
     if not os.path.isdir(gen):
         json.dump(PROFILE, open(os.path.join(tmp, "prof.json"), "w"))
@@ -133,12 +140,14 @@ def _solve(tmp, name, W, *extra, model=MODEL, budget=None):
     json.dump(W, open(wl, "w"))
     spec = os.path.join(tmp, f"spec_{name}.json")
     subprocess.run([sys.executable, VQD, "spec", wl, "--gen", gen, "--out", spec], check=True, capture_output=True)
-    if model is not None or budget is not None:                          # the spec tool writes "hardware": add after it
+    if model is not None or budget is not None or guard is not None:     # the spec tool writes "hardware": add after it
         S = json.load(open(spec))
         if model is not None:
             S["hardware"]["power_model"] = model
         if budget is not None:
             S["hardware"]["power_budget"] = budget
+        if guard is not None:
+            S["hardware"]["power_guard"] = guard
         json.dump(S, open(spec, "w"))
     env = dict(os.environ, MPLBACKEND="Agg", XPURT_UNSUPPORTED_PENALTY_MS="100000")
     env.setdefault("XPURT_CODEGEN_CONTRACT", os.path.join(REPO, "data", "k3_mmkopt", "contract_k3ir_mm.json"))
@@ -168,18 +177,18 @@ def test_no_budget_is_byte_identical(tmp):
     assert p1.returncode == 0 and open(out, "rb").read() == s0 and open(uc.sidecar_path(out), "rb").read() == c0
     assert "power_budget" not in json.load(open(uc.sidecar_path(out)))
     # a budget the plan meets: the same schedule bytes; the sidecar gains the power record
-    p2, _, _ = _solve(tmp, "nb", _workload(LADDER), "--power-budget", "8")
+    p2, _, _ = _solve(tmp, "nb", _workload(LADDER), "--power-budget", "8")    # default guard 0.3: limit 7.7
     assert p2.returncode == 0 and "POWERBUDGET step 'as written': P=6.25" in p2.stdout
     assert open(out, "rb").read() == s0
     rec = json.load(open(uc.sidecar_path(out)))["power_budget"]
     assert rec["status"] == "within_budget" and rec["power"]["P_W"] == pytest.approx(6.25)
-    assert rec["budget_above_idle_W"] == 8.0
+    assert rec["budget_above_idle_W"] == 8.0 and rec["guard_W"] == 0.3 and rec["limit_W"] == pytest.approx(7.7)
 
 
 def test_over_budget_degrades_and_tables(tmp):
-    p, spec, out = _solve(tmp, "deg", _workload(LADDER), "--power-budget", "4.0")
+    p, spec, out = _solve(tmp, "deg", _workload(LADDER), "--power-budget", "4.0", "--power-guard", "0")
     assert p.returncode == 0, p.stdout[-3000:] + p.stderr[-2000:]
-    assert "job power 5.75 W over the budget 4.0 W: not solved" in p.stdout     # placement-free pre-screen
+    assert "job power 5.75 W over the limit 4.0 W: not solved" in p.stdout      # placement-free pre-screen
     md = json.load(open(out))["metadata"]["util_cap"]
     assert md["status"] == "degraded" and md["degradation"]["name"] == "nav low rung"
     assert md["power_budget"]["power"]["P_W"] == pytest.approx(3.75)
@@ -195,16 +204,31 @@ def test_over_budget_degrades_and_tables(tmp):
     tm = json.load(open(os.path.join(tmp, "deg.util_cap.json")))
     assert tm["power_budget"]["power"]["P_W"] == pytest.approx(3.75)
     # the spec's own budget works the same: as written is solved (6.25 W > 6), the first step (5.5 W) fits
-    p, _, out = _solve(tmp, "deg6", _workload(LADDER), budget=6.0)
+    p, _, out = _solve(tmp, "deg6", _workload(LADDER), "--power-guard", "0", budget=6.0)
     md = json.load(open(out))["metadata"]["util_cap"]
     assert md["degradation"]["name"] == "sup 2.5 Hz" and md["power_budget"]["power"]["P_W"] == pytest.approx(5.5)
     assert [t["step"] for t in md["power_budget"]["tried"]] == ["as written", "sup 2.5 Hz"]
     assert md["power_budget"]["tried"][0]["over_budget"] is True
 
 
+def test_guard_band(tmp):
+    # as written 6.25 W: within a 6.5 W budget planned to the budget itself, over it with the default 0.3 W guard (6.2)
+    p0, _, out = _solve(tmp, "g0", _workload(LADDER), "--power-budget", "6.5", "--power-guard", "0")
+    assert p0.returncode == 0 and json.load(open(uc.sidecar_path(out)))["power_budget"]["status"] == "within_budget"
+    p1, _, out = _solve(tmp, "g1", _workload(LADDER), "--power-budget", "6.5")
+    assert p1.returncode == 0 and "guard_W=0.3 limit_W=6.2" in p1.stdout
+    md = json.load(open(out))["metadata"]["util_cap"]
+    assert md["degradation"]["name"] == "sup 2.5 Hz" and md["power_budget"]["guard_W"] == 0.3
+    assert md["power_budget"]["limit_W"] == pytest.approx(6.2)
+    # the spec's guard: 1.2 -> limit 5.3, the 4.75 W step
+    p2, _, out = _solve(tmp, "g2", _workload(LADDER), "--power-budget", "6.5", guard=1.2)
+    md = json.load(open(out))["metadata"]["util_cap"]
+    assert p2.returncode == 0 and md["degradation"]["name"] == "sup off" and md["power_budget"]["guard_W"] == 1.2
+
+
 def test_budget_without_cap_and_infeasible(tmp):
     # cap off, budget on: the budget alone drives the ladder
-    p, spec, out = _solve(tmp, "nc", _workload(LADDER), "--util-cap", "off", "--power-budget", "4.0")
+    p, spec, out = _solve(tmp, "nc", _workload(LADDER), "--util-cap", "off", "--power-budget", "4.0", "--power-guard", "0")
     assert p.returncode == 0 and "UTILCAP caps" not in p.stdout
     assert json.load(open(out))["metadata"]["util_cap"]["degradation"]["name"] == "nav low rung"
     # nothing fits 2 W: exit 3, records beside the spec
