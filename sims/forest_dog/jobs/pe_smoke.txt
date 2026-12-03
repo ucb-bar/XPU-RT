@@ -1,0 +1,1 @@
+--env forest_ground_v2 --arms @{ARMSDIR}/pe_smoke.json --trail_seed 10002 --pr_split train --reps 1 --speed 1.0 --episode_s 70 --goal_len 30 --cam_period 0.05 --people 0 --dyn @{DYN} --traj_hz 20 --video_envs 0,4,8 --video_dir {RUNS}/video --out {RUNS}/smoke_10002.jsonl

@@ -452,6 +452,22 @@ if VIPA:
     BLOG = {i: dict(lat_ms=[], ms=dict(seg=0.0, dep=0.0, yolo=0.0, vip=0.0, par=0.0), n=0, concurrent=True) for i in VIP_IDX} if BRD is not None else {}
     VDUMP = [int(x_) for x_ in args.vip_dump_envs.split(",") if x_ != ""] or VIP_IDX
     _vdump_next = {i: 0.0 for i in VIP_IDX}
+    # planner-eval (lp_plan.py): arms with an "lp" key: planner (vip | xnavdp | omni | mbra), guide, rerank, smooth (s),
+    # spline, mppi, follow (cmu | pp); the ViPlanner call still runs for every due env, its path is replaced for lp envs
+    LP_IDX = [i for i in VIP_IDX if "lp" in arm_of[i]]
+    LPS = {i: dict(dict(planner="vip", guide="inpaint", rerank=0, smooth=0.0, spline=0, mppi=0, follow="cmu"), **arm_of[i]["lp"]) for i in LP_IDX}
+    LPN, LPG, LPPOST, PPF = {}, None, None, None
+    LPLOG = {i: dict(plans=[], ms=dict(plan=0.0, post=0.0), n=0, spec=LPS[i]) for i in LP_IDX}
+    if LP_IDX:
+        import lp_plan as LPM
+        for _k in sorted({LPS[i]["planner"] for i in LP_IDX} - {"vip"}):
+            LPN[_k] = LPM.XNavDP(device=ndev) if _k == "xnavdp" else LPM.OmniEdge(device=ndev) if _k == "omni" else LPM.MBRA(device=ndev)
+            print(f"[lp] planner {_k} loaded", getattr(LPN[_k], "load_info", ""), flush=True)
+        LPPOST = LPM.Post()
+        PPF = LPM.PurePursuit(N, vmax=V)
+        for i in range(N):
+            PPF.vmax[i] = float(arm_of[i].get("speed", V))
+        print(f"[lp] envs {LP_IDX}", flush=True)
     def _vt():
         torch.cuda.synchronize(); return time.time()
 
@@ -772,6 +788,7 @@ RIGID_HIT = ('tree', 'shrub', 'log', 'stump', 'rock', 'roots')
 soft_cnt = np.zeros(N)
 vid_envs = [int(x) for x in args.video_envs.split(",") if x != ""]
 frames = {i: [] for i in vid_envs}
+VIDX, framesx = {}, {i: [] for i in vid_envs}      # planner-eval: onboard panels (metric depth, plan, command) per video frame
 t0w = time.time()
 for k in range(S - 1):
     t = k * dt
@@ -1151,6 +1168,62 @@ for k in range(S - 1):
             t0_ = _vt(); kp_, path_, fear_ = VIPM.plan(Duse[:, None], Suse, gcam_); dt_ = 1e3 * (_vt() - t0_) / len(due)
             pw_ = _qa(cq_[:, None, :].repeat(1, path_.shape[1], 1), path_) + cpos_[:, None, :]
             pwn_ = pw_.cpu().numpy(); kpn_ = kp_.cpu().numpy(); fn_ = fear_.view(-1).cpu().numpy(); gcn_ = gcam_.cpu().numpy()
+            if LP_IDX and any(i in LPS for i in due):      # planner-eval: other planners / post-processing on the same inputs
+                pwn_ = list(pwn_)
+                jl_ = [j for j, i in enumerate(due) if i in LPS]
+                _K0 = cam_.data.intrinsic_matrices[0].cpu().numpy()
+                if LPG is None: LPG = LPM.Ground(_K0, H=_vh, W=_vw, cam_off=tuple(_cp))
+                _bp = p[torch.tensor([due[j] for j in jl_])].cpu().numpy(); _bq = q[torch.tensor([due[j] for j in jl_])].cpu().numpy()
+                _gw = g_.cpu().numpy()
+                _ctx = {}
+                for jj_, j in enumerate(jl_):
+                    i = due[j]; yw_ = LPM.yaw_of(_bq[jj_])
+                    gb_ = LPM.world_to_body(_gw[j:j + 1], _bp[jj_], yw_)[0]
+                    _hcj = float(cpos_[j, 2].item() - sinfo.ground_z(np.array([float(cpos_[j, 0])]), np.array([float(cpos_[j, 1])]))[0])
+                    _ctx[i] = dict(j=j, pos=_bp[jj_], yaw=yw_, goal=np.array([gb_[0], gb_[1], -0.3]), h=_hcj, Rt=LPM.tilt_R(_bq[jj_]))
+                _need_img = any(LPS[i]["planner"] != "vip" or LPS[i]["mppi"] or LPS[i]["rerank"] for i in _ctx)
+                if _need_img:
+                    _rgbn = RGB_[[ _ctx[i]["j"] for i in _ctx]].cpu().numpy(); _dn = Duse[[ _ctx[i]["j"] for i in _ctx]].float().cpu().numpy()
+                    _cn2 = Cuse[[ _ctx[i]["j"] for i in _ctx]].cpu().numpy()
+                    for r_, i in enumerate(_ctx): _ctx[i]["r"] = r_
+                for kind_, net_ in LPN.items():
+                    ee_ = [i for i in _ctx if LPS[i]["planner"] == kind_]
+                    if not ee_: continue
+                    rr_ = [_ctx[i]["r"] for i in ee_]
+                    t0_ = _vt()
+                    if kind_ == "xnavdp":
+                        for gk_ in sorted({LPS[i]["guide"] for i in ee_}):
+                            e2_ = [i for i in ee_ if LPS[i]["guide"] == gk_]; r2_ = [_ctx[i]["r"] for i in e2_]
+                            res_ = net_.plan(e2_, _rgbn[r2_], _dn[r2_], np.stack([_ctx[i]["goal"] for i in e2_]),
+                                             [(_ctx[i]["pos"], _ctx[i]["yaw"]) for i in e2_], guide=gk_, sem=_cn2[r2_], ground=LPG,
+                                             hcam=[_ctx[i]["h"] for i in e2_], tilts=[_ctx[i]["Rt"] for i in e2_], rerank=max(LPS[i]["rerank"] for i in e2_))
+                            for i, r_ in zip(e2_, res_): _ctx[i]["P"], _ctx[i]["info"] = r_
+                    else:
+                        res_ = net_.plan(ee_, _rgbn[rr_], np.stack([_ctx[i]["goal"] for i in ee_]))
+                        for i, r_ in zip(ee_, res_): _ctx[i]["P"], _ctx[i]["info"] = r_
+                    dtp_ = 1e3 * (_vt() - t0_) / len(ee_)
+                    for i in ee_: LPLOG[i]["ms"]["plan"] += dtp_
+                for i, c_ in _ctx.items():
+                    j = c_["j"]; S_ = LPS[i]; t1_ = time.time()
+                    if S_["planner"] == "vip":
+                        Pw_ = pwn_[j][:, :2]
+                    else:
+                        Pw_ = LPM.body_to_world(c_["P"], c_["pos"], c_["yaw"])[:, :2]
+                    if S_["smooth"] > 0: Pw_ = LPPOST.smooth(i, t, Pw_, float(S_["smooth"]), c_["pos"])
+                    if S_["spline"]: Pw_ = LPM.Post.spline(Pw_)
+                    if S_["mppi"]:
+                        Pb_, mi_ = LPPOST.mppi_refine(i, LPM.world_to_body(Pw_, c_["pos"], c_["yaw"]), c_["goal"][:2], _cn2[c_["r"]], LPG,
+                                                      c_["h"], c_["Rt"], float(arm_of[i].get("speed", V)),
+                                                      cfg=S_["mppi"] if isinstance(S_["mppi"], dict) else None)
+                        Pw_ = LPM.body_to_world(Pb_, c_["pos"], c_["yaw"])[:, :2]; c_.setdefault("info", {}).update(mppi=mi_)
+                    LPLOG[i]["ms"]["post"] += 1e3 * (time.time() - t1_)
+                    pz_ = float(pwn_[j][0, 2]) if len(pwn_[j]) else float(cpos_[j, 2])
+                    pwn_[j] = np.concatenate([Pw_, np.full((len(Pw_), 1), pz_)], 1)
+                    L_ = LPLOG[i]; L_["n"] += 1
+                    if len(L_["plans"]) < 4000:
+                        Ps_ = LPM.arc_resample(Pw_, 0.25, 5.0)
+                        L_["plans"].append((round(t, 2), round(float(c_["pos"][0]), 3), round(float(c_["pos"][1]), 3), round(float(c_["yaw"]), 4),
+                                            [[round(float(a_), 3), round(float(b_), 3)] for a_, b_ in Ps_], c_.get("info", {}) if L_["n"] % 10 == 1 else None))
             if BRD is not None:
                 for j, m_ in enumerate(VIPM.take_ms()): _bl[j]["vip"] = m_
             for j, i in enumerate(due):
@@ -1164,6 +1237,8 @@ for k in range(S - 1):
                     if len(B_["lat_ms"]) < 3000: B_["lat_ms"].append(round(lat_, 2))
                     BPEND[i].append((t + (lat_ / 1e3 if args.board_delay else 0.0), "plan", pwn_[j]))
                     dt_ = _bl[j]["vip"]
+                if i in vid_envs:      # planner-eval: onboard video panels (the arm's metric depth, the plan made from this frame)
+                    VIDX[i] = dict(dep=Duse[j, ::4, ::4].half().cpu().numpy(), plan=np.asarray(pwn_[j])[:, :2].astype(np.float32), t=t)
                 L_ = VIPLOG[i]; L_["n"] += 1; L_["ms"]["vip"] += dt_; L_["fear_max"] = max(L_["fear_max"], float(fn_[j]))
                 if len(L_["plan"]) < 3000:
                     L_["plan"].append((round(t, 2), [round(float(v_), 2) for v_ in gcn_[j]], round(float(fn_[j]), 3),
@@ -1244,7 +1319,10 @@ for k in range(S - 1):
                                     if k % (5 * ctl_every) == 0 and len(_L["verr"]) < 3000:
                                         _L["verr"].append((round(t, 2), _j, round(_d0, 3), round(math.hypot(_x0[2] - _gv[0], _x0[3] - _gv[1]), 3),
                                                            round(math.hypot(_g[0] - _px, _g[1] - _py), 2)))
-                vip_cmd[i] = FOL.compute(i, path_i, pn_v[i], qn_v[i], ctl_every * dt)
+                if PPF is not None and i in LPS and LPS[i]["follow"] == "pp":
+                    vip_cmd[i] = PPF.compute(i, path_i, pn_v[i], qn_v[i], ctl_every * dt)
+                else:
+                    vip_cmd[i] = FOL.compute(i, path_i, pn_v[i], qn_v[i], ctl_every * dt)
     if VIPA:
         for i in VIP_IDX:
             vf[i] = vip_cmd[i][0]; vlat[i] = 0.0; om_tot[i] = vip_cmd[i][1]
@@ -1455,6 +1533,9 @@ for k in range(S - 1):
         if k % max(1, int(round(args.vid_period / dt))) == 0 and not done[i]:
             frames[i].append((t, camera_rgb()[i].cpu().numpy().astype(np.uint8), float(vf[i]), float(vlat[i]),
                               scene['chase'].data.output['rgb'][vid_envs.index(i) if scene['chase'].data.output['rgb'].shape[0] != N else i, ..., :3].cpu().numpy().astype(np.uint8) if args.chase else None))
+            _vx = VIDX.get(i)
+            framesx[i].append(None if _vx is None else dict(_vx, pos=[float(v_) for v_ in p[i, :2].cpu()], yaw=float(yaw[i]),
+                                                            cmd=[float(vip_cmd[i][0]), float(vip_cmd[i][1])] if VIPA and i in vip_cmd else None))
     if done.all():
         break
 wall = time.time() - t0w
@@ -1472,6 +1553,7 @@ with open(args.out, "a") as fo:
                                  fm_dz=fm_diag[i]["dz"], fm_pdet=fm_diag[i]["pdet"],
                                  e2e=E2E[i].log if i in E2E else None, env=i,
                                  aware=(AWG.summary(i) if AWG is not None and i in AWG.spec else None),
+                                 lp=(LPLOG[i] if VIPA and i in LPLOG else None),
                                  vip=(dict(VIPLOG[i], unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
                                            mae_yaw=fsn_stat[i]["ey"] / max(1, fsn_stat[i]["n"]),
                                            mae_speed=fsn_stat[i]["ev"] / max(1, fsn_stat[i]["n"]),
@@ -1506,7 +1588,7 @@ if vid_envs and args.video_dir:
     import pickle
     os.makedirs(args.video_dir, exist_ok=True)
     for i in vid_envs:
-        pickle.dump(dict(arm=arm_of[i]["name"], rep=rep_of[i], outcome=outcome[i], frames=frames[i], traj=trajs[i], poly=poly,
+        pickle.dump(dict(arm=arm_of[i]["name"], rep=rep_of[i], outcome=outcome[i], frames=frames[i], onboard=framesx[i], traj=trajs[i], poly=poly,
                          people=[(pp.kind, pp.path, pp.xy, pp.speed, pp.t0, pp.t_go) for pp in people], trail_seed=args.trail_seed),
                     open(os.path.join(args.video_dir, f"vid_s{args.trail_seed}_{arm_of[i]['name']}_r{rep_of[i]}.pkl"), "wb"))
 if VIPA and BRD is not None:
