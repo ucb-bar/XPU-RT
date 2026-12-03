@@ -252,6 +252,10 @@ static void run_glue(mm_model *m, int id, int s)
             if (m->ri[k]) mbpi_rowinv_apply(&m->g[0][k], m->ri[k], s > 0);
         memcpy(G->t[G->inputs[0]].data, m->x, m->n * 4);
         memcpy(G->t[G->inputs[1]].data, m->temb + (size_t)cc[0] * m->ne, m->ne * 4);
+#ifdef XK_HTP
+        /* vq-dlm-resident: HTP_HOIST=1 at the model's prepare: steps >= 1 run the hoisted op table (byte-identical) */
+        if (m->type == MT_HDDPM) htp_hoist_pre((htp_graph *)m->xg, s, (int)cc[0]);
+#endif
         break;
     }
 #ifdef XK_G16
@@ -261,6 +265,9 @@ static void run_glue(mm_model *m, int id, int s)
 #endif
     case GL_DD_POST: {
         const double *cc = m->sch + s * 6;
+#ifdef XK_HTP
+        if (m->type == MT_HDDPM) htp_hoist_post((htp_graph *)m->xg, s, (int)cc[0]);
+#endif
         const float *eps = m->type == MT_QDDPM ? m->qeps : (const float *)G->t[G->outputs[0]].data, *nz = m->win + m->nc + m->n + (size_t)s * m->n;
         for (size_t i = 0; i < m->n; i++) {
             float x0 = (m->x[i] - (float)cc[1] * eps[i]) / (float)cc[2];
@@ -1384,6 +1391,7 @@ int mbpi_mm_main(int argc, char **argv)
         printf("HTPBUSY window_ms=%.1f dsp_ms=%.1f dsp_frac=%.4f held_ms=%.1f held_frac=%.4f ranges=%llu ewake_sent=%ld ewake_late=%ld\n",
                wall, dsp, wall > 0 ? dsp / wall : 0, held, wall > 0 ? held / wall : 0, (unsigned long long)g_htp_ranges,
                g_ewake_sent, g_ewake_late);
+        for (int i = 0; i < g_nmodels; i++) if (g_models[i].type == MT_HDDPM) htp_hoist_stats((htp_graph *)g_models[i].xg);   /* vq-dlm-resident */
     }
 #endif
     if (g_optime)
