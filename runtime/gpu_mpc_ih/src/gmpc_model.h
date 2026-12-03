@@ -81,7 +81,14 @@ typedef int VI __attribute__((vector_size(16)));
 typedef float PT;
 #define VLANES 4
 #define VS(x) ((V){(float)(x), (float)(x), (float)(x), (float)(x)})
+#if defined(__riscv)
+/* k3-rocky: SpacemiT GCC 14.3 (-O1 and up, RVV) turns (VI)(-x) & mask into a masked *integer* negate (vneg.v), so the
+ * and/or select returned garbage for VSEL(c, -x, ..) (VABS among others). The xor form is the same function for an
+ * all-ones / all-zeros mask and does not match that pattern. */
+#define VSEL(c, a, b) ((V)((VI)(b) ^ ((VI)(c) & ((VI)(a) ^ (VI)(b)))))
+#else
 #define VSEL(c, a, b) ((V)(((VI)(c) & (VI)(a)) | (~(VI)(c) & (VI)(b))))
+#endif
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #define VSQRT(x) ((V)vsqrtq_f32((float32x4_t)(x)))
@@ -89,6 +96,23 @@ typedef float PT;
 #define VMIN(a, b) ((V)vminq_f32((float32x4_t)(a), (float32x4_t)(b)))
 #define VFLOOR(x) ((V)vrndmq_f32((float32x4_t)(x)))
 #define VABS(x) ((V)vabsq_f32((float32x4_t)(x)))
+#elif defined(__riscv_vector) && !defined(GMPC_LIBM_FLOOR)
+/* k3-rocky (SpacemiT K3, RVV): floor without the per-lane libm call, bit-exact with floorf: truncate (vfcvt.rtz),
+ * step down where that rounded up, keep |x| >= 2^23 (already integral; also inf / NaN) and +-0 as they are. The
+ * per-lane sqrtf is exact and inlines to fsqrt with -fno-math-errno (the K3 build sets it). */
+INL V v_sqrt(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = sqrtf(x[i]); return r; }
+INL V v_floor(V x)
+{
+    const V big = VS(8388608.0f);
+    V t = __builtin_convertvector(__builtin_convertvector(VSEL(VSEL(x < VS(0), -x, x) < big, x, VS(0)), VI), V);
+    t = VSEL(t > x, t - VS(1), t);
+    return VSEL(VSEL(x < VS(0), -x, x) < big, VSEL(x == VS(0), x, t), x);
+}
+#define VSQRT(x) v_sqrt(x)
+#define VMAX(a, b) VSEL((a) > (b), a, b)
+#define VMIN(a, b) VSEL((a) < (b), a, b)
+#define VFLOOR(x) v_floor(x)
+#define VABS(x) VSEL((x) < VS(0), -(x), x)
 #else
 INL V v_sqrt(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = sqrtf(x[i]); return r; }
 INL V v_floor(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = floorf(x[i]); return r; }
@@ -324,7 +348,11 @@ INL void hmap1(MAPT m, CP float *P, HR x, HR y, HR *o)
     if (!(fx == fx)) fx = 0;
     if (!(fy == fy)) fy = 0;
     fx = fx < 0 ? 0 : (fx > lim ? lim : fx); fy = fy < 0 ? 0 : (fy > lim ? lim : fy);
+#if defined(__riscv)
+    HR flx = (HR)(int)fx, fly = (HR)(int)fy;     /* k3-rocky: fx, fy >= 0 here, so truncation is floor (no libm call) */
+#else
     HR flx = floor(fx), fly = floor(fy);
+#endif
     int ix = (int)flx, iy = (int)fly;
     HR tx = fx - flx, ty = fy - fly;
     const float *a = m + 8 * (iy * n + ix), *b = a + 8 * n;
