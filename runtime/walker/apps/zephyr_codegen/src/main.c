@@ -310,9 +310,18 @@ int main(void)
     }
     printf("=== MODELBLASTER_XPURT_TRACE_END ===\n");
     if (xwfs_compact) print_compact(&pf);
+    /* first dispatch vs t0 (C821: the generated walker's warm path set t0 and then printed over HTIF, shifting every
+     * dispatch by 22-25 ms; here t0 is taken after the warm drain and nothing prints before the measured drain) */
+    int64_t first_us = INT64_MAX;
+    double first_plan_ms = 1e300;
+    for (int e = 0; e < N; e++) {
+        if (status_of[e] == 0 && st_us[e] < first_us) first_us = st_us[e];
+        if (D->ent[e].start_ms < first_plan_ms) first_plan_ms = D->ent[e].start_ms;
+    }
     printf("XWCHECK table=%s records=%d missing=%d not_run=%d order_violations=%d early_releases=%d roots=%d "
-           "gate_lag_mean_us=%.1f gate_lag_max_us=%lld cpu_mismatch=%d\n", xwfs_name, N - missing, missing, notrun,
-           order, early, nroot, nroot ? (double)lagsum / nroot : 0.0, (long long)maxlag, cpu_bad);
+           "gate_lag_mean_us=%.1f gate_lag_max_us=%lld cpu_mismatch=%d first_dispatch_us=%lld first_planned_us=%.0f\n",
+           xwfs_name, N - missing, missing, notrun, order, early, nroot, nroot ? (double)lagsum / nroot : 0.0,
+           (long long)maxlag, cpu_bad, (long long)first_us, first_plan_ms * 1e3);
     xwfs_print_outputs(st_us, en_us);
     const unsigned late = modelblaster_pool_late_packs();
     printf("modelblaster_pool[xw_mbpool_shim]: team_forks=%u helper_slices=%u\n", xw_mbpool_forks(),
