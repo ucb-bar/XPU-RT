@@ -50,7 +50,10 @@ def load(files):
                 en["W"] = (en["t_conf_nom"] - en["t_vis"]) if en.get("t_vis") is not None and en.get("t_conf_nom") is not None else None
                 en["kind"] = a_["kind"]; en["radius"] = a_["radius"]
             stops = sorted(set((S.get("halt_t") or []) + (AW.get("halt_t") or [])))
-            eps.append(dict(cmd_log=d.get("cmd_log") or [], halt_t=(S.get("halt_t") or []) if st == "B" else [], stops=stops,
+            loco_trip = False
+            if oc == "fall" and d["trail_seed"] == 31005 and d.get("traj"):      # known Go1 trip spot ~3 m in (C775 / C776)
+                loco_trip = float(d["traj"][-1][4]) < 6.0
+            eps.append(dict(loco_trip=loco_trip, cmd_log=d.get("cmd_log") or [], halt_t=(S.get("halt_t") or []) if st == "B" else [], stops=stops,
                             arm=d["arm"], cell=(st, r, det, hz, lat), stack=st, rung=r, det=det, hz=hz, lat=lat, v=v,
                             trail=d["trail_seed"], rep=d["rep"], key=(d["trail_seed"], d["rep"]), outcome=oc,
                             success=oc == "success" and not any(coll), t=d["t"], prog=d["progress"], coll=coll,
@@ -106,7 +109,10 @@ def cpu_ms_per_s(E):
 
 def main():
     out, files = sys.argv[1], sys.argv[2:]
-    eps = load(files)
+    excl = set()
+    if files and files[0].startswith("--exclude="):
+        excl = {int(x) for x in files[0].split("=", 1)[1].split(",") if x}; files = files[1:]
+    eps = [e for e in load(files) if e["trail"] not in excl]
     SD = stop_dist([e for e in eps if e["stack"] == "B"] or eps)
     classify(eps, SD)
     for e in eps:
@@ -116,7 +122,7 @@ def main():
         cells[e["cell"] + (e["v"],)].append(e)
     speeds = sorted({e["v"] for e in eps})
     hdr = ("| v | arm | NPU util | CPU ms/s | n | success [95 % CI] | diff vs B [95 % CI] | avoidable coll (ep) | person coll (avoid.) "
-           "| ball-cross coll | ball-stop coll | stops / ep | false stops / ep | halt s / ep | timeout+late | fall | static obst. "
+           "| ball-cross coll | ball-stop coll | stops / ep | false stops / ep | halt s / ep | timeout+late | fall | static obst. | loco trip 31005 "
            "| median t succ s | det delay med s | vel err med m/s |")
     rows = [hdr, "|" + "---|" * (hdr.count("|") - 1)]
     J = {}
@@ -152,7 +158,7 @@ def main():
         rows.append(f"| {v} | {st}_{r}_{det}_d{hz}_L{lat}{DET_EST[det] if st in ('T', 'A') else ''} | {u:.3f} | {cpu:.1f} | {n} | {k_ / n:.2f} [{lo:.2f}, {hi:.2f}] | {dtxt} | "
                     f"{sum(any(e['coll_av']) for e in E)}/{n} | {pc[0]}/{pc[1]} | {bc[0]}/{bc[1]} | {sc[0]}/{sc[1]} | "
                     f"{np.mean([len(e['stops']) for e in E]):.1f} | {np.mean([e['fstops'] for e in E]):.1f} | "
-                    f"{np.mean([e['halt_s'] for e in E]):.1f} | {oc['timeout'] + oc['late']} | {oc['fall']} | {oc['obstacle']} | "
+                    f"{np.mean([e['halt_s'] for e in E]):.1f} | {oc['timeout'] + oc['late']} | {oc['fall']} | {oc['obstacle']} | {sum(e['loco_trip'] for e in E)} | "
                     f"{np.median(ts) if ts else float('nan'):.1f} | {np.median(dd_) if dd_ else float('nan'):.2f} | "
                     f"{np.median(ve_) if ve_ else float('nan'):.2f} |")
         J["%s_%s_%s_d%d_L%d_v%.1f" % key] = dict(n=n, success=k_, ci=[lo, hi], util=u, cpu_ms_s=cpu, diff=dtxt,
