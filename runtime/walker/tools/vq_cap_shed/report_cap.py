@@ -2,7 +2,9 @@
 """xpurt-cap-shed board runs (Q566): planned configuration and utilisation, response / misses per node, shed jobs per
 node (trace status 2, with the walker's SHED lines), NPU busy and power. Shed jobs are dropped before the response
 metrics and counted separately (a shed job is a lost output, not a late one), as hard-smoke's report.py.
-  report_cap.py -> $W/results/runs/<run>.json, $W/results/board_table.md"""
+  report_cap.py [PREFIX=r2_] -> $W/results/runs/<run>.json, $W/results/board_table_<PREFIX>.md
+(runs PREFIX<cap|over>_<CFG>: cap = the capped plan of CFG (tabs/), over = CFG's over-cap table planned with the cap
+off (tabs_nocap/); each run's trace and log are unpacked from $W/xfer/<run>.tar first)"""
 import csv
 import glob
 import json
@@ -15,12 +17,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "sims", "forest_dog", "walker", "vq_concurrent"))
 import analyze_conc as ac  # noqa: E402
 
+PRE = sys.argv[1] if len(sys.argv) > 1 else "r2_"
+for tar in sorted(glob.glob(f"{W}/xfer/{PRE}*.tar")):
+    os.system(f"tar -C {W} -xf {tar}")
 os.makedirs(f"{W}/results/runs", exist_ok=True)
 os.makedirs(f"{W}/out/filt", exist_ok=True)
 L = ["| run | requested -> planned (U model) | NPU busy board | power W (above idle) | stu p50 / p99 ms, miss | "
      "nav (vipl) p50 / p99 ms, miss | support p50 / p99 ms, miss | shed jobs (protect) per node | classes |",
      "|---|---|---|---|---|---|---|---|---|"]
-for csvp in sorted(glob.glob(f"{W}/out/runs/r_*.0.csv")):
+for csvp in sorted(glob.glob(f"{W}/out/runs/{PRE}*.0.csv")):
     run = os.path.basename(csvp)[:-6]
     kind, cfg = run.split("_", 2)[1], run.split("_", 2)[2]
     tdir = "tabs" if kind == "cap" else "tabs_nocap"
@@ -68,5 +73,5 @@ for csvp in sorted(glob.glob(f"{W}/out/runs/r_*.0.csv")):
     L.append(f"| {run} | {meta['requested']} -> {meta['plan']} ({U:.3f}) | {R.get('npu_dsp_frac', float('nan')):.3f} | "
              f"{R.get('power_W', float('nan')):.2f} ({R.get('power_above_idle_W', float('nan')):.2f}) | {f('stu')} | {f('vipl')} | "
              f"{f('sup')} | {sh or 'none'} | {cl} |")
-open(f"{W}/results/board_table.md", "w").write("\n".join(L) + "\n")
+open(f"{W}/results/board_table_{PRE.rstrip('_')}.md", "w").write("\n".join(L) + "\n")
 print("\n".join(L))
