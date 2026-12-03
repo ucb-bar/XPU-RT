@@ -138,6 +138,7 @@ typedef struct xw_exec {
     int  (*cut_unsafe)(void *ctx, int model, int u);
     void (*run)(void *ctx, const xw_call *c);
     void (*table_report)(void *ctx);
+    void (*release_wait)(void *ctx, int model, int kind, int64_t gate_ns);  /* optional: accelerator wakeup before a gated release */
 } xw_exec;
 int  xw_team_size(const xw_team *T);
 void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void *ctx);  /* fork-join over the team */
@@ -158,6 +159,15 @@ Back ends:
   vsros-a9-k3-dc16, k3-kern-m5); the Makefile detects the layout. No ModelBlaster source change is needed. The dc symbols (`k3_dc`,
   `k3_dc_ops`, `k3_dc_span`) are weak references, so one source builds against the pin (no direct conv; a dc line
   on a real model is refused) and against vsros-a9-k3-dc16 / k3-dconv.
+- **exec/interp, VENTUNO devices (vq-devices, 2026-12-01)**: `model NAME hddpm PLAN WIN SCHED TEMB` runs a DDPM
+  denoiser (the DiffuseLoco student) on the htp kind with the ddpm glue around STEPS x the htp graph (one unit per op,
+  so the job can be cut at any op boundary of any step; same arithmetic as `htp ddpm`); `env K=V ...` lines in the models
+  file set per-plan htp flags for the model lines after them. The NPU is one device: htp ranges of different H lanes are
+  serialised by a process mutex (the htp host runtime keeps one in-flight range). Time-gated root entries on an H lane
+  call `release_wait`, which sends the Q351 early wakeup (`htp_wait_release(gate)`: packet `HTP_EWAKE_US` = 1000 us
+  before the gate, return at the gate; `--htp-ewake 0` disables it). `HTPBUSY` reports the NPU busy time over the
+  measured window (DSP-side range spans and host mutex time) and the early wakeups sent / late. Host tests on an htp mock:
+  `make host_htpmock`, `tests/host/test_vq_devices.py` (in `tests/run_tests.sh` with `MODELS=`).
 - **exec/codegen** (FireSim / Chipyard, K1 codegen): a model is a table of ModelBlaster's generated dispatch
   functions per impl (`MODEL_<M>_DISPATCH_FNS_<BS>[]`, `void fn(model_<m>_state_t *)`), a state pointer and a small
   bind hook (`st->pool = team; st->buf_set = inst % n_buf_sets`). The kernels' `modelblaster_pool_parallelize_1d`
@@ -229,6 +239,10 @@ in MIGRATION.md.
 | VENTUNO Q board smoke (arbiter 987f35) | board-native build of both walkers (NEON B/L + own-kernel htp + aocl + QNN); 3net A9 table with the HTP lane (hart 16, proxy CPU 7), 1 warm + 2 measured epochs, FIFO 20, 2 + 2 interleaved | all 4 runs: 306/306 records, 0 order violations, 0 early releases, 0 misses; 6 dumps (CPU and @H copies) byte-identical; per-master-hart order identical; makespan median 661.07 / 661.01 ms legacy, 660.98 / 661.00 ms canonical |
 | K1 route (a) probe (arbiter 3ee54f) | K3 build of the interpreter + canonical walker on K1's X60 cores, X100 kernels, `run --check` | not correct as is: SIGBUS (misaligned) in im2col on both clusters, SIGILL in the IME linear on cores 4-7; only mlp_control_sf on cores 0-3 passes (0 mismatches) |
 | K1 route (b), qemu-riscv64 user | codegen executor + the k1a27 3net static-walker build's objects (tools/xw_codegen_main.py), table from its schedule + program (tools/xw_codegen_ingest.py), vs that build's static walker binary | outputs identical (all 3 models), the same golden errors (dronet / yolov8 exact, mlp fp32 2.9e-6 in both), 0 order violations, per-master-hart order identical |
+| K3 board full A/B (2026-12-01, 18 runs) | 3net, control_mix, tight_loop_hot cell tables (1 warm + 10 measured epochs), legacy vs canonical 3 + 3 interleaved, same sources and kernels, FIFO 20 via k3_rt_run.sh | every run complete (99 / 132 / 462 records); dumps byte-identical in all 18 runs; per-master-hart order identical; 0 order violations, 0 early releases, 0 misses in both; makespan 10.051-10.053 / 11.960-11.961 / 16.783-16.784 ms legacy vs 10.053 / 11.960-11.961 / 16.784 ms canonical |
+| VENTUNO Q board full A/B (18 runs) | the same three cells' A9 tables (CPU harts 0/1/3 + HTP lane 16), 1 warm + 2 (3net, control_mix) or 10 (tight_loop_hot) measured epochs, 3 + 3 interleaved | every run complete; dumps byte-identical (6 / 6 / 10 files incl. the HTP-lane copies); per-master-hart order identical; 0 order violations, 0 early releases; makespan 660.96-661.01 / 426.82-426.90 / 17.02-17.05 ms legacy vs 660.98-661.03 / 426.84-426.91 / 17.02-17.05 ms canonical; misses 0 / 0 / 5-9 legacy vs 0 / 0 / 4-7 canonical |
+| K1 board A/B, route (b), fixed (2026-12-01, 18 runs, warm epoch) | as below, with the drivers linked against the static walker build's own pool-enabled objects (the k1a27sh candidates' objects; the earlier drivers had linked the ROS 2 arm's serial yolov8 objects) | outputs and golden checks identical in all runs; 0 order violations (the static walker shows 6 on control_mix); measured-epoch order identical except hart 5 on control_mix (the static walker's run-ahead skips); makespan 110.14-110.15 / 74.02-74.03 / 16.88-16.90 ms legacy vs 110.15-110.16 / 74.03 / 16.90 ms canonical; misses 0 / 2-3 / 6 legacy vs 0 / 2 / 7-8 canonical |
+| K1 board A/B, route (b), first rounds (superseded) | k1a27 3net / control_mix / tight_loop_hot static-walker builds: the static walker binary (warm-up pass, one cycle, SCHED_OTHER) vs the codegen-executor driver on the same objects and table | outputs identical in all runs (the same golden errors: dronet / yolov8 / s-variants exact, mlp fp32 4.8e-7); 0 order violations (the static walker shows 2-7 on control_mix); measured-epoch per-master-hart order identical on 3net and tight_loop_hot, one hart differs on control_mix (static walker run-ahead); makespan within 0.02-0.05 ms; but more misses with the canonical walker (3net 7 vs 0, control_mix 15 vs 2-3, tight_loop_hot 7-8 vs 6): single-hart dispatches cost the same in both, gang (multi-hart) dispatches take 2.2-2.3x longer in total: about two thirds of them run single-threaded under the canonical walker (18 forks per epoch for 57 pool-parallel gang dispatches on hart 0); open, see MIGRATION.md, K1 |
 | riscv64 K3 build (SpacemiT gcc 14.3) | builds against the pin, vsros-a9-k3-dc16, k3-kern-m5 and plan-interp-rename (dc symbols resolve strongly on the k3_dconv-derived trees); no vector instructions in walker entry / walk / team code | builds; not run (no board time this round) |
 | Zephyr 4.2.99 (FireSim's tree), qemu_riscv64/qemu_virt_riscv64/smp, 4 harts, SDK 1.0.0-beta1, qemu-system-riscv64 10.0.2 | tests/zephyr_app: synth static-cyclic (6 epochs), S8 lanes (MMTABLE 2), one-shot, codegen table (MMTABLE 3 impl alternating, toy generated models through the modelblaster_pool shim, teams of 2 and 4), refused bad-impl table; tables compiled in by `xw_table.py to-c` | XW_ZEPHYR_TEST PASS: 0 missing, 0 order violations, 0 early releases on all four tables (also re-checked host-side from XWREC lines), synth bad_items 0, codegen outputs equal to the serial recomputation, pool width = team width on every bind |
 

@@ -122,6 +122,14 @@ def load_networks_config(json_path: str) -> tuple[dict, dict]:
             machine_core_counts = {CPU_P: 1, CPU_E: 1}
     else:
         machine_core_counts = {CPU_P: 1, CPU_E: 1}
+    # hardware.serial_devices: machine kinds that are ONE physical device whose work never overlaps (VENTUNO Q: the
+    # v75 NPU, kind htp). Each machine of a kind is planned as an independent parallel resource, so a serial device
+    # must be one machine; N machines would plan N networks in parallel on one NPU (forest_dog finding, 2026-12-01).
+    for k in hw.get("serial_devices", []) or []:
+        n = machine_core_counts.get(str(k).strip().upper(), 0)
+        if n > 1:
+            raise SystemExit(f"hardware.serial_devices: {k} is one serial device, but hardware.machines.{k} = {n} "
+                             f"(the scheduler would overlap its work); use {k}: 1")
 
     # Generalised profile_hw map: every key in `hardware.machines` may have
     # a corresponding entry in `hardware.profile_hw` mapping it to a

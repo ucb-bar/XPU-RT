@@ -16,6 +16,9 @@ make -C "$X" -s host ref MB="$MB"
   python3 tests_mm/test_walker_host.py "$X/build/legacy_ref_host" "$WORK/walker_ref" | tail -1 )
 if [ -n "$MODELS" ]; then
   python3 "$X/tests/host/test_parity_legacy.py" "$X/build/xw_interp_host" "$X/build/legacy_ref_host" "$MODELS" "$WORK/parity" | tail -1
+  # VENTUNO device additions (hddpm, early wakeup, one NPU across H lanes, env lines) on the htp host mock
+  make -C "$X" -s host_htpmock MB="$MB"
+  python3 "$X/tests/host/test_vq_devices.py" "$X/build/xw_interp_host_htpmock" "$MODELS" "$WORK/vq_devices" | tail -1
 fi
 if [ -n "$DC16" ]; then
   make -C "$X" -s host ref MB="$DC16"

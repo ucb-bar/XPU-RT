@@ -450,6 +450,10 @@ static void walk(xw_table *T, xw_walker *me)
             const int64_t base = t0 + (int64_t)ep * H;
             if (e->root && H > 0 && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
                 const int64_t gate = base + r->start_ns;
+                /* early device wakeup (Q351): the executor may send its accelerator a wakeup ahead of the release and
+                 * return at about the gate (xw_exec.release_wait) */
+                if (g_ex->release_wait && g_pf->accel[r->kind] && xw_os_now_ns() < gate - margin)
+                    g_ex->release_wait(g_ex->ctx, r->model, r->kind, gate);
                 if (xw_os_now_ns() < gate - margin) sleep_until(gate - margin);
                 while (xw_os_now_ns() < gate && !atomic_load_explicit(&g_stop, memory_order_relaxed)) xw_os_relax();
             }
