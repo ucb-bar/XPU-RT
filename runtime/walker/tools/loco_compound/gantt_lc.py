@@ -16,7 +16,7 @@ CAT = [("policy", "DiffuseLoco dg5 ft3 student (NPU)"), ("depth", "Depth Anythin
        ("vipl", "ViPlanner"), ("sup", "support net, DINOv2-S"), ("mpc", "MPC v4m3 (split: A78C + GPU; hatched: GPU form)"),
        ("lang", "command: Whisper ASR (A78C), Qwen parser (NPU), grounding (hatched)"), ("svc", "elevation map / Silero VAD")]
 COL = {k: PAL[i] for i, (k, _) in enumerate(CAT)}
-CATOF = {"stu": "policy", "da2": "depth", "clips": "seg", "clip": "seg", "vipl": "vipl", "sup": "sup", "mpc": "mpc",
+CATOF = {"stu": "policy", "da2": "depth", "da2m": "depth", "da2s": "depth", "clips": "seg", "clip": "seg", "vipl": "vipl", "sup": "sup", "mpc": "mpc",
          "asr": "lang", "q": "lang", "qh": "lang", "gnd": "lang", "map": "svc", "vad": "svc"}
 ROWS = ["A78C 0", "A78C 1", "A78C 2", "A78C 3", "A55 4", "A55 5", "GPU", "NPU"]
 Y = {r: len(ROWS) - 1 - i for i, r in enumerate(ROWS)}
