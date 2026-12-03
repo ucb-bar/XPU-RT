@@ -27,6 +27,12 @@ typedef struct {
     int *lin;                /* T x W: row buffers */
     float *rz, *rv;
     int T, npts[64];
+    /* options (emap_cfg.vis / fuse_mean / outlier) */
+    int *rowcnt, *rowst;     /* H: valid pixels per image row, global ordinal of each row's first valid pixel */
+    int *pen;                /* n^2: visibility penetrations this update */
+    unsigned char *hitm;     /* n^2: cell hit by this frame's points */
+    float *zs, *zc, *zq;     /* T x n^2: per-thread sum, count, sum of squares of this frame's points (fuse_mean) */
+    int vrays[64], vpen[64];
 } cpu;
 
 static inline float fmaxf_(float a, float b) { return a > b ? a : b; }
@@ -99,6 +105,10 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
     const float iv = c->init_var, tv = c->time_var, fb = p->fallback;
     const int kf = m->kf / 2, ke = m->ke / 2, noff = m->noff;
     const short *off = m->off;
+    const int vis = c->vis, mean = c->fuse_mean;
+    const float vvar = c->vis_var, fk = c->fuse_k, outk = c->outlier, ovar = c->outlier_var;
+    double tvis = 0.0;
+    for (int t = 0; t < T; t++) C->vrays[t] = C->vpen[t] = 0;
 #pragma omp parallel num_threads(T)
     {
         const int t = omp_get_thread_num();
@@ -107,17 +117,42 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
         float *zk = C->zk + (size_t)t * nn, *vk = C->vk + (size_t)t * nn;
         int *lin = C->lin + (size_t)t * W;
         float *rz = C->rz + (size_t)t * W, *rv = C->rv + (size_t)t * W;
+        float *zs = mean ? C->zs + (size_t)t * nn : NULL, *zc = mean ? C->zc + (size_t)t * nn : NULL, *zq = mean ? C->zq + (size_t)t * nn : NULL;
         for (int v = r0; v < r1; v++) {
-            cnt += row_points(m, P, C->depth + (size_t)v * W, m->yr[v], lin, rz, rv);
+            const int rc = row_points(m, P, C->depth + (size_t)v * W, m->yr[v], lin, rz, rv);
+            cnt += rc;
+            if (vis) C->rowcnt[v] = rc;
             for (int u = 0; u < W; u++) {
                 int l = lin[u];
                 if (l < 0) continue;
                 if (rz[u] > zk[l]) zk[l] = rz[u];
                 if (rv[u] < vk[l]) vk[l] = rv[u];
+                if (mean) { zs[l] += rz[u]; zc[l] += 1.0f; zq[l] += rz[u] * rz[u]; }
             }
         }
         C->npts[t] = cnt;
 #pragma omp barrier
+        if (vis) {
+            /* visibility cleanup: hit mask, ordinals of the rows' first valid pixels, rays (emap_vis.c) */
+#pragma omp master
+            tvis = emap_now_ms();
+#pragma omp single
+            {
+                int g = 0;
+                for (int v = 0; v < H; v++) { C->rowst[v] = g; g += C->rowcnt[v]; }
+            }
+#pragma omp for schedule(static)
+            for (int i = 0; i < nn; i++) {
+                unsigned char hm = 0;
+                for (int k = 0; k < T; k++) hm |= C->zk[(size_t)k * nn + i] > -1e8f;
+                C->hitm[i] = hm;
+            }
+#pragma omp for schedule(static)
+            for (int v = 0; v < H; v++)
+                C->vrays[t] += emap_vis_row(m, P, C->depth + (size_t)v * W, v, C->rowst[v], dx, dy, ho, vo, C->hitm, C->pen, &C->vpen[t]);
+#pragma omp master
+            tvis = emap_now_ms() - tvis;
+        }
 #pragma omp master
         ts[0] = emap_now_ms();
         /* fuse (with the scroll as a gather from the previous grid), reset the cell arrays */
@@ -133,10 +168,29 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
                     float *a = C->zk + (size_t)k * nn + i, *b = C->vk + (size_t)k * nn + i;
                     z = fmaxf_(z, *a); mv = fminf_(mv, *b); *a = ZNONE; *b = VNONE;
                 }
+                if (vis) { const int pc = C->pen[i]; if (pc) { var = var + vvar * (float)pc; C->pen[i] = 0; } }
                 if (z > -1e8f) {
-                    float K = var / (var + mv);
-                    h = h + K * (z - h);
-                    var = (1.0f - K) * var;
+                    float zf = z;
+                    if (mean) {
+                        float a = 0.0f, b = 0.0f, q = 0.0f;
+                        for (int k = 0; k < T; k++) {
+                            const size_t j = (size_t)k * nn + i;
+                            a += C->zs[j]; b += C->zc[j]; q += C->zq[j]; C->zs[j] = C->zc[j] = C->zq[j] = 0.0f;
+                        }
+                        zf = a / b;
+                        if (fk > 0.0f) {
+                            float d = q / b - zf * zf;
+                            float sd = sqrtf(d > 0.0f ? d : 0.0f), u = zf + fk * sd;
+                            zf = z < u ? z : u;
+                        }
+                    }
+                    if (outk > 0.0f && var < 0.5f && fabsf(zf - h) > outk * sqrtf(var + mv)) {
+                        var = var + ovar;
+                    } else {
+                        float K = var / (var + mv);
+                        h = h + K * (zf - h);
+                        var = (1.0f - K) * var;
+                    }
                 }
                 var = var + tv;
                 hn[i] = h; vn[i] = var; C->valid[i] = var < 0.5f;
@@ -205,6 +259,9 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
     double t4 = emap_now_ms();
     int np = 0;
     for (int t = 0; t < T; t++) np += C->npts[t];
+    o->vis_rays = o->vis_pen = 0;
+    for (int t = 0; t < T; t++) { o->vis_rays += C->vrays[t]; o->vis_pen += C->vpen[t]; }
+    o->t_vis_ms = tvis;
     o->filled = C->filled; o->fmax = C->fmax; o->cost = C->cost;
     o->cx = m->cx; o->cy = m->cy; o->npts = np;
     o->t_ms[0] = ts[0] - t0; o->t_ms[1] = ts[1] - ts[0]; o->t_ms[2] = ts[2] - ts[1]; o->t_ms[3] = t4 - ts[2]; o->t_ms[4] = t4 - t0;
@@ -225,7 +282,8 @@ static void cpu_close(emap *m)
     cpu *C = m->impl;
     free(C->depth); free(C->h[0]); free(C->h[1]); free(C->v[0]); free(C->v[1]); free(C->zk); free(C->vk);
     free(C->filled); free(C->fmax); free(C->cost); free(C->t0); free(C->t1); free(C->t2); free(C->valid); free(C->sat);
-    free(C->lin); free(C->rz); free(C->rv); free(C);
+    free(C->lin); free(C->rz); free(C->rv);
+    free(C->rowcnt); free(C->rowst); free(C->pen); free(C->hitm); free(C->zs); free(C->zc); free(C->zq); free(C);
     emap_common_free(m); free(m);
 }
 
@@ -251,6 +309,14 @@ emap *emap_cpu_open(const emap_cfg *c)
     C->sat = al(sizeof(int) * (size_t)(c->n + 1) * (c->n + 1));
     memset(C->sat, 0, sizeof(int) * (size_t)(c->n + 1) * (c->n + 1));
     C->lin = al(sizeof(int) * (size_t)c->W * C->T); C->rz = al(4 * (size_t)c->W * C->T); C->rv = al(4 * (size_t)c->W * C->T);
+    if (c->vis) {
+        C->rowcnt = al(sizeof(int) * (size_t)c->H); C->rowst = al(sizeof(int) * (size_t)c->H);
+        C->pen = al(sizeof(int) * nn); memset(C->pen, 0, sizeof(int) * nn); C->hitm = al(nn);
+    }
+    if (c->fuse_mean) {
+        C->zs = al(4 * nn * C->T); C->zc = al(4 * nn * C->T); C->zq = al(4 * nn * C->T);
+        memset(C->zs, 0, 4 * nn * C->T); memset(C->zc, 0, 4 * nn * C->T); memset(C->zq, 0, 4 * nn * C->T);
+    }
     m->impl = C; m->update = cpu_update; m->state = cpu_state; m->depth = cpu_depth; m->close = cpu_close;
     return m;
 }
