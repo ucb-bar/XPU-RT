@@ -130,6 +130,8 @@ def split_job(name, known):
     for n in sorted(known, key=len, reverse=True):
         if name.startswith(n) and name[len(n):].isdigit():
             return n, int(name[len(n):])
+    if name in known:                               # vq-integ: a non-periodic network's single job carries no index
+        return name, 0
     raise SystemExit(f"job {name}: no network")
 
 

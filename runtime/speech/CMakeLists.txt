@@ -17,3 +17,7 @@ add_library(fvad STATIC ${FVAD_SRC})
 target_include_directories(fvad PUBLIC ${FVAD_DIR}/include)
 add_executable(speech_bench tools/speech_bench.cpp)
 target_link_libraries(speech_bench PRIVATE whisper fvad)
+# vq-integ: C API for the XPU-RT walker (vad / asr model forms); the walker links libxs_speech.a + whisper + ggml
+add_library(xs_speech STATIC src/xs_speech.cpp)
+target_include_directories(xs_speech PUBLIC src)
+target_link_libraries(xs_speech PUBLIC whisper)

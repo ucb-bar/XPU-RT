@@ -48,6 +48,19 @@
 #ifdef XK_AOCL
 #include "xk_aocl.h"                /* harness_adreno: ModelBlaster kernels on the Adreno 623 (aocl kind) */
 #endif
+#ifdef XK_GMPC
+#include "gmpc.h"                   /* runtime/gpu_mpc: sampling-MPC rollout engine on the Adreno 623 (vq-concurrent) */
+#include "gmpc_idx.h"
+#endif
+#ifdef XK_EMAP
+#include "emap.h"                   /* runtime/emap: robot-centric elevation map (vq-newcomp; walker form vq-integ) */
+#endif
+#ifdef XK_SPEECH
+#include "xs_speech.h"              /* runtime/speech: Silero VAD + Whisper ASR (vq-newcomp; walker forms vq-integ) */
+#endif
+#ifdef XK_AOCL
+#include "xw_gwarm.h"               /* vq-integ: GPU warm kernel (prewarm / keep-warm primitive) */
+#endif
 #ifdef XK_G16
 #include "dlm16.h"                  /* harness_gpu16: own fp16 OpenCL DiffuseLoco student on the Adreno 623 (gddpm) */
 #endif
@@ -68,8 +81,8 @@ static void fx_wake(_Atomic uint32_t *w) { xw_os_wake32(w); }
 static inline void rt_breath(void) { xw_breath(); }
 
 /* ---- models --------------------------------------------------------------------------------------- */
-enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_GDDPM };
-enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT };
+enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM, MT_EMAP, MT_VAD, MT_ASR, MT_WARM };
+enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC, U_EMAP, U_VAD, U_ASR, U_WARM };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
        GL_X_IN, GL_G_INIT };
 /* A9 (vsros sweep, 2026-11-29): own-kernel accelerator kinds. `model NAME hrun PLAN_PREFIX INPUT.bin` = the plan on the
@@ -87,7 +100,11 @@ enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH
  * device, one blocking read per range; a launch whose two work-groups were not co-resident is recomputed by dlm16's
  * multi-kernel chain), so a table may cut a job between steps. Same window record / schedule / temb files as hddpm.
  * `env K=V ...` lines set (V empty: unset) process environment variables for the model lines after them (per-plan
- * htp flags such as HTP_Q8X / HTP_SDPA_HMX are read at htp_load / htp_prepare); the values stay set afterwards. */
+ * htp flags such as HTP_Q8X / HTP_SDPA_HMX are read at htp_load / htp_prepare); the values stay set afterwards.
+ * vq-concurrent (2026-12-02): `model NAME hchunk V_PREFIX P_PREFIX S_PREFIX OBS.bin TEMB.bin [STEPS]` = a SmolVLA action
+ * chunk (vision, prefix, STEPS x flow-matching step) on the htp kind, the glue of harness_hexagon's `htp chunk` (same
+ * arithmetic; first observation record of OBS.bin); one U_XOP per op of each of the three graphs, so a job can be cut at
+ * any safe op boundary of any graph. --dump writes the chunk's actions (as `htp chunk --out` for that record). */
 typedef struct { uint8_t type, graph; int16_t arg; int32_t op; } mm_unit;
 typedef struct {
     char name[32];
@@ -131,6 +148,25 @@ typedef struct {
     float *qx, *qt, *qc, *qeps;
     uint64_t nexec;
     void *xg;                       /* hrun: htp_graph *, grun: xk_aocl_graph * */
+    void *xgs[3];                   /* hchunk: the vision / prefix / step htp graphs */
+    uint8_t *xun3[3];               /* hchunk: their cut maps */
+    float *xv;                      /* hchunk: step output (velocity) */
+    void *gm, *gmw, *gmin;          /* gmpc: plan handle, warm handle (tiny plan), gmpc_input */
+    float *gmnodes, *gmnodes0, *gmu0, *gmpatch;
+    double *gmdev, *gmpre;          /* gmpc: per-plan device time / enqueue-to-first-kernel (ms) */
+    long gmn;
+    int gmcpu;                      /* vq-integ: gmpc on a CPU kind (NEON backend, sample groups over the entry's team) */
+    unsigned gmseed;                /* seed of the last plan (--dump) */
+    void *gsv;                      /* vq-integ: board-in-the-loop serve state (gm_serve) */
+    void *em;                       /* vq-integ: emap handle */
+    float *emhdr, *emdep;           /* emap: frame headers (16 floats) and depth frames */
+    int emW, emH, emnf, emn, emnpts;
+    double emcx, emcy;
+    void *sp;                       /* vq-integ: speech handle (vad / asr, xw_speech.cpp) */
+    int spmode;                     /* vad: mode requested at a speech onset (-1 none) */
+    float spthr;                    /* vad: speech threshold */
+    int spon;                       /* vad: last chunk was speech */
+    long spnon;                     /* vad: onsets seen */
     uint8_t *xunsafe;               /* hrun / hddpm: per op i, the boundary before op i is unsafe when other graphs run
                                        between two ranges (htp_cut_unsafe reason bits, fused-neighbour advisory excluded) */
     int xn_in, xn_out;
@@ -206,6 +242,36 @@ static void run_glue(mm_model *m, int id, int s)
     mbpi_graph *G = &m->g[0][0];
 #ifdef XK_HTP
     if (m->type == MT_HDDPM) G = &((htp_graph *)m->xg)->g;     /* the htp graph's tensors live in its arena */
+#endif
+#ifdef XK_HTP
+    if (m->type == MT_HCHUNK) {     /* vq-concurrent: htp chunk glue (htp_main.c cmd_chunk) */
+        htp_graph *V = m->xgs[0], *P = m->xgs[1], *S = m->xgs[2];
+        switch (id) {
+        case GL_CH_VIN: memcpy(V->g.t[V->g.inputs[0]].data, m->in, m->pix); break;
+        case GL_CH_PIN:
+            memcpy(P->g.t[P->g.inputs[0]].data, V->g.t[V->g.outputs[0]].data, htp_tbytes(V, V->g.outputs[0]));
+            memcpy(P->g.t[P->g.inputs[1]].data, m->in + m->pix, m->lang);
+            memcpy(P->g.t[P->g.inputs[2]].data, m->in + m->pix + m->lang, m->state);
+            break;
+        case GL_CH_SINIT:
+            memcpy(S->g.t[S->g.inputs[0]].data, P->g.t[P->g.outputs[0]].data, htp_tbytes(P, P->g.outputs[0]));
+            memcpy(m->x, m->in + m->pix + m->lang + m->state, m->noise);
+            break;
+        case GL_CH_SPRE: {
+            const size_t tsz = htp_tbytes(S, S->g.inputs[2]);
+            memcpy(S->g.t[S->g.inputs[1]].data, m->x, m->noise);
+            memcpy(S->g.t[S->g.inputs[2]].data, m->temb + (size_t)s * (tsz / 4), tsz);
+            break;
+        }
+        case GL_CH_SPOST: {
+            htp_get_output(S, 0, m->xv);
+            const float dt = -1.0f / m->steps;
+            for (size_t i = 0; i < m->noise / 4; i++) m->x[i] = m->x[i] + dt * m->xv[i];
+            break;
+        }
+        }
+        return;
+    }
 #endif
     switch (id) {
     case GL_RUN_IN: {
@@ -394,11 +460,11 @@ static pthread_mutex_t g_htp_mu = PTHREAD_MUTEX_INITIALIZER;
 static int64_t g_htp_held_ns;       /* time inside the mutex (NPU ranges incl. host-side fallback ops) */
 static uint64_t g_htp_ranges;
 #endif
-static void run_xops(mm_model *m, int i0, int i1)
+static void run_xops(mm_model *m, int gi, int i0, int i1)
 {
 #ifdef XK_HTP
-    if (m->type == MT_HRUN || m->type == MT_HDDPM) {
-        htp_graph *G = (htp_graph *)m->xg;
+    if (m->type == MT_HRUN || m->type == MT_HDDPM || m->type == MT_HCHUNK) {
+        htp_graph *G = (htp_graph *)(m->type == MT_HCHUNK ? m->xgs[gi] : m->xg);
         pthread_mutex_lock(&g_htp_mu);
         const int64_t h0 = mm_now();
         if (g_fb_cpu < 0) { htp_enqueue_ops(G, i0, i1); htp_finish(); }
@@ -424,7 +490,7 @@ static void run_xops(mm_model *m, int i0, int i1)
         fprintf(stderr, "k3mm: %s gddpm run failed\n", m->name); _exit(5);
     }
 #endif
-    (void)m; (void)i0; (void)i1;
+    (void)m; (void)gi; (void)i0; (void)i1;
     m->nexec++;
 }
 #ifdef XK_ORT
@@ -439,15 +505,297 @@ static void run_ort(mm_model *m)
     (void)m;
 #endif
 }
+#ifdef XK_GMPC
+typedef struct { void (*body)(void *, int, int); void *arg; } gm_job;
+static void gm_range(void *ctx, int64_t i0, int64_t i1, int wid) { (void)wid; gm_job *j = ctx; j->body(j->arg, (int)i0, (int)i1); }
+static void gm_par(void *team, int n, void (*body)(void *, int, int), void *arg)
+{   /* vq-integ: gmpc CPU sample groups over the entry's walker team (fork-join; same arithmetic for any split) */
+    gm_job j = {body, arg};
+    xw_team_parallel((xw_team *)team, n, 1, gm_range, &j);
+}
+static void gmpc_one(mm_model *m, void *h, double *dev, double *pre)
+{
+    gmpc_input *in = m->gmin;
+    memcpy(m->gmnodes, m->gmnodes0, sizeof(float) * (size_t)m->steps * 12);
+    in->seed = (unsigned)(1000 + m->nexec);
+    if (h == m->gm) m->gmseed = in->seed;
+    if (m->gmcpu) gmpc_cpu_set_par(h, gm_par, mbpi_cur_team);
+    gmpc_output o = {m->gmnodes, m->gmu0, NULL, 0, 0, 0, 0, 0, 0, 0};
+    if (gmpc_plan(h, in, &o)) { fprintf(stderr, "k3mm: %s gmpc plan failed\n", m->name); _exit(5); }
+    if (dev) *dev = o.t_dev_ms;
+    if (pre) *pre = o.t_pre_ms;
+}
+#endif
+#ifdef XK_GMPC
+/* vq-integ board-in-the-loop (2026-12-02): GMPC_SERVE=<model name> at load makes that gmpc model take its plan inputs
+ * from a host simulator over fds GMPC_SERVE_FDIN / GMPC_SERVE_FDOUT (default 3 / 4: the arbiter ssh session's stdin /
+ * stdout, the walker's own stdout redirected to a log). A reader thread queues requests with their arrival time
+ * (CLOCK_MONOTONIC); each job of the model takes the oldest request (waiting for one if none has arrived), plans and
+ * replies with the board-side times. GMPC_KEEPWARM_MS > 0: while a job waits for a request, a GPU warm kernel
+ * (xw_gwarm, GMPC_KEEPWARM_US long, not waited for) is flushed whenever the GPU has been idle that long.
+ * Request  (little endian): u32 magic 0x434d5047 'GPMC', u32 seq, i32 K (= hnode + 1), i32 nd (iterations, 0 = the
+ *          model's), u32 seed, i32 n (patch side), f32 state[37], f32 cx, cy, vx, wz, heading, t0, f32 nodes[K x 12],
+ *          f32 patch[n x n]; magic 0x45534f4c 'LOSE' alone ends the session (the run stops and drains).
+ * Reply:   u32 magic 0x52504d47 'GMPR', u32 seq, f32 nodes[K x 12], f32 u0[12], f64 lat_ms (arrival -> plan done),
+ *          f64 exec_ms (job start -> done), f64 wait_ms (arrival -> job start), f64 dev_ms (GPU device time),
+ *          f64 t_arrival_ns, f64 t_done_ns (board clock). */
+typedef struct gm_req { uint32_t seq; int32_t nd; uint32_t seed; int64_t t_arr; float *st, *cmd, *nodes, *patch; struct gm_req *next; } gm_req;
+typedef struct {
+    int fin, fout, K, n, eof;
+    pthread_t th;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    gm_req *head, *tail;
+    double kw_ms, kw_us;
+    long served;
+    int64_t last_gpu;
+} gm_serve;
+static int gm_rd(int fd, void *p, size_t n)
+{
+    char *c = p;
+    while (n) { const ssize_t k = read(fd, c, n); if (k <= 0) return -1; c += k; n -= (size_t)k; }
+    return 0;
+}
+static void gm_wr(int fd, const void *p, size_t n)
+{
+    const char *c = p;
+    while (n) { const ssize_t k = write(fd, c, n); if (k <= 0) { fprintf(stderr, "k3mm: gmpc serve: write failed\n"); _exit(6); } c += k; n -= (size_t)k; }
+}
+static void *gm_reader(void *arg)
+{
+    gm_serve *S = arg;
+    for (;;) {
+        uint32_t h[2];
+        if (gm_rd(S->fin, h, 8)) break;
+        if (h[0] == 0x45534f4cu) break;
+        int32_t hh[4];
+        if (h[0] != 0x434d5047u || gm_rd(S->fin, hh, 16)) { fprintf(stderr, "k3mm: gmpc serve: bad request header\n"); break; }
+        const int K = hh[0], n = hh[3];
+        if (K != S->K || n != S->n) { fprintf(stderr, "k3mm: gmpc serve: request K %d n %d, model K %d n %d\n", K, n, S->K, S->n); break; }
+        gm_req *r = calloc(1, sizeof *r);
+        r->seq = h[1]; r->nd = hh[1]; r->seed = (uint32_t)hh[2];
+        r->st = malloc(37 * 4); r->cmd = malloc(6 * 4); r->nodes = malloc((size_t)K * 48); r->patch = malloc((size_t)n * n * 4);
+        if (gm_rd(S->fin, r->st, 37 * 4) || gm_rd(S->fin, r->cmd, 6 * 4) || gm_rd(S->fin, r->nodes, (size_t)K * 48) ||
+            gm_rd(S->fin, r->patch, (size_t)n * n * 4)) { fprintf(stderr, "k3mm: gmpc serve: short request\n"); break; }
+        r->t_arr = mm_now();
+        pthread_mutex_lock(&S->mu);
+        if (S->tail) S->tail->next = r; else S->head = r;
+        S->tail = r;
+        pthread_cond_signal(&S->cv);
+        pthread_mutex_unlock(&S->mu);
+    }
+    pthread_mutex_lock(&S->mu);
+    S->eof = 1;
+    pthread_cond_broadcast(&S->cv);
+    pthread_mutex_unlock(&S->mu);
+    printf("GMPCSERVE session ended after %ld plans\n", S->served);
+    xw_stop_request();
+    return NULL;
+}
+static void gm_serve_open(mm_model *m, int K, int n)
+{
+    gm_serve *S = calloc(1, sizeof *S);
+    S->fin = getenv("GMPC_SERVE_FDIN") ? atoi(getenv("GMPC_SERVE_FDIN")) : 3;
+    S->fout = getenv("GMPC_SERVE_FDOUT") ? atoi(getenv("GMPC_SERVE_FDOUT")) : 4;
+    S->K = K; S->n = n;
+    S->kw_ms = getenv("GMPC_KEEPWARM_MS") ? atof(getenv("GMPC_KEEPWARM_MS")) : 0;
+    S->kw_us = getenv("GMPC_KEEPWARM_US") ? atof(getenv("GMPC_KEEPWARM_US")) : 300;
+#ifdef XK_AOCL
+    if (S->kw_ms > 0 && xw_gwarm_init()) S->kw_ms = 0;
+#endif
+    pthread_mutex_init(&S->mu, NULL);
+    pthread_cond_init(&S->cv, NULL);
+    m->gsv = S;
+    pthread_create(&S->th, NULL, gm_reader, S);
+    printf("GMPCSERVE %s fds %d/%d K=%d n=%d keepwarm_ms=%.1f keepwarm_us=%.0f\n", m->name, S->fin, S->fout, K, n, S->kw_ms, S->kw_us);
+}
+static void gm_serve_job(mm_model *m)
+{
+    gm_serve *S = m->gsv;
+    pthread_mutex_lock(&S->mu);
+    while (!S->head && !S->eof) {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_nsec += 1000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
+        pthread_cond_timedwait(&S->cv, &S->mu, &ts);
+#ifdef XK_AOCL
+        if (S->kw_ms > 0 && !S->head && mm_now() - S->last_gpu > (int64_t)(S->kw_ms * 1e6)) {   /* keep-warm while idle */
+            pthread_mutex_unlock(&S->mu);
+            xw_gwarm_run(S->kw_us, 0);
+            S->last_gpu = mm_now();
+            pthread_mutex_lock(&S->mu);
+        }
+#endif
+    }
+    gm_req *r = S->head;
+    if (r) { S->head = r->next; if (!S->head) S->tail = NULL; }
+    pthread_mutex_unlock(&S->mu);
+    if (!r) return;                     /* session over: the run is stopping */
+    const int64_t t0 = mm_now();
+    gmpc_input in = *(gmpc_input *)m->gmin;
+    in.state = r->st; in.patch = r->patch;
+    in.cx = r->cmd[0]; in.cy = r->cmd[1]; in.vx = r->cmd[2]; in.wz = r->cmd[3]; in.heading = r->cmd[4]; in.t0 = r->cmd[5];
+    in.seed = r->seed; in.ndiffuse = r->nd;
+    float u0[12];
+    gmpc_output o = {r->nodes, u0, NULL, 0, 0, 0, 0, 0, 0, 0};
+    if (m->gmcpu) gmpc_cpu_set_par(m->gm, gm_par, mbpi_cur_team);
+    if (gmpc_plan(m->gm, &in, &o)) { fprintf(stderr, "k3mm: %s gmpc plan failed\n", m->name); _exit(5); }
+    const int64_t t1 = mm_now();
+    S->last_gpu = t1;
+    const uint32_t h[2] = {0x52504d47u, r->seq};
+    const double tm[6] = {(t1 - r->t_arr) / 1e6, (t1 - t0) / 1e6, (t0 - r->t_arr) / 1e6, o.t_dev_ms, (double)r->t_arr, (double)t1};
+    gm_wr(S->fout, h, 8); gm_wr(S->fout, r->nodes, (size_t)S->K * 48); gm_wr(S->fout, u0, 48); gm_wr(S->fout, tm, sizeof tm);
+    if (m->gmn < 200000) { m->gmdev[m->gmn] = o.t_dev_ms; m->gmpre[m->gmn] = tm[0]; m->gmn++; }
+    memcpy(m->gmnodes, r->nodes, (size_t)S->K * 48); memcpy(m->gmu0, u0, 48); m->gmseed = r->seed;
+    S->served++;
+    free(r->st); free(r->cmd); free(r->nodes); free(r->patch); free(r);
+}
+#endif
+static void run_gmpc(mm_model *m)
+{
+#ifdef XK_GMPC
+    if (m->gsv) { gm_serve_job(m); m->nexec++; return; }
+    double dv = 0, pr = 0;
+    gmpc_one(m, m->gm, &dv, &pr);
+    if (m->gmn < 200000) { m->gmdev[m->gmn] = dv; m->gmpre[m->gmn] = pr; m->gmn++; }
+#endif
+    m->nexec++;
+}
+
+#ifdef XK_HTP
+static void htp_init_once(void);
+#endif
+/* ---- vq-integ (2026-12-02): emap, speech, warm units ------------------------------------------------------------- */
+static void run_emap(mm_model *m)
+{
+#ifdef XK_EMAP
+    const int i = (int)(m->nexec % (uint64_t)m->emnf);
+    const float *h = m->emhdr + 16 * i;
+    emap_pose p;
+    memcpy(p.base, h, 12); memcpy(p.cam_t, h + 3, 12); memcpy(p.cam_R, h + 6, 36); p.fallback = h[15];
+    memcpy(emap_depth(m->em), m->emdep + (size_t)m->emW * m->emH * i, sizeof(float) * (size_t)m->emW * m->emH);
+    emap_out o;
+    if (emap_update(m->em, &p, &o)) { fprintf(stderr, "k3mm: %s emap update failed\n", m->name); _exit(5); }
+    m->emnpts = o.npts; m->emcx = o.cx; m->emcy = o.cy;
+    m->steps = i;                       /* frame index of the last update (--dump) */
+    m->x = (float *)o.filled; m->xv = (float *)o.cost; m->qx = (float *)o.fmax;
+#endif
+    m->nexec++;
+}
+static void run_vad(mm_model *m)
+{
+#ifdef XK_SPEECH
+    int ch;
+    const float p = xs_vad_step(m->sp, &ch);
+    /* onset: the first chunk >= threshold after a quiet chunk; optional mode request (proactive arm: voice onset) */
+    const int sp = p >= m->spthr;
+    if (sp && !m->spon) {
+        m->spnon++;
+        if (m->spmode >= 0) xw_mode_request(m->spmode, 1);
+    }
+    m->spon = sp;
+#endif
+    m->nexec++;
+}
+static void run_asr(mm_model *m, int kind)
+{
+#ifdef XK_SPEECH
+    xw_team *T = mbpi_cur_team;
+    const int nt = T ? xw_team_size(T) : 1;
+    int cpus[XW_MAXH], nc = 0;
+    if (T) for (int w = 0; w < nt && nc < XW_MAXH; w++) { const int hh = xw_team_hart(T, w); if (hh >= 0) cpus[nc++] = g_pf.cpu_of_hart[hh]; }
+    if (xs_asr_run(m->sp, nt, nc ? cpus : NULL, nc)) { fprintf(stderr, "k3mm: %s whisper_full failed\n", m->name); _exit(5); }
+#endif
+    (void)kind;
+    m->nexec++;
+}
+static void warm_spin(void *ctx, int64_t i0, int64_t i1, int wid)
+{
+    (void)i1; (void)wid; (void)i0;
+    const int64_t t = mm_now() + *(const int64_t *)ctx;
+    while (mm_now() < t) xw_os_relax();
+}
+static void run_warm(mm_model *m, int kind)
+{
+    /* the warm primitive: GPU = a spin kernel of about m->n us (blocking), NPU = early-wakeup packet (the DSP keeps
+     * polling m->n us), CPU = every team member spins m->n us (DCVS up, out of idle) */
+    if (kind == KIND_GPU) {
+#ifdef XK_AOCL
+        xw_gwarm_run((double)m->n, 1);
+#endif
+    } else if (kind == KIND_HTP) {
+#ifdef XK_HTP
+        htp_init_once();
+        pthread_mutex_lock(&g_htp_mu);
+        htp_early_wakeup((uint32_t)m->n);
+        pthread_mutex_unlock(&g_htp_mu);
+#endif
+    } else {
+        int64_t ns = (int64_t)m->n * 1000;
+        xw_team *T = mbpi_cur_team;
+        if (T && xw_team_size(T) > 1) xw_team_parallel(T, xw_team_size(T), 1, warm_spin, &ns);
+        else warm_spin(&ns, 0, 1, 0);
+    }
+    m->nexec++;
+}
+static void run_vq_unit(mm_model *m, int type, int kind)
+{
+    if (type == U_GMPC) run_gmpc(m);
+    else if (type == U_EMAP) run_emap(m);
+    else if (type == U_VAD) run_vad(m);
+    else if (type == U_ASR) run_asr(m, kind);
+    else run_warm(m, kind);
+}
+static void dump_vq_integ(mm_model *m, FILE *f, const char *prefix)
+{
+    if (!m->nexec) return;              /* never ran: no output state (emap / speech buffers do not exist yet) */
+    if (m->type == MT_GMPC) {           /* NAME.out: nodes (hnode+1) x 12 | u0 12; NAME.in: the plan's gmpc_bench --in file */
+#ifdef XK_GMPC
+        fwrite(m->gmnodes, 4, (size_t)m->steps * 12, f); fwrite(m->gmu0, 4, 12, f);
+        char p[600];
+        snprintf(p, sizeof p, "%s.%s.in", prefix, m->name);
+        FILE *g = fopen(p, "wb");
+        if (g) {
+            const gmpc_input *in = m->gmin;
+            float t[6] = {in->cx, in->cy, in->vx, in->wz, in->heading, in->t0};
+            fwrite(in->state, 4, 37, g); fwrite(m->gmnodes0, 4, (size_t)m->steps * 12, g); fwrite(t, 4, 6, g);
+            fwrite(&m->gmseed, 4, 1, g); fwrite(m->gmpatch, 4, m->n * m->n, g);
+            fclose(g);
+        }
+#endif
+    } else if (m->type == MT_EMAP) {    /* emap_bench --dump record of the last update */
+#ifdef XK_EMAP
+        const size_t nn = (size_t)m->emn * m->emn;
+        float *hs = malloc(4 * nn), *vs = malloc(4 * nn);
+        emap_state(m->em, hs, vs);
+        int hd[2] = {m->steps, m->emnpts};
+        double cc[2] = {m->emcx, m->emcy};
+        fwrite(hd, 4, 2, f); fwrite(cc, 8, 2, f);
+        fwrite(hs, 4, nn, f); fwrite(vs, 4, nn, f);
+        fwrite(m->x, 4, nn, f); fwrite(m->qx, 4, nn, f); fwrite(m->xv, 4, nn, f);
+        free(hs); free(vs);
+#endif
+    } else if (m->type == MT_VAD) {     /* probabilities of the stream's first pass (speech_bench vad --dump) */
+#ifdef XK_SPEECH
+        const int n = xs_vad_nchunks(m->sp), k = m->nexec < (uint64_t)n ? (int)m->nexec : n;
+        fwrite(xs_vad_probs(m->sp), 4, (size_t)k, f);
+#endif
+    } else if (m->type == MT_ASR) {     /* text of the last run (speech_bench asr --dump) */
+#ifdef XK_SPEECH
+        fputs(xs_asr_text(m->sp), f);
+#endif
+    }
+    (void)prefix;
+}
 static void run_units(mm_model *m, int kind, int u0, int u1)
 {
-    if (m->type == MT_HRUN || m->type == MT_GRUN || m->type == MT_HDDPM || m->type == MT_GDDPM) {   /* contiguous op units -> one device range */
+    if (m->type == MT_HRUN || m->type == MT_GRUN || m->type == MT_HDDPM || m->type == MT_HCHUNK || m->type == MT_GDDPM) {   /* contiguous op units -> one device range */
         for (int u = u0; u < u1;) {
             const uint64_t t0 = g_optime ? mbpi_now_ns() : 0;
             int v = u + 1;
             if (m->u[u].type == U_XOP) {
-                while (v < u1 && m->u[v].type == U_XOP && m->u[v].op == m->u[v - 1].op + 1) v++;
-                run_xops(m, m->u[u].op, m->u[v - 1].op + 1);
+                while (v < u1 && m->u[v].type == U_XOP && m->u[v].graph == m->u[v - 1].graph && m->u[v].op == m->u[v - 1].op + 1) v++;
+                run_xops(m, m->u[u].graph, m->u[u].op, m->u[v - 1].op + 1);
             } else run_glue(m, m->u[u].arg, m->u[u].op);
             if (g_optime) {           /* a coalesced range is charged to its first unit */
                 m->optime[kind & 1][u] += mbpi_now_ns() - t0;
@@ -464,6 +812,7 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
             if (x->type == U_OP) mbpi_run_ops(&m->g[x->graph][kind], x->op, x->op + 1);
             else if (x->type == U_QNN) run_qnn(m, x->graph);
             else if (x->type == U_ORT) run_ort(m);
+            else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind);
             else if (x->type == U_SYNTH) run_synth(m, u);
             else run_glue(m, x->arg, x->op);
             m->optime[m->qkind ? (kind & 1) : kind][u] += mbpi_now_ns() - t0;
@@ -473,6 +822,7 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
         if (x->type == U_OP) mbpi_run_ops(&m->g[x->graph][kind], x->op, x->op + 1);
         else if (x->type == U_QNN) run_qnn(m, x->graph);
         else if (x->type == U_ORT) run_ort(m);
+        else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind);
         else if (x->type == U_SYNTH) run_synth(m, u);
         else run_glue(m, x->arg, x->op);
         rt_breath();
@@ -592,9 +942,23 @@ static long g_ewake_sent, g_ewake_late;
 static void ex_release_wait(void *c, int model, int kind, int64_t gate_ns)
 {
     (void)c;
+#ifdef XK_GMPC
+    /* vq-concurrent: GMPC_PREWARM_MS > 0: a tiny plan on the model's warm handle that long before a gated GPU release */
+    if (kind == KIND_GPU && g_models[model].type == MT_GMPC && g_models[model].gmw) {
+        static double lead = -1;
+        if (lead < 0) lead = atof(getenv("GMPC_PREWARM_MS") ? getenv("GMPC_PREWARM_MS") : "0");
+        const int64_t t = gate_ns - (int64_t)(lead * 1e6);
+        if (mm_now() < t) {
+            struct timespec ts = {(time_t)(t / 1000000000), (long)(t % 1000000000)};
+            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+            gmpc_one(&g_models[model], g_models[model].gmw, NULL, NULL);
+        }
+        return;
+    }
+#endif
     if (!g_htp_ewake || kind != KIND_HTP || !g_htp_inited) return;
     const mm_model *m = &g_models[model];
-    if (m->type != MT_HRUN && m->type != MT_HDDPM) return;
+    if (m->type != MT_HRUN && m->type != MT_HDDPM && m->type != MT_HCHUNK) return;
     static int ew = -2;
     if (ew == -2) ew = getenv("HTP_EWAKE_US") ? atoi(getenv("HTP_EWAKE_US")) : 1000;
     if (ew <= 0) return;
@@ -604,6 +968,7 @@ static void ex_release_wait(void *c, int model, int kind, int64_t gate_ns)
     htp_wait_release(t_ms);
 }
 #endif
+static int dcmp(const void *x, const void *y) { const double u = *(const double *)x, v = *(const double *)y; return u < v ? -1 : u > v; }
 static void load_model(const char *line)
 {
     mm_model *m = &g_models[g_nmodels];
@@ -612,8 +977,8 @@ static void load_model(const char *line)
     memset(a, 0, sizeof a);
     int n = sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %511s %d", m->name, ty, &m->attn,
                    &m->rowq, a[0], a[1], a[2], a[3], a[4], a[5], &steps);
-    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") ||
-                              !strcmp(ty, "gddpm") || !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
+    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "gmpc") || !strcmp(ty, "gddpm") || !strcmp(ty, "emap") || !strcmp(ty, "vad") || !strcmp(ty, "asr") || !strcmp(ty, "warm") ||
+                              !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
     int64_t sz;
     if (!strcmp(ty, "run")) {
         m->type = MT_RUN;
@@ -759,6 +1124,218 @@ static void load_model(const char *line)
 #else
         fprintf(stderr, "k3mm: hddpm model %s needs -DXK_HTP\n", m->name); exit(2);
 #endif
+    } else if (!strcmp(ty, "hchunk")) {
+#ifdef XK_HTP
+        /* model NAME hchunk V_PREFIX P_PREFIX S_PREFIX OBS.bin TEMB.bin [STEPS] (vq-concurrent): re-scan */
+        int st = 5;
+        memset(a, 0, sizeof a);
+        if (sscanf(line, "model %31s %15s %511s %511s %511s %511s %511s %d", m->name, ty, a[0], a[1], a[2], a[3], a[4], &st) < 7) {
+            fprintf(stderr, "k3mm: bad hchunk line: %s\n", line); exit(2);
+        }
+        static const char *gn[3] = {"vision", "prefix", "step"};
+        htp_init_once();
+        for (int k = 0; k < 3; k++) {
+            char pp[3][560], nm[64];
+            snprintf(pp[0], sizeof pp[0], "%s.plan", a[k]); snprintf(pp[1], sizeof pp[1], "%s.wblob", a[k]);
+            snprintf(pp[2], sizeof pp[2], "%s.cblob", a[k]);
+            snprintf(nm, sizeof nm, "%.31s.%s", m->name, gn[k]);
+            htp_graph *G = htp_load(pp[0], pp[1], pp[2], nm);
+            htp_prepare(G);
+            m->xun3[k] = htp_cut_map(G, nm);
+            m->xgs[k] = G;
+        }
+        htp_graph *V = m->xgs[0], *P = m->xgs[1], *S = m->xgs[2];
+        m->steps = st;
+        m->pix = htp_tbytes(V, V->g.inputs[0]); m->lang = htp_tbytes(P, P->g.inputs[1]);
+        m->state = htp_tbytes(P, P->g.inputs[2]); m->noise = htp_tbytes(S, S->g.inputs[1]);
+        const size_t rec = m->pix + m->lang + m->state + m->noise, tsz = htp_tbytes(S, S->g.inputs[2]);
+        int64_t tbz;
+        m->in = mbpi_read_file(a[3], &sz);
+        m->temb = mbpi_read_file(a[4], &tbz);
+        if ((size_t)sz < rec || sz % (int64_t)rec || tbz != (int64_t)(st * tsz)) { fprintf(stderr, "k3mm: hchunk %s: obs / temb sizes\n", m->name); exit(2); }
+        if (htp_tbytes(V, V->g.outputs[0]) != htp_tbytes(P, P->g.inputs[0]) || htp_tbytes(P, P->g.outputs[0]) != htp_tbytes(S, S->g.inputs[0])) {
+            fprintf(stderr, "k3mm: hchunk %s: graph interfaces do not match\n", m->name); exit(2);
+        }
+        m->x = malloc(m->noise); m->xv = malloc(m->noise);
+        m->type = MT_HCHUNK; m->qkind = KIND_HTP; m->ng = 0; m->xn_in = 0; m->xn_out = 0;
+        add_unit(m, U_GLUE, 0, 0, GL_CH_VIN);
+        for (int i = 0; i < V->g.n_ops; i++) add_unit(m, U_XOP, 0, i, 0);
+        add_unit(m, U_GLUE, 1, 0, GL_CH_PIN);
+        for (int i = 0; i < P->g.n_ops; i++) add_unit(m, U_XOP, 1, i, 0);
+        add_unit(m, U_GLUE, 2, 0, GL_CH_SINIT);
+        for (int s2 = 0; s2 < st; s2++) {
+            add_unit(m, U_GLUE, 2, s2, GL_CH_SPRE);
+            for (int i = 0; i < S->g.n_ops; i++) add_unit(m, U_XOP, 2, i, 0);
+            add_unit(m, U_GLUE, 2, s2, GL_CH_SPOST);
+        }
+        printf("HTPMODEL %s hchunk ops=%d/%d/%d steps=%d units=%d cpu_fallback_ops=%d\n", m->name, V->g.n_ops, P->g.n_ops,
+               S->g.n_ops, st, m->nu, V->nfallback + P->nfallback + S->nfallback);
+#else
+        fprintf(stderr, "k3mm: hchunk model %s needs -DXK_HTP\n", m->name); exit(2);
+#endif
+    } else if (!strcmp(ty, "gmpc")) {
+#ifdef XK_GMPC
+        /* model NAME@K gmpc N H ND [NSUB] [ROUGH 0|1] [JLIM 0|1] [HNODE] (vq-concurrent), or (vq-integ)
+         * model NAME@K gmpc MODE [ROUGH 0|1] [JLIM 0|1] with MODE a named configuration (gmpc_modes below: the loco-hybrid
+         * v2 mode table m1 / m2 / m3 and the vq-gpu-mpc operating points light / middle / heavy).
+         * One full-order Go1 sampling-MPC plan per job (runtime/gpu_mpc; the gmpc_bench input: standing Go1, vx 0.5, flat or
+         * rough patch). Backend by kind: NAME@G = the GPU (OpenCL), any CPU kind = the NEON backend with the sample groups
+         * of each annealing iteration split over the entry's team (byte-identical to the standalone CPU backend).
+         * GMPC_PREWARM_MS > 0 at load (GPU): a warm handle (N 32, H 8, 1 iteration) run that long before each gated release */
+        static const struct { const char *name; int N, H, nd, ns, hn; } gmpc_modes[] = {
+            {"m1", 256, 25, 1, 2, 5}, {"m2", 512, 25, 2, 2, 5}, {"m3", 1024, 25, 4, 2, 5},
+            {"light", 512, 16, 2, 2, 4}, {"middle", 1024, 16, 2, 2, 4}, {"heavy", 2048, 25, 4, 2, 5}, {"m3v3", 512, 25, 4, 2, 5}, {"v4m1", 128, 25, 1, 2, 5}, {"v4m2", 256, 25, 2, 2, 5}, {"v4m3", 256, 25, 4, 2, 5}};
+        int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1, hn = 4;
+        char mode[32] = "";
+        if (sscanf(line, "model %31s %15s %31s", m->name, ty, mode) == 3 && mode[0] >= 'a' && mode[0] <= 'z') {
+            int k = 0, nk = (int)(sizeof gmpc_modes / sizeof gmpc_modes[0]);
+            while (k < nk && strcmp(gmpc_modes[k].name, mode)) k++;
+            if (k == nk) { fprintf(stderr, "k3mm: gmpc %s: unknown mode %s\n", m->name, mode); exit(2); }
+            N = gmpc_modes[k].N; Hh = gmpc_modes[k].H; nd = gmpc_modes[k].nd; ns = gmpc_modes[k].ns; hn = gmpc_modes[k].hn;
+            sscanf(line, "model %*s %*s %*s %d %d", &rough, &jl);
+        } else if (sscanf(line, "model %31s %15s %d %d %d %d %d %d %d", m->name, ty, &N, &Hh, &nd, &ns, &rough, &jl, &hn) < 5 || hn < 1 || hn > GMPC_MAXHN) {
+            fprintf(stderr, "k3mm: bad gmpc line: %s\n", line); exit(2);
+        }
+        const char *at = strrchr(m->name, '@');
+        m->gmcpu = !(at && at[1] == 'G');
+        gmpc_cfg c;
+        gmpc_default_cfg(&c, GMPC_FULL);
+        c.backend = m->gmcpu ? GMPC_CPU : GMPC_GPU; c.nsample = N; c.horizon = Hh; c.hnode = hn; c.ndiffuse = nd; c.wait_mode = 3;
+        c.cpu_threads = 1;          /* CPU: no own workers; the walker team runs the sample groups (gmpc_cpu_set_par) */
+        if (ns > 0) c.nsub = ns;
+        c.params[GP_JLIM] = (float)jl;
+        if (getenv("GMPC_P")) {        /* vq-integ: parameter overrides "IDX=VALUE,..." (GP_* indices), e.g. the controller's gait */
+            for (const char *q = getenv("GMPC_P"); *q;) {
+                const int ix = atoi(q);
+                const char *e = strchr(q, '=');
+                if (!e || ix < 0 || ix >= GMPC_NP) { fprintf(stderr, "k3mm: bad GMPC_P %s\n", getenv("GMPC_P")); exit(2); }
+                c.params[ix] = (float)atof(e + 1);
+                q = strchr(e, ',');
+                if (!q) break;
+                q++;
+            }
+            printf("GMPCPARAMS %s %s\n", m->name, getenv("GMPC_P"));
+        }
+        const int64_t to = mm_now();
+        m->gm = gmpc_open(&c);
+        if (!m->gm) { fprintf(stderr, "k3mm: gmpc %s: open failed\n", m->name); exit(2); }
+        const double open_ms = (double)(mm_now() - to) / 1e6;
+        if (!m->gmcpu && getenv("GMPC_PREWARM_MS") && atof(getenv("GMPC_PREWARM_MS")) > 0) {
+            gmpc_cfg cw = c;
+            cw.nsample = 32; cw.horizon = 8; cw.ndiffuse = 1;
+            m->gmw = gmpc_open(&cw);
+        }
+        static const float STAND[37] = {-0.0083f, 0.0f, 0.2541f, 1.0f, 0.0f, 0.0f, 0.0f, 0.1f, 0.9f, -1.8f, -0.1f, 0.9f, -1.8f,
+                                        0.1f, 0.9f, -1.8f, -0.1f, 0.9f, -1.8f};
+        static const float lo[3] = {-0.5f, 0.2f, -2.6f}, hi[3] = {0.5f, 1.6f, -1.0f};
+        gmpc_input *in = calloc(1, sizeof *in);
+        float *st = calloc(37, 4);
+        memcpy(st, STAND, sizeof STAND);
+        m->gmnodes0 = calloc((size_t)(hn + 1) * 12, 4); m->gmnodes = calloc((size_t)(hn + 1) * 12, 4); m->gmu0 = calloc(12, 4);
+        m->steps = hn + 1;
+        for (int j = 0; j < 12; j++)
+            for (int k = 0; k <= hn; k++) m->gmnodes0[k * 12 + j] = 2 * (STAND[7 + j] - lo[j % 3]) / (hi[j % 3] - lo[j % 3]) - 1;
+        m->gmpatch = calloc((size_t)c.map_n * c.map_n, 4);
+        m->n = (size_t)c.map_n;
+        if (rough) { srand(1); for (int i = 0; i < c.map_n * c.map_n; i++) m->gmpatch[i] = 0.06f * (float)(rand() % 1000) / 1000; }
+        in->state = st; in->patch = m->gmpatch; in->vx = 0.5f; in->seed = 1;
+        m->gmin = in;
+        m->gmdev = calloc(200000, 8); m->gmpre = calloc(200000, 8);
+        m->type = MT_GMPC; m->qkind = m->gmcpu ? 0 : KIND_GPU; m->ng = 0;
+        add_unit(m, U_GMPC, 0, 0, 0);
+        if (getenv("GMPC_SERVE") && !strcmp(getenv("GMPC_SERVE"), m->name)) gm_serve_open(m, hn + 1, c.map_n);
+        printf("GMPCMODEL %s mode=%s backend=%s N=%d H=%d nd=%d nsub=%d rough=%d jlim=%d hnode=%d warm=%d open_ms=%.1f\n", m->name,
+               mode[0] >= 'a' && mode[0] <= 'z' ? mode : "-", m->gmcpu ? "cpu" : "gpu", N, Hh, nd, c.nsub, rough, jl, hn,
+               m->gmw != NULL, open_ms);
+#else
+        fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
+#endif
+    } else if (!strcmp(ty, "emap")) {
+#ifdef XK_EMAP
+        /* model NAME@K emap FRAMES.bin N RES [FILL_R] (vq-integ): one elevation-map update per job over the recorded frames
+         * (EMF1 file of runtime/emap/scripts/record.py, in order, wrapping); NAME@G = the OpenCL backend, a CPU kind = the
+         * NEON backend on the entry's hart (1 thread). --dump: emap_bench's record of the last update. */
+        int nn = 61, fr = 6;
+        double res = 0.04;
+        memset(a, 0, sizeof a);
+        if (sscanf(line, "model %31s %15s %511s %d %lf %d", m->name, ty, a[0], &nn, &res, &fr) < 5) { fprintf(stderr, "k3mm: bad emap line: %s\n", line); exit(2); }
+        FILE *f = fopen(a[0], "rb");
+        char mg[4]; int W, Hh, nf; float fovy;
+        if (!f || fread(mg, 1, 4, f) != 4 || memcmp(mg, "EMF1", 4) || fread(&W, 4, 1, f) != 1 || fread(&Hh, 4, 1, f) != 1 ||
+            fread(&nf, 4, 1, f) != 1 || fread(&fovy, 4, 1, f) != 1 || nf < 1) { fprintf(stderr, "k3mm: emap %s: bad frame file %s\n", m->name, a[0]); exit(2); }
+        m->emhdr = malloc((size_t)16 * 4 * nf); m->emdep = malloc((size_t)W * Hh * 4 * nf);
+        for (int i = 0; i < nf; i++)
+            if (fread(m->emhdr + 16 * i, 4, 16, f) != 16 || fread(m->emdep + (size_t)W * Hh * i, 4, (size_t)W * Hh, f) != (size_t)W * Hh) {
+                fprintf(stderr, "k3mm: emap %s: short frame file\n", m->name); exit(2);
+            }
+        fclose(f);
+        emap_cfg c;
+        emap_cfg_default(&c);
+        c.n = nn; c.res = res; c.W = W; c.H = Hh; c.fovy_deg = fovy; c.fill_r = fr; c.threads = 1;
+        const char *at = strrchr(m->name, '@');
+        const int gpu = at && at[1] == 'G';
+        c.backend = gpu ? EMAP_GPU : EMAP_CPU;
+        const int64_t to = mm_now();
+        m->em = emap_open(&c);
+        if (!m->em) { fprintf(stderr, "k3mm: emap %s: open failed\n", m->name); exit(2); }
+        m->emW = W; m->emH = Hh; m->emnf = nf; m->emn = nn;
+        m->type = MT_EMAP; m->qkind = gpu ? KIND_GPU : 0; m->ng = 0;
+        add_unit(m, U_EMAP, 0, 0, 0);
+        printf("EMAPMODEL %s backend=%s frames=%d img=%dx%d n=%d res=%.3f fill_r=%d open_ms=%.1f\n", m->name, gpu ? "gpu" : "cpu", nf, W, Hh,
+               nn, res, fr, (double)(mm_now() - to) / 1e6);
+#else
+        fprintf(stderr, "k3mm: emap model %s needs a build with EM=<runtime/emap>\n", m->name); exit(2);
+#endif
+    } else if (!strcmp(ty, "vad") || !strcmp(ty, "asr")) {
+#ifdef XK_SPEECH
+        /* model NAME@K vad SILERO.bin STREAM.wav [THR] [ONSET_MODE]: one 32 ms Silero chunk per job (state kept, the stream
+         * wraps); a speech onset (first chunk >= THR, default 0.5) requests mode ONSET_MODE of a mode run (-1: none).
+         * model NAME@K asr WHISPER.bin UTT.wav [AUDIO_CTX]: one greedy Whisper decode of the utterance per job (the entry's
+         * team width = threads, on its CPUs). CPU kinds only. --dump: probabilities of the first pass / the text. */
+        float thr = 0.5f;
+        int ex = -1;
+        memset(a, 0, sizeof a);
+        if (sscanf(line, "model %31s %15s %511s %511s %f %d", m->name, ty, a[0], a[1], &thr, &ex) < 4) { fprintf(stderr, "k3mm: bad %s line: %s\n", ty, line); exit(2); }
+        const int64_t to = mm_now();
+        if (ty[0] == 'v') {
+            m->sp = xs_vad_open(a[0], a[1], 1);
+            m->spthr = thr; m->spmode = ex;
+            m->type = MT_VAD;
+            add_unit(m, U_VAD, 0, 0, 0);
+        } else {
+            m->sp = xs_asr_open(a[0], a[1], (int)thr);
+            m->type = MT_ASR;
+            add_unit(m, U_ASR, 0, 0, 0);
+        }
+        if (!m->sp) { fprintf(stderr, "k3mm: %s %s: open failed\n", ty, m->name); exit(2); }
+        m->qkind = 0; m->ng = 0;
+        printf("SPEECHMODEL %s %s model=%s wav=%s %s=%g onset_mode=%d open_ms=%.1f\n", m->name, ty, a[0], a[1], ty[0] == 'v' ? "thr" : "audio_ctx",
+               (double)thr, ex, (double)(mm_now() - to) / 1e6);
+#else
+        fprintf(stderr, "k3mm: %s model %s needs a build with SP=<speech build>\n", ty, m->name); exit(2);
+#endif
+    } else if (!strcmp(ty, "warm")) {
+        /* model NAME@K warm US (vq-integ): the warm primitive as a job, for prewarm entries ahead of a predicted job and for
+         * keep-warm entries in a mode table. @G: a GPU spin kernel of about US (blocking); @H: the NPU early-wakeup packet
+         * (DSP polls for US); a CPU kind: every member of the entry's team spins US. */
+        int us = 500;
+        if (sscanf(line, "model %31s %15s %d", m->name, ty, &us) < 3) { fprintf(stderr, "k3mm: bad warm line: %s\n", line); exit(2); }
+        const char *at = strrchr(m->name, '@');
+        m->n = (size_t)us;
+        m->type = MT_WARM; m->ng = 0;
+        m->qkind = at && at[1] == 'G' ? KIND_GPU : (at && at[1] == 'H' ? KIND_HTP : 0);
+#ifdef XK_AOCL
+        if (m->qkind == KIND_GPU && xw_gwarm_init()) { fprintf(stderr, "k3mm: warm %s: GPU init failed\n", m->name); exit(2); }
+#else
+        if (m->qkind == KIND_GPU) { fprintf(stderr, "k3mm: warm %s: GPU warm needs -DXK_AOCL\n", m->name); exit(2); }
+#endif
+#ifdef XK_HTP
+        if (m->qkind == KIND_HTP) htp_init_once();
+#else
+        if (m->qkind == KIND_HTP) { fprintf(stderr, "k3mm: warm %s: NPU warm needs -DXK_HTP\n", m->name); exit(2); }
+#endif
+        add_unit(m, U_WARM, 0, 0, 0);
+        printf("WARMMODEL %s kind=%s us=%d\n", m->name, m->qkind == KIND_GPU ? "gpu" : m->qkind == KIND_HTP ? "npu" : "cpu", us);
     } else if (!strcmp(ty, "gddpm")) {
 #ifdef XK_G16
         /* model NAME gddpm WEIGHTS.w WIN.bin SCHED.bin TEMB.bin: re-scan (no ATTN / ROWQ fields); one dlm16 context per model */
@@ -863,9 +1440,11 @@ static void load_model(const char *line)
     }
     if (m->type < MT_SYNTH) build_program(m);
     m->unsafe = calloc((size_t)m->nu + 1, 1);
-    if (m->xunsafe)              /* htp cut map: a cut before the U_XOP unit of op i (i > 0) of any step */
-        for (int u = 0; u < m->nu; u++)
-            if (m->u[u].type == U_XOP && m->u[u].op > 0 && m->xunsafe[m->u[u].op]) m->unsafe[u] = 1;
+    if (m->xunsafe || m->type == MT_HCHUNK)   /* htp cut map: a cut before the U_XOP unit of op i (i > 0) of any step */
+        for (int u = 0; u < m->nu; u++) {
+            const uint8_t *xm = m->type == MT_HCHUNK ? m->xun3[m->u[u].graph] : m->xunsafe;
+            if (xm && m->u[u].type == U_XOP && m->u[u].op > 0 && xm[m->u[u].op]) m->unsafe[u] = 1;
+        }
     for (int k = 0; k < 3; k++) {
         m->optime[k] = calloc((size_t)m->nu, 8);
         m->opcount[k] = calloc((size_t)m->nu, 4);
@@ -1094,12 +1673,33 @@ static void ex_run(void *ctx, const xw_call *c)
         mbpi_cur_team = t_solo;
     } else run_units(&g_models[model], copy, u0, u1);
 }
+static double g_mode_prewarm_us;
+static uint8_t g_mode_kinds[64];
+static long g_mode_prewarms;
+static void ex_mode_prewarm(void *c, int mode)
+{   /* vq-integ: on a mode request (e.g. voice onset), non-blocking warm actions for the devices of the new mode */
+    (void)c;
+    if (g_mode_prewarm_us <= 0 || mode < 0 || mode >= 64) return;
+#ifdef XK_AOCL
+    if (g_mode_kinds[mode] & 1) xw_gwarm_run(g_mode_prewarm_us, 0);
+#endif
+#ifdef XK_HTP
+    if ((g_mode_kinds[mode] & 2) && g_htp_inited) {
+        pthread_mutex_lock(&g_htp_mu);
+        htp_early_wakeup((uint32_t)g_mode_prewarm_us);
+        pthread_mutex_unlock(&g_htp_mu);
+    }
+#endif
+    g_mode_prewarms++;
+}
 static void ex_table_report(void *c)
 {
     (void)c;
     for (int i = 0; i < g_nmodels; i++)
         if (g_models[i].type == MT_SYNTH)
             printf("SYNTH %s bad_items=%ld\n", g_models[i].name, (long)atomic_exchange(&g_models[i].synth_bad, 0));
+        else if (g_models[i].type == MT_VAD) printf("VADSTAT %s chunks=%llu onsets=%ld\n", g_models[i].name, (unsigned long long)g_models[i].nexec, g_models[i].spnon);
+    if (g_mode_prewarms) printf("MODEPREWARM requests=%ld us=%.0f\n", g_mode_prewarms, g_mode_prewarm_us);
 }
 
 /* the interpreter's team hooks (mbpi_parallel / mbpi_pool_size / mbpi_pool_is_static inside a walker) */
@@ -1316,6 +1916,32 @@ int mbpi_mm_main(int argc, char **argv)
         .release_wait = ex_release_wait,
 #endif
     };
+    /* vq-integ mode run: --mode-epochs E [--mode-warm W] [--mode0 M] [--mode-seq M:N,M:N,...] [--mode-latch-us 2000]:
+     * the --tables are mode tables 0..T-1 run as one sequence of E epochs (xw.h, xw_config.mode_epochs); --mode-seq
+     * scripts the mode of each epoch (M:N = mode M for N epochs, M = -1: the latest request, i.e. a vad onset_mode or
+     * hold); the rest of the epochs hold. --mode-prewarm-us U (default 0 = off): on a request that switches mode, flush a
+     * GPU warm kernel of U us and send the NPU an early wakeup of U us if the new mode's table uses those kinds. */
+    static int mseq[1 << 16];
+    cfg.mode_epochs = atoi(mbpi_argval(argc, argv, "--mode-epochs", "0"));
+    if (cfg.mode_epochs > (1 << 16)) { fprintf(stderr, "k3mm: --mode-epochs <= 65536\n"); return 2; }
+    cfg.mode_warm = atoi(mbpi_argval(argc, argv, "--mode-warm", "1"));
+    cfg.mode0 = atoi(mbpi_argval(argc, argv, "--mode0", "0"));
+    cfg.mode_latch_ns = (int64_t)(atof(mbpi_argval(argc, argv, "--mode-latch-us", "2000")) * 1e3);
+    g_mode_prewarm_us = atof(mbpi_argval(argc, argv, "--mode-prewarm-us", "0"));
+    if (cfg.mode_epochs > 0) {
+        for (int g = 0; g < cfg.mode_epochs; g++) mseq[g] = -1;
+        const char *sq = mbpi_argval(argc, argv, "--mode-seq", NULL);
+        int g = 0;
+        for (const char *q = sq; q && *q && g < cfg.mode_epochs;) {
+            int md = atoi(q), cnt = 1;
+            while (*q && *q != ':' && *q != ',') q++;
+            if (*q == ':') { cnt = atoi(++q); while (*q && *q != ',') q++; }
+            if (*q == ',') q++;
+            for (int k = 0; k < cnt && g < cfg.mode_epochs; k++) mseq[g++] = md;
+        }
+        cfg.mode_seq = sq ? mseq : NULL;
+        ex.mode_prewarm = ex_mode_prewarm;
+    }
     /* tables */
     char buf[8192];
     snprintf(buf, sizeof buf, "%s", tf ? tf : "");
@@ -1327,6 +1953,14 @@ int mbpi_mm_main(int argc, char **argv)
     for (char *s = strtok(buf, ","); s; s = strtok(NULL, ",")) {
         xw_table_desc *d = xw_table_read_text(s, "k3mm");
         if (!d || !(tabs[ti++] = xw_table_bind(d, &ex, &g_pf, &cfg))) return 2;
+    }
+    for (int t = 0; t < ntab && t < 64; t++) {     /* vq-integ: devices each mode table uses (mode_prewarm) */
+        const xw_table_desc *d = tabs[t]->d;
+        for (int e = 0; e < d->nent; e++) {
+            const int k = g_pf.kind[d->ent[e].cpus[0]];
+            if (k == KIND_GPU) g_mode_kinds[t] |= 1;
+            if (k == KIND_HTP) g_mode_kinds[t] |= 2;
+        }
     }
     /* the lane boost stays below the watchdog main thread (fifo + 10) */
     cfg.lane_boost = atoi(mbpi_argval(argc, argv, "--lane-boost", "1"));
@@ -1357,6 +1991,9 @@ int mbpi_mm_main(int argc, char **argv)
             FILE *f = fopen(p, "wb");
             if (!f) continue;
             if (m->type == MT_DDPM || m->type == MT_QDDPM || m->type == MT_HDDPM || m->type == MT_GDDPM) fwrite(m->x, 4, m->n, f);
+            else if (m->type == MT_HCHUNK) fwrite(m->x, 1, m->noise, f);
+            else if (m->type == MT_GMPC || m->type == MT_EMAP || m->type == MT_VAD || m->type == MT_ASR)
+                dump_vq_integ(m, f, mbpi_argval(argc, argv, "--dump", NULL));
 #ifdef XK_QNN
             else if (m->type == MT_QRUN || m->type == MT_QSEQ) {
                 xk_qnn_graph *q = m->qg[m->nq - 1];
@@ -1394,6 +2031,17 @@ int mbpi_mm_main(int argc, char **argv)
         for (int i = 0; i < g_nmodels; i++) if (g_models[i].type == MT_HDDPM) htp_hoist_stats((htp_graph *)g_models[i].xg);   /* vq-dlm-resident */
     }
 #endif
+    for (int i = 0; i < g_nmodels; i++)            /* vq-concurrent: gmpc per-plan device / launch times */
+        if (g_models[i].type == MT_GMPC && g_models[i].gmn) {
+            mm_model *m = &g_models[i];
+            const long n = m->gmn;
+            double *a = malloc(sizeof(double) * n), *b = malloc(sizeof(double) * n);
+            memcpy(a, m->gmdev, sizeof(double) * n); memcpy(b, m->gmpre, sizeof(double) * n);
+            qsort(a, n, 8, dcmp); qsort(b, n, 8, dcmp);
+            printf("GMPCSTAT %s plans=%ld dev_med=%.3f dev_p90=%.3f dev_max=%.3f pre_med=%.3f pre_p90=%.3f pre_max=%.3f\n", m->name, n,
+                   a[n / 2], a[n * 9 / 10], a[n - 1], b[n / 2], b[n * 9 / 10], b[n - 1]);
+            free(a); free(b);
+        }
     if (g_optime)
         for (int i = 0; i < g_nmodels; i++)
             for (int k = 0; k < 3; k++) {

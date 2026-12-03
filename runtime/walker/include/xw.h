@@ -133,6 +133,11 @@ typedef struct xw_exec {
      * the gate, return at the gate; the job is issued right after, as in the htp runtime's own periodic loops). The
      * walker spins to the gate if the executor returns early. */
     void (*release_wait)(void *ctx, int model, int kind, int64_t gate_ns);
+    /* optional (vq-integ): a mode run latched a request for `mode` (xw_mode_request with prewarm set); called once, on the
+     * requesting thread, before the switch boundary, and again when a switch is latched (mode_latch_ns before the
+     * boundary): the executor may start non-blocking warm actions on the devices the new mode uses (GPU warm kernel
+     * flushed, NPU early-wakeup packet) */
+    void (*mode_prewarm)(void *ctx, int mode);
 } xw_exec;
 
 /* ---- run state --------------------------------------------------------------------------------------------------- */
@@ -178,6 +183,14 @@ typedef struct xw_config {
     int64_t kill_after_ns;              /* watchdog: abort if not drained this long after stop (10 s) */
     size_t stack_bytes;                 /* walker stacks (64 MiB on Linux) */
     int inline_single;                  /* one walker and no threads (Spike + pk): run it on the calling thread */
+    /* vq-integ mode run (mode_epochs > 0): the tables are mode tables (each a static-cyclic table of one mode, its own
+     * hyper_ms H_m) run as ONE sequence of mode_epochs epochs; epoch g runs the table of the mode latched for it, starting
+     * at base(g) = base(g-1) + H(mode(g-1)). The mode of epoch g is latched (once, by the first walker to reach it, at
+     * base(g) - mode_latch_ns at the earliest) from mode_seq[g] if >= 0, else from the latest xw_mode_request (initially
+     * mode0). A table's own epochs / warm fields are ignored; cross-epoch preds wait only if that epoch ran the same mode. */
+    int mode_epochs, mode_warm, mode0;
+    const int *mode_seq;
+    int64_t mode_latch_ns;
 } xw_config;
 void xw_config_default(xw_config *c);
 
@@ -194,6 +207,15 @@ typedef struct xw_hooks {
 /* build the run state of a description: resolve models, check every entry, build lists and teams. On error: prints
  * "<tag>: <what> in <path>" and returns NULL. */
 xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg);
+/* vq-integ: request mode `mode` in a mode run (any thread; applies at the next epoch latched after the call); prewarm 1:
+ * also call the executor's mode_prewarm(mode) once now. Ignored outside mode runs. */
+void xw_mode_request(int mode, int prewarm);
+/* vq-integ: per-epoch modes of the last mode run: mode, base (ns), latch time (ns), request time behind it (ns, 0 = none) */
+int xw_mode_trace(int g, int *mode, int64_t *base_ns, int64_t *latch_ns, int64_t *req_ns);
+/* vq-integ: raise the stop flag (the run drains as at its end; e.g. a board-in-the-loop client disconnected) */
+void xw_stop_request(void);
+/* hart of team member w (0 = master) */
+int xw_team_hart(const xw_team *T, int w);
 /* run tables in order with one walker per used slot; prints RESULT / MMSTAT lines; returns 0 or an error code */
 int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg,
            const xw_hooks *hooks);

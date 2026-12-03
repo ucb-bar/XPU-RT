@@ -3,6 +3,7 @@
 //        (32 ms) chunks with LSTM state kept (whisper_vad_detect_speech_no_reset), and WebRTC VAD (libfvad, mode 3,
 //        10 / 30 ms frames): per-frame cost, onset (first frame >= thr) and end-of-utterance detection
 //        (first frame after which hangover_ms of non-speech) against the clip's true utterance times.
+//        vq-integ: --dump OUT.bin writes the Silero probabilities of the first clip's stream (float32 per chunk).
 //   speech_bench asr LIST MODEL [--threads T --audio-ctx A --reps R --fa 0|1]
 //        whisper_full on the utterance (greedy, no timestamps, single segment, no temperature fallback, en):
 //        latency from the call (= end of utterance, audio buffered) to the text; CPU time of the process over the
@@ -84,6 +85,8 @@ static int run_vad(int argc, char **argv)
     Fvad *fv10 = fvad_new(), *fv30 = fvad_new();
     fvad_set_mode(fv10, 3); fvad_set_mode(fv30, 3);
     fvad_set_sample_rate(fv10, 16000); fvad_set_sample_rate(fv30, 16000);
+    const char *dump = arg(argc, argv, "--dump", nullptr);
+    std::vector<float> dprobs;
     for (auto &c : clips) {
         std::vector<int16_t> s;
         if (!read_wav(c.stream, s)) { fprintf(stderr, "cannot read %s\n", c.stream.c_str()); return 2; }
@@ -97,6 +100,7 @@ static int run_vad(int argc, char **argv)
             whisper_vad_detect_speech_no_reset(v, x.data() + i, 512);
             double b = now_ms();
             float p = whisper_vad_n_probs(v) > 0 ? whisper_vad_probs(v)[whisper_vad_n_probs(v) - 1] : 0.0f;
+            if (&c == &clips[0]) dprobs.push_back(p);
             if (i >= 512 * 3) ts.push_back(b - a);
             nf++;
             double t_end = (i + 512) / 16000.0;          // the chunk is known at its end
@@ -131,6 +135,7 @@ static int run_vad(int argc, char **argv)
            "webrtc_eou_s_p50=%.3f p90=%.3f hangover_ms=%.0f thr=%.2f webrtc30_errors=%d\n",
            clips.size(), nf, pct(ts, .5), pct(ts, .99), pct(ts, 1), pct(on_s, .5), pct(on_s, .9), pct(off_s, .5), pct(off_s, .9),
            1e3 * pct(tw10, .5), 1e3 * pct(tw10, .99), 1e3 * pct(tw30, .5), pct(on_w, .5), pct(off_w, .5), pct(off_w, .9), hang, thr, nerr30);
+    if (dump) { FILE *f = fopen(dump, "wb"); if (f) { fwrite(dprobs.data(), 4, dprobs.size(), f); fclose(f); } }
     whisper_vad_free(v);
     fvad_free(fv10); fvad_free(fv30);
     return 0;
@@ -182,6 +187,9 @@ static int run_asr(int argc, char **argv)
             whisper_timings *tm = whisper_get_timings(ctx);
             lat.push_back(b - a); rtf.push_back((b - a) / 1e3 / dur); cpu.push_back(c1 - c0);
             if (tm) enc.push_back(tm->encode_ms);
+        }
+        if (&c == &clips[0] && arg(argc, argv, "--dump", nullptr)) {   // vq-integ: the first clip's text
+            FILE *f = fopen(arg(argc, argv, "--dump", nullptr), "wb"); if (f) { fputs(text.c_str(), f); fclose(f); }
         }
         printf("ASRCLIP %s dur %.3f lat_ms %.1f cpu_ms %.1f ac %d text |%s| ref |%s|\n", c.utt.c_str(), dur, lat.back(), cpu.back(), ac, text.c_str(), c.text.c_str());
     }
