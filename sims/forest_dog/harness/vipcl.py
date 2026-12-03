@@ -750,6 +750,7 @@ outcome = ["timeout"] * N; t_end = [float("nan")] * N; hit_kind = [None] * N; hi
 min_pd = torch.full((N,), 1e9, device=dev); maxprog = torch.zeros(N, device=dev)
 live_t = torch.zeros(N, device=dev); xte_sum = torch.zeros(N, device=dev)
 OOB_M = torch.tensor([0.5, 1.0, 1.5], device=dev); xte_max = torch.zeros(N, device=dev); oob_t = torch.zeros(N, 3, device=dev)      # k1-lightrung
+oob_in = torch.zeros(N, 3, dtype=torch.bool, device=dev); oob_n = torch.zeros(N, 3, device=dev)      # netfid: excursion counts (entries beyond each bound)
 yolo_vis = np.zeros(N); yolo_match = np.zeros(N); yolo_fp = np.zeros(N)
 trajs = [[] for _ in range(N)]; hit_state = [None] * N; plan_log = [[] for _ in range(N)]; det_log = [[] for _ in range(N)]
 traj_every = max(1, int(round(1.0 / args.traj_hz / dt)))
@@ -1279,6 +1280,7 @@ for k in range(S - 1):
     maxprog = torch.where(live, torch.maximum(maxprog, s), maxprog)
     lf = live.float(); live_t += lf * dt; xte_sum += lf * lat * dt
     xte_max = torch.maximum(xte_max, torch.where(live, lat.abs(), torch.zeros_like(lat))); oob_t += lf.unsqueeze(1) * (lat.abs().unsqueeze(1) > OOB_M).float() * dt      # k1-lightrung: in-bounds metric
+    _ob = live.unsqueeze(1) & (lat.abs().unsqueeze(1) > OOB_M); oob_n += (_ob & ~oob_in).float(); oob_in = _ob
     hit = torch.zeros(N, dtype=torch.bool, device=dev)
     if people:
         _pxy = PT.xy(t + dt)
@@ -1427,7 +1429,7 @@ with open(args.out, "a") as fo:
         fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), dyn=(dict(agents=DYN.describe() if i == 0 else None, enc=DYN.summary(i)) if V2 and DYN is not None else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
                                  split=args.pr_split, speed=float(VARM[i]), outcome=outcome[i], success=outcome[i] == "success",
                                  t=t_end[i], progress=float(min(float(maxprog[i]), GOAL)) / GOAL, goal_len=GOAL, dog=DOG[i], soft_contacts=float(soft_cnt[i]), radius=args.radius,
-                                 dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt, xte_max=float(xte_max[i]), oob_s={'0.5': round(float(oob_t[i, 0]), 2), '1.0': round(float(oob_t[i, 1]), 2), '1.5': round(float(oob_t[i, 2]), 2)},
+                                 dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt, xte_max=float(xte_max[i]), oob_s={'0.5': round(float(oob_t[i, 0]), 2), '1.0': round(float(oob_t[i, 1]), 2), '1.5': round(float(oob_t[i, 2]), 2)}, oob_n={'0.5': int(oob_n[i, 0]), '1.0': int(oob_n[i, 1]), '1.5': int(oob_n[i, 2])},
                                  min_person_dist=float(min_pd[i]), hit_kind=hit_kind[i], hit_state=hit_state[i],
                                  trail_len=total, yolo_vis=yolo_vis[i], yolo_match=yolo_match[i], yolo_fp=yolo_fp[i],
                                  traj=trajs[i], plan=plan_log[i], det=det_log[i], wall_s=wall, coll_model=f"mesh{args.radius}_rigid",
