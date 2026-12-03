@@ -67,6 +67,12 @@ def main():
         for l in open(a.trace):
             m = re.match(r"K3MMTRACE win=\d+ ep=(\d+) node=\S+ group=\S+ st_ms=([\d.]+) en_ms=([\d.]+) cpus=\S+ tab=(\d+) entry=(\d+) status=(\d+)", l)
             if m: recs.append((int(m.group(4)), int(m.group(1)), int(m.group(5)), float(m.group(2)), float(m.group(3)), int(m.group(6))))
+        if not eps:                                     # no MODEEP (a board session's stdout tail is lost when it closes):
+            tab_of = {}                                 # epochs are contiguous (--mode-latch-us 0), each has a student entry
+            for t, g, *_ in recs: tab_of[g] = t
+            b = 0.0
+            for g in range(max(tab_of) + 1):
+                t = tab_of.get(g, eps[-1][0] if eps else 0); eps.append((t, b)); b += tabs[t]["H"]
         last = max(r[4] for r in recs if r[5] == 0)        # drop the epochs latched after the session's end
         eps = [e for e in eps if e[1] <= last + 1]
         recs = [r for r in recs if r[1] < len(eps)]
