@@ -79,6 +79,17 @@ __kernel void k_maps(__global const float *patch, __write_only image2d_t ima, __
 #define D6(p) float p##0, p##1, p##2, p##3, p##4, p##5
 #define D12(p) float p##0, p##1, p##2, p##3, p##4, p##5, p##6, p##7, p##8, p##9, p##10, p##11
 
+/* gmpc-efficient energy cost (built only with -DWEN=1, i.e. P[GP_WTAU] or P[GP_WPOS] > 0): per lane = per leg, per substep,
+ * the clipped PD torque of joints 0..2 at the substep start; copper R/Kt^2 (tau / (G eta_g))^2 and positive power max(tau qd, 0),
+ * x 0.01 (per 100 W); the lanes' racc sum covers all 12 joints (same as fo_energy in gmpc_model.h). */
+#ifndef WEN
+#define WEN 0
+#endif
+#if WEN
+#define EN_TAU(tg, q, qd, k) clamp(G_ACT[4 * (k)] * ((tg) - (q)) - G_ACT[4 * (k) + 1] * (qd), -G_ACT[4 * (k) + 2], G_ACT[4 * (k) + 2])
+#define EN_J(tg, q, qd, k, c) (PRM(GP_WTAU) * (c) * EN_TAU(tg, q, qd, k) * EN_TAU(tg, q, qd, k) + PRM(GP_WPOS) * fmax(EN_TAU(tg, q, qd, k) * (qd), 0.0f))
+#define EN_LEG() (0.01f * (EN_J(tg0, q0, qd0, 0, 0.69132996f) + EN_J(tg1, q1, qd1, 1, 0.69132996f) + EN_J(tg2, q2, qd2, 2, 0.30725776f)))
+#endif
 #if FULL
 #if FO_ILP2
 /* ---- full order, two samples per work-item (float2: .x sample 2p, .y sample 2p + 1): 4 work-items per sample pair,
@@ -165,6 +176,9 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
     q0 = x0[7 + 3 * L]; q1 = x0[8 + 3 * L]; q2 = x0[9 + 3 * L]; qd0 = x0[25 + 3 * L]; qd1 = x0[26 + 3 * L]; qd2 = x0[27 + 3 * L];
     const float DTS = PRM(GP_DT) / NSUB;
     float2 racc = 0.0f;
+#if WEN
+    float2 eacc = 0.0f;
+#endif
     for (int k = 0; k < HZ; k++) {
         __global const float *Bk = Bm + k * K;
         float2 a0 = BU(0, 0) + BU(1, 0) + BU(2, 0), a1 = BU(0, 1) + BU(1, 1) + BU(2, 1), a2 = BU(0, 2) + BU(1, 2) + BU(2, 2);
@@ -188,6 +202,9 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
 #endif
         tg0 = TGT2(0, a0); tg1 = TGT2(1, a1); tg2 = TGT2(2, a2);
         for (int s = 0; s < NSUB; s++) {
+#if WEN
+            eacc += EN_LEG();
+#endif
             GEN_P1
             barrier(CLK_LOCAL_MEM_FENCE);
             XSUM2(0); XSUM2(1); XSUM2(2); XSUM2(3); XSUM2(4); XSUM2(5); XSUM2(6); XSUM2(7); XSUM2(8); XSUM2(9); XSUM2(10);
@@ -209,6 +226,9 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
         GEN_RW
 #endif
         racc += RL + (L == 0 ? RB : (float2)(0.0f));
+#if WEN
+        racc -= eacc * (1.0f / NSUB); eacc = (float2)(0.0f);
+#endif
         for (int s2 = 0; s2 < 2; s2++) {
             int n0 = s2 ? nb0 : na;
             if (pact && n0 == NSAMP) {
@@ -334,6 +354,9 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
     q0 = x0[7 + 3 * L]; q1 = x0[8 + 3 * L]; q2 = x0[9 + 3 * L]; qd0 = x0[25 + 3 * L]; qd1 = x0[26 + 3 * L]; qd2 = x0[27 + 3 * L];
     const float DTS = PRM(GP_DT) / NSUB;
     float racc = 0.0f;
+#if WEN
+    float eacc = 0.0f;
+#endif
     for (int k = 0; k < HZ; k++) {
         __global const float *Bk = Bm + k * K;
         float a0 = BU(0, 0) + BU(1, 0) + BU(2, 0), a1 = BU(0, 1) + BU(1, 1) + BU(2, 1), a2 = BU(0, 2) + BU(1, 2) + BU(2, 2);
@@ -357,6 +380,9 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
 #endif
         tg0 = fo_target(P, 0, a0); tg1 = fo_target(P, 1, a1); tg2 = fo_target(P, 2, a2);
         for (int s = 0; s < NSUB; s++) {
+#if WEN
+            eacc += EN_LEG();
+#endif
 #if !FO_NOP1
             GEN_P1
 #endif
@@ -392,6 +418,9 @@ void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only imag
         GEN_RW
 #endif
         racc += RL + (L == 0 ? RB : 0.0f);
+#if WEN
+        racc -= eacc * (1.0f / NSUB); eacc = 0.0f;
+#endif
         if (n0 == NSAMP) {
             __global float *o = traj + k * 37;
             o[7 + 3 * L] = q0; o[8 + 3 * L] = q1; o[9 + 3 * L] = q2; o[25 + 3 * L] = qd0; o[26 + 3 * L] = qd1; o[27 + 3 * L] = qd2;

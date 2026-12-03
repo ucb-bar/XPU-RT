@@ -39,10 +39,11 @@ typedef struct {
 
 static cl_mem mk(gpu *G, size_t bytes, cl_int *e) { return clCreateBuffer(G->ctx, CL_MEM_READ_WRITE, bytes ? bytes : 4, NULL, e); }
 
-static int dyn(int i)
+static int dyn(const float *P, int i)
 {
-    static const int D[] = GP_DYN_LIST;
+    static const int D[] = GP_DYN_LIST, DG[] = GP_GAIT_DYN_LIST;
     for (unsigned k = 0; k < sizeof D / sizeof D[0]; k++) if (D[k] == i) return 1;
+    if (P[GP_GAITDYN] > 0) for (unsigned k = 0; k < sizeof DG / sizeof DG[0]; k++) if (DG[k] == i) return 1;
     return 0;
 }
 
@@ -248,7 +249,6 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
     gpu *G = calloc(1, sizeof *G);
     g->impl = G; g->plan = gpu_plan; g->close = gpu_close; g->last = gpu_last;
     if (gmpc_common_init(g, c)) goto fail;
-    if (g->P[GP_WTAU] > 0 || g->P[GP_WPOS] > 0) { fprintf(stderr, "gmpc: the energy term (GP_WTAU / GP_WPOS) is CPU / reference only\n"); goto fail; }
     int full = c->model == GMPC_FULL;
     cl_int e;
     CKN(clGetPlatformIDs(1, &G->p, NULL), "platform");
@@ -276,9 +276,10 @@ gmpc *gmpc_gpu_open(const gmpc_cfg *c)
         if (kf < 3) kf = 3;
         if (ke < 3) ke = 3;
         o += sprintf(o, " -DFILLK=%d -DEDGEK=%d -DCOSTV1=%d", kf, ke, g->P[GP_COSTV1] > 0);
+        if (g->P[GP_WTAU] > 0 || g->P[GP_WPOS] > 0) o += sprintf(o, " -DWEN=1");     /* gmpc-efficient energy cost (off: options unchanged) */
     }
     for (int i = 0; i < GMPC_NP; i++) {
-        if (dyn(i)) o += sprintf(o, " -DPRMV_%d=P[%d]", i, i);
+        if (dyn(g->P, i)) o += sprintf(o, " -DPRMV_%d=P[%d]", i, i);
         else o += sprintf(o, " -DPRMV_%d=%.9ef", i, g->P[i]);
     }
     if (getenv("GMPC_OPTS")) o += sprintf(o, " %s", getenv("GMPC_OPTS"));

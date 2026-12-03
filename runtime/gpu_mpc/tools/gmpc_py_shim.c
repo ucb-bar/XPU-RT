@@ -42,3 +42,11 @@ void *py_open2(int N, int H, int hnode, int nd, int nsub, int map_n, int threads
     c.params[GP_AMP] = f[6]; c.params[GP_HBODY] = f[7]; c.params[GP_COSTV1] = f[8]; c.params[GP_JLIM] = f[9];
     return gmpc_open(&c);
 }
+
+/* gmpc-efficient options (gmpc_eff.h): ctypes access for checks against the riskybird-train Python port */
+#include "gmpc_eff.h"
+static gmpc_eff py_e; static gmpc_eff_clock py_clk;
+int py_eff_preset(const char *name) { memset(&py_clk, 0, sizeof py_clk); return gmpc_eff_preset(&py_e, name); }
+float py_eff_apply(void *g, float vx, float wz, const float *patch, double t) { return gmpc_eff_apply(g, &py_e, &py_clk, vx, wz, patch, t); }
+float py_eff_relief(const float *patch, int n, float res) { return gmpc_eff_relief(patch, n, res, 0.7f); }
+float py_get_param(void *g, int idx) { return gmpc_get_cfg(g)->params[idx]; }

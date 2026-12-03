@@ -180,10 +180,11 @@ void gmpc_close(gmpc *g) { if (g) g->close(g); }
 int gmpc_plan(gmpc *g, const gmpc_input *in, gmpc_output *out) { return g->plan(g, in, out); }
 int gmpc_set_param(gmpc *g, int idx, float v)
 {
-    static const int D[] = GP_DYN_LIST;
+    static const int D[] = GP_DYN_LIST, DG[] = GP_GAIT_DYN_LIST;
     if (idx < 0 || idx >= GMPC_NP) return -1;
     int dyn = 0;
     for (unsigned k = 0; k < sizeof D / sizeof D[0]; k++) dyn |= D[k] == idx;
+    if (g->P[GP_GAITDYN] > 0) for (unsigned k = 0; k < sizeof DG / sizeof DG[0]; k++) dyn |= DG[k] == idx;
     if (g->c.backend == GMPC_GPU && !dyn) return -1;
     g->P[idx] = v; g->c.params[idx] = v;
     return 0;

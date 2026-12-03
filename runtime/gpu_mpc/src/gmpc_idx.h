@@ -72,9 +72,12 @@
 #define GP_SLOPEMAX 66   /* > 0: clamp the tangent-plane slope |grad h| to this value (controller option 1.0), 0: off */
 #define GP_WTAU 67       /* > 0: COSTV1 copper-loss proxy weight, per 100 W: sum_j R/Kt^2 (tau_j / (G_j eta_g))^2 (gmpc-efficient; CPU / ref only) */
 #define GP_WPOS 68       /* > 0: COSTV1 positive mechanical power weight, per 100 W: sum_j max(tau_j qd_j, 0) (gmpc-efficient; CPU / ref only) */
+#define GP_GAITDYN 69    /* > 0: GP_GFREQ / GP_DUTY / GP_AMP / GP_HBODY / GP_WVEL are per-plan on the GPU too (gmpc_set_param between
+                            plans, e.g. the gmpc_eff gait schedule); 0 (default): compiled in, program byte-identical */
 #define GP_NP 72
 /* per-plan (dynamic) parameters; every other index is a compile-time constant of the GPU program */
 #define GP_DYN_LIST {GP_CX, GP_CY, GP_VX, GP_WZ, GP_HC, GP_HS, GP_T0, GP_SZREF, GP_SVY, GP_WCLR}
+#define GP_GAIT_DYN_LIST {GP_GFREQ, GP_DUTY, GP_AMP, GP_HBODY, GP_WVEL}   /* added to the per-plan list when P[GP_GAITDYN] > 0 */
 
 #define G_GRAV (-9.81)
 
