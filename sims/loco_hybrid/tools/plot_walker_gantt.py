@@ -19,7 +19,6 @@ from matplotlib.patches import Patch
 COL = {"stu": "#CC79A7", "mpc": "#0072B2", "map": "#009E73", "over": "#D55E00"}
 LAB = {"stu": "student (stairs 1b fp16 transformer, 2 steps)", "mpc": "gmpc sampling MPC (8-thread team)",
        "map": "elevation map (emap, 1 thread)", "over": "MPC past its 20 ms period"}
-RAIN = ["#e6194b", "#f58231", "#ffe119", "#3cb44b", "#42d4f4", "#4363d8", "#911eb4"]   # red .. violet
 MODEC = ["#f0f0f0", "#d9d9d9", "#fde0b6", "#c6dbef", "#9ecae1"]
 MODEN = ["M0_blind", "M0_look", "M1_watch", "M2_mpc_lo", "M3_mpc_hi"]
 
@@ -48,14 +47,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tables", required=True); ap.add_argument("--log", default=None); ap.add_argument("--csv", default=None)
     ap.add_argument("--trace", default=None); ap.add_argument("--out", required=True)
-    ap.add_argument("--tick-ms", type=float, default=0.0, help="vertical line every TICK ms (e.g. 20: the walker's windows)")
-    ap.add_argument("--rainbow", action="store_true", help="each MPC plan in the colour of the tick it was released in "
-                    "(rainbow cycle), same colour scheduled and executed; the part past its period hatched; tick number on the bar")
     ap.add_argument("--stu-label", default=None, help="legend text of the student (default: the stairs 1b load)")
     ap.add_argument("--t0", type=float, default=0.0); ap.add_argument("--win", type=float, default=3.0)
     ap.add_argument("--title", default="XPU-RT walker mode tables on the K3, loco-hybrid (student + map + MPC)")
     a = ap.parse_args()
-    if a.rainbow: COL["stu"], COL["map"] = "#9a9a9a", "#5a4632"     # neutral, off the rainbow
     if a.stu_label: LAB["stu"] = a.stu_label
     tabs = [read_table(p) for p in a.tables.split(",")]
     # epochs: (table index, base ms)
@@ -98,7 +93,7 @@ def main():
     sched = []
     for g, (t, b) in enumerate(eps):
         for e in tabs[t]["ents"]:
-            sched.append((e["node"], b + e["start"], b + e["start"] + e["dur"], e["cpus"], b + e["start"] + e["P"], b + e["start"]))
+            sched.append((e["node"], b + e["start"], b + e["start"] + e["dur"], e["cpus"]))
     exe, miss, nrel, shed, resp = [], {}, {}, {}, {}
     for t, g, ei, st, en, status in recs:
         e = tabs[t]["ents"][ei]; rel = eps[g][1] + e["start"]; n = e["node"]
@@ -107,7 +102,7 @@ def main():
         if status: continue
         r_ = en - rel; resp.setdefault(n, []).append(r_)
         if r_ > e["P"] + 1e-6: miss[n] = miss.get(n, 0) + 1
-        exe.append((n, st, en, e["cpus"], rel + e["P"], rel))
+        exe.append((n, st, en, e["cpus"], rel + e["P"]))
     rows = [f"X100 #{i}" for i in range(8)] + [f"A100 #{i}" for i in range(8, 16)]
     fig, axs = plt.subplots(2, 1, figsize=(16, 11), sharex=True)
 
@@ -117,17 +112,8 @@ def main():
     for ax, B, name in ((axs[0], sched, "Scheduled (walker mode tables)"), (axs[1], exe, "Executed on the K3 (walker records)")):
         for k, b, en, cc, *dl in B:
             if en < lo or b > hi: continue
-            if a.rainbow and k == "mpc":
-                kt = int(round(dl[1] / 20.0)); col = RAIN[kt % len(RAIN)]; P_ = dl[0]
-                for c in cc:
-                    ax.barh(c, min(en, P_) - b, left=b - lo, height=0.84, color=col, edgecolor="black", linewidth=0.4)
-                    if en > P_:                       # on top: in the schedule the next tick's plan overlaps it
-                        ax.barh(c + 0.21, en - P_, left=P_ - lo, height=0.42, color=col, edgecolor="black", linewidth=0.4,
-                                hatch="////", zorder=3)
-                ax.text(b - lo + 0.5, cc[0], f"k{kt}", fontsize=7.5, va="center", clip_on=True, zorder=4)
-                continue
             for c in cc:
-                if k == "mpc" and dl and en > dl[0] and not a.rainbow:
+                if k == "mpc" and dl and en > dl[0]:
                     ax.barh(c, dl[0] - b, left=b - lo, height=0.84, color=COL[k], edgecolor="white", linewidth=0.3)
                     ax.barh(c, en - dl[0], left=dl[0] - lo, height=0.42, color=COL["over"], edgecolor="white", linewidth=0.3, zorder=3)
                 else:
@@ -137,31 +123,21 @@ def main():
             if e_ < lo or b > hi: continue
             ax.barh(-1.1, e_ - b, left=b - lo, height=0.7, color=MODEC[tabs[t]["mode"] % 5], edgecolor="none")
             if g == 0 or eps[g - 1][0] != t:
-                ax.text(max(b, lo) - lo + 1, -1.1, MODEN[tabs[t]["mode"]], va="center", fontsize=8.5)
+                ax.text(max(b, lo) - lo + 3, -1.1, MODEN[tabs[t]["mode"]], va="center", fontsize=8.5)
         ax.axhline(7.5, color="#9e9e9e", lw=1.0)
-        if a.tick_ms > 0:
-            t_ = (int(lo // a.tick_ms)) * a.tick_ms
-            while t_ <= hi:
-                if t_ >= lo: ax.axvline(t_ - lo, color="#444444", lw=0.8, ls="--", zorder=0.5)
-                t_ += a.tick_ms
         ax.set_yticks(range(-1, 16)); ax.set_yticklabels(["mode"] + rows, fontsize=9); ax.set_ylim(15.6, -1.7)
         for s in ("top", "right"): ax.spines[s].set_visible(False)
         ax.set_title(f"{name}    busy: X100 {busy(B, range(8)):.0f}%, A100 {busy(B, range(8, 16)):.0f}%", loc="left", fontsize=12)
     axs[1].set_xlim(0, hi - lo)
-    step = a.tick_ms if a.tick_ms > 0 and (hi - lo) / a.tick_ms <= 30 else 250 if a.win >= 1.5 else 50 if a.win >= 0.25 else 20
-    tk = [step * i for i in range(int((hi - lo) / step) + 1)]
+    step = 250 if a.win >= 1.5 else 50 if a.win >= 0.25 else 20
+    tk = list(range(0, int(hi - lo) + 1, step))
     axs[1].set_xticks(tk); axs[1].set_xticklabels([f"{(lo + t) / 1e3:.2f}" for t in tk])
     axs[1].set_xlabel("time (s) from the run's t0" + ("  =  K3 virtual time (sim time)" if a.trace else ""))
     med = lambda v: sorted(v)[len(v) // 2] if v else 0
     ms = ", ".join(f"{n} {miss.get(n, 0)}/{nrel[n]}" + (f" (+{shed[n]} dropped)" if shed.get(n) else "") +
                    f" [resp p50 {med(resp.get(n, [])):.1f} ms]" for n in ("stu", "map", "mpc") if n in nrel)
     fig.suptitle(f"{a.title}, {a.t0:.1f}-{a.t0 + a.win:.1f} s\ndeadline misses over the whole run (response > period): {ms}", x=0.01, ha="left", fontsize=13)
-    hs = [Patch(color=COL[k], label=LAB[k]) for k in ("stu", "map", "mpc", "over")]
-    if a.rainbow:
-        hs = [Patch(color=COL[k], label=LAB[k]) for k in ("stu", "map")] + \
-             [Patch(facecolor=RAIN[0], edgecolor="black", label="MPC plan released at tick k (colour cycles per tick, label k)"),
-              Patch(facecolor=RAIN[0], edgecolor="black", hatch="////", label="MPC past its 20 ms period")]
-    axs[0].legend(handles=hs,
+    axs[0].legend(handles=[Patch(color=COL[k], label=LAB[k]) for k in ("stu", "map", "mpc", "over")],
                   loc="lower left", bbox_to_anchor=(0, 1.06), ncol=4, frameon=False, fontsize=10.5)
     fig.tight_layout(); fig.savefig(a.out, dpi=120); print("wrote", a.out, "|", ms)
 
