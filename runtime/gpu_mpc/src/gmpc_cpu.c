@@ -73,6 +73,18 @@ static void make_maps(const float *patch, int n, float res, float *out)
         }
 }
 
+#ifdef GMPC_PROF
+/* k1-opt2 profiling build: per-section rdtime ticks of fo_group, summed over every call of every thread (racy sums are
+ * fine for a one-thread profile run); printed at close */
+static unsigned long prof_t[12];
+static const char *prof_n[12] = {"init", "target", "frame", "phase1", "solve", "phase2", "integ", "reward", "traj", "", "", ""};
+static inline unsigned long prof_now(void) { unsigned long t; __asm__ volatile("rdtime %0" : "=r"(t)); return t; }
+#define PROF_T0 unsigned long pt_ = prof_now(), pt2_
+#define PROF(i) (pt2_ = prof_now(), prof_t[i] += pt2_ - pt_, pt_ = pt2_)
+#else
+#define PROF_T0
+#define PROF(i) ((void)0)
+#endif
 /* ---- one group of 4 samples */
 static void fo_group(cpu *C, int n0)
 {
@@ -81,6 +93,7 @@ static void fo_group(cpu *C, int n0)
     int K = g->HN + 1, NK = K * 12, H = g->H, N = g->N, nsub = g->c.nsub;
     const float *x0 = C->in->state;
     V Y[GMPC_MAXHN + 1][12];
+    PROF_T0;
     for (int l = 0; l < VLANES; l++) {
         int n = n0 + l < N ? n0 + l : N;
         for (int j = 0; j < K; j++)
@@ -107,21 +120,27 @@ static void fo_group(cpu *C, int n0)
             for (int j = 0; j < K; j++) a += Bf[k * K + j] * Y[j][i];
             tgt[i] = fo_target(P, i % 3, a);
         }
+        PROF(1);
         for (int s = 0; s < nsub; s++) {
             V R[9], v0[6], IA[21], pA[6], a0[6], qdd[12];
             LegW W[4];
             fo_base_frame(&B, R, v0);
             fo_trunk_init(v0, IA, pA);
+            PROF(2);
             for (int L = 0; L < 4; L++) {
                 V IAo[21], pAo[6];
                 fo_leg_phase1(L, P, C->maps, R, B.p, v0, q + 3 * L, qd + 3 * L, tgt + 3 * L, dts, &W[L], IAo, pAo);
                 for (int i = 0; i < 21; i++) IA[i] += IAo[i];
                 for (int i = 0; i < 6; i++) pA[i] += pAo[i];
             }
+            PROF(3);
             fo_trunk_solve(IA, pA, a0);
+            PROF(4);
             for (int L = 0; L < 4; L++) fo_leg_phase2(L, &W[L], a0, qdd + 3 * L);
+            PROF(5);
             fo_base_integrate(&B, R, v0 + 3, a0, dts);
             for (int i = 0; i < 12; i++) { qd[i] += dts * qdd[i]; q[i] += dts * qd[i]; }
+            PROF(6);
         }
         V R[9];
         quat2mat(B.q, R);
@@ -136,6 +155,7 @@ static void fo_group(cpu *C, int n0)
             }
             racc += rl + rb;
         }
+        PROF(7);
         if (C->traj && n0 <= N && N < n0 + VLANES) {
             int l = N - n0;
             float *o = C->traj + k * 37;
@@ -143,9 +163,87 @@ static void fo_group(cpu *C, int n0)
             for (int i = 0; i < 4; i++) o[3 + i] = B.q[i][l];
             for (int i = 0; i < 12; i++) { o[7 + i] = q[i][l]; o[25 + i] = qd[i][l]; }
         }
+        PROF(8);
     }
     for (int l = 0; l < VLANES; l++) if (n0 + l <= N) C->rew[n0 + l] = racc[l] / H;
 }
+
+#ifdef GMPC_GENRVV
+/* k1-opt2: fo_group on the generated straight-line RVV blocks (gmpc_genrvv.h, tools/gen/trace_rvv.cc): the same model,
+ * substep and reward order; values in registers between the blocks' loads and stores. Plans agree with fo_group to the
+ * fp32 floor (GCC contracts different multiply-add pairs). */
+#include "gmpc_genrvv.h"
+static void fo_group_gen(cpu *C, int n0)
+{
+    struct gmpc *g = C->g;
+    const float *P = C->P;
+    int K = g->HN + 1, NK = K * 12, H = g->H, N = g->N, nsub = g->c.nsub;
+    const float *x0 = C->in->state;
+    V Y[GMPC_MAXHN + 1][12];
+    PROF_T0;
+    for (int l = 0; l < VLANES; l++) {
+        int n = n0 + l < N ? n0 + l : N;
+        for (int j = 0; j < K; j++)
+            for (int i = 0; i < 12; i++) {
+                int idx = j * 12 + i;
+                float y = C->Yb[idx];
+                if (j > 0 && n < N) y += g->sig[C->it * K + j] * gm_normal(C->in->seed, (unsigned)C->it, (unsigned)n, (unsigned)idx);
+                y = y < -1 ? -1 : (y > 1 ? 1 : y);
+                Y[j][i][l] = y;
+                if (n0 + l <= N) C->Ys[(size_t)(n0 + l) * NK + idx] = y;
+            }
+    }
+    PROF(0);
+    V B[13], q[12], qd[12];       /* Base as gen_*: p 0-2, q 3-6, v 7-9, w 10-12 */
+    for (int i = 0; i < 3; i++) { B[i] = VS(x0[i]); B[7 + i] = VS(x0[19 + i]); B[10 + i] = VS(x0[22 + i]); }
+    for (int i = 0; i < 4; i++) B[3 + i] = VS(x0[3 + i]);
+    for (int i = 0; i < 12; i++) { q[i] = VS(x0[7 + i]); qd[i] = VS(x0[25 + i]); }
+    const float dts = P[GP_DT] / nsub;
+    const float *Bf = g->Bf, *mapa = C->maps, *mapb = C->maps + 4;
+    static const float SXL[4] = {1, 1, -1, -1}, SYL[4] = {1, -1, 1, -1};
+    V racc = VS(0);
+    for (int k = 0; k < H; k++) {
+        V tgt[12];
+        for (int i = 0; i < 12; i++) {
+            V a = VS(0);
+            for (int j = 0; j < K; j++) a += Bf[k * K + j] * Y[j][i];
+            /* fo_target on masks: a = VMIN(VMAX(a, -1), 1) = VSEL(a > -1, a, -1), VSEL(. < 1, ., 1); lo + (a + 1) 0.5 (hi - lo) */
+            a = __riscv_vfmerge_vfm_f32m1(a, -1.0f, __riscv_vmnot_m_b32(__riscv_vmfgt_vf_f32m1_b32(a, -1.0f, 8), 8), 8);
+            a = __riscv_vfmerge_vfm_f32m1(a, 1.0f, __riscv_vmnot_m_b32(__riscv_vmflt_vf_f32m1_b32(a, 1.0f, 8), 8), 8);
+            int kk = i % 3;
+            float lo = kk == 0 ? P[GP_JLO0] : (kk == 1 ? P[GP_JLO1] : P[GP_JLO2]), hi = kk == 0 ? P[GP_JHI0] : (kk == 1 ? P[GP_JHI1] : P[GP_JHI2]);
+            tgt[i] = VS(lo) + (a + VS(1)) * VS(0.5) * VS(hi - lo);
+        }
+        PROF(1);
+        for (int s = 0; s < nsub; s++) {
+            V R[9], v0[6], IA[21], pA[6], W[4][48];
+            gen_pre(B, R, v0, IA, pA);
+            PROF(2);
+            for (int L = 0; L < 4; L++)
+                gen_p1(P, mapa, SXL[L], SYL[L], dts, R, B, v0, q + 3 * L, qd + 3 * L, tgt + 3 * L, W[L], IA, pA);
+            PROF(3);
+            gen_post(dts, B, R, v0, IA, pA, W[0], W[1], W[2], W[3], q, qd);
+            PROF(6);
+        }
+        const float t = P[GP_T0] + (k + 1) * P[GP_DT];
+        V r;
+        if (P[GP_COSTV1] > 0) gen_rw1(P, mapa, mapb, t, B, q, &r);
+        else gen_rw0(P, mapa, mapb, t, B, q, &r);
+        racc += r;
+        PROF(7);
+        if (C->traj && n0 <= N && N < n0 + VLANES) {
+            int l = N - n0;
+            float *o = C->traj + k * 37;
+            for (int i = 0; i < 3; i++) { o[i] = B[i][l]; o[19 + i] = B[7 + i][l]; o[22 + i] = B[10 + i][l]; }
+            for (int i = 0; i < 4; i++) o[3 + i] = B[3 + i][l];
+            for (int i = 0; i < 12; i++) { o[7 + i] = q[i][l]; o[25 + i] = qd[i][l]; }
+        }
+        PROF(8);
+    }
+    for (int l = 0; l < VLANES; l++) if (n0 + l <= N) C->rew[n0 + l] = racc[l] / H;
+}
+#define fo_group fo_group_gen
+#endif
 
 static void srbd_group(cpu *C, int n0)
 {
@@ -368,6 +466,15 @@ static void cpu_close(struct gmpc *g)
 {
     cpu *C = g->impl;
     if (C) {
+#ifdef GMPC_PROF
+        {
+            unsigned long tot = 0;
+            for (int i = 0; i < 9; i++) tot += prof_t[i];
+            printf("GMPC_PROF ticks=%lu", tot);
+            for (int i = 0; i < 9; i++) printf(" %s=%.1f%%", prof_n[i], 100.0 * prof_t[i] / (tot ? tot : 1));
+            printf("\n");
+        }
+#endif
         if (getenv("GMPC_CPU_TIMES") && !C->par) {
             int ng = (g->N + VLANES) / VLANES;
             printf("GMPC_CPU_TIMES");
