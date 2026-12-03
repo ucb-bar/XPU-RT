@@ -2560,7 +2560,10 @@ static int g_pv_npart, g_pv_hart_part[XW_MAXH];
 static int g_pv_on[PV_MAXP], g_pv_running[PV_MAXP], g_pv_blocked[PV_MAXP], g_pv_end;
 static int64_t g_pv_vbase[PV_MAXP], g_pv_wbase[PV_MAXP], g_pv_vfrozen[PV_MAXP], g_pv_wend;
 static __thread int t_pv_counted, t_pv_part;
-typedef struct { int e, ep; int64_t st, en; int16_t status; const xw_table *T; } pv_rec;
+typedef struct { int e, ep; int64_t st, en; int16_t status; const xw_table *T; float *out; int outn; } pv_rec;
+/* k3-rocky: a wire model's output is copied when its entry completes (the next job of the model may start, and
+ * overwrite the model's buffers, before the window's reply is built) */
+static int g_pv_wire_of[MM_MAXM], g_pv_wire_ready;
 static pv_rec *g_pv_rec;
 static int g_pv_nrec, g_pv_caprec;
 
@@ -2652,18 +2655,24 @@ static void hk_pv_done(void *c, const xw_table *T, int e, int ep, int64_t st, in
 {
     (void)c;
     const int q = pv_part_of(T, e);
+    float *out = NULL;
+    int outn = 0;
+    if (g_pv_wire_ready && status == 0) {
+        const int mi = T->e[e].model, w = g_pv_wire_of[mi];
+        if (w >= 0) { out = malloc(sizeof(float) * (size_t)g_sv[w].wout_n); outn = (int)sv_out(mi, out); }
+    }
     pthread_mutex_lock(&g_pv_mu);
     if (t_pv_counted) { g_pv_running[q]--; t_pv_counted = 0; }
     if (g_pv_nrec == g_pv_caprec) {
         g_pv_caprec = g_pv_caprec ? 2 * g_pv_caprec : 1024;
         g_pv_rec = realloc(g_pv_rec, sizeof(pv_rec) * (size_t)g_pv_caprec);
     }
-    g_pv_rec[g_pv_nrec++] = (pv_rec){e, ep, st, en, (int16_t)status, T};
+    g_pv_rec[g_pv_nrec++] = (pv_rec){e, ep, st, en, (int16_t)status, T, out, outn};
     if (g_pv_running[q] == g_pv_blocked[q]) pthread_cond_broadcast(&g_pv_cv);
     pthread_mutex_unlock(&g_pv_mu);
 }
 
-typedef struct { int w, g, cnt, status, mi; int64_t st, en; const xw_table *T; } pv_job;
+typedef struct { int w, g, cnt, status, mi; int64_t st, en; const xw_table *T; float *out[8]; int outn[8]; } pv_job;
 static xw_table **g_pv_tabs;                /* the served tables (one, or the mode tables of a mode run) */
 static int g_pv_ntab, g_pv_modes;
 static int64_t g_pv_wgranted = INT64_MIN;   /* end of the last granted window (virtual ns); none yet */
@@ -2721,6 +2730,8 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
     for (int i = 0; i < MM_MAXM; i++) wire_of[i] = -1;
     for (int k = 0; k < g_nsv; k++)
         for (int i = 0; i < g_sv[k].nm; i++) wire_of[g_sv[k].mi[i]] = k;
+    memcpy(g_pv_wire_of, wire_of, sizeof wire_of);
+    g_pv_wire_ready = 1;
     for (int k = 0; k < g_nsv; k++) xws_model_line(k, g_sv[k].name, g_sv[k].nin, g_sv[k].in, g_sv[k].nout, g_sv[k].out);
     for (int k = 0; k < g_nsv; k++) {                   /* each wire model's period: its first model's node, any table */
         double per = 0;
@@ -2817,7 +2828,7 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
         pthread_mutex_unlock(&g_pv_mu);
         int ndone = 0;
         for (int r = 0; r < nrec; r++) {
-            const pv_rec *x = &recs[r];
+            pv_rec *x = &recs[r];
             const xw_table *T = x->T;
             const int ti = pv_tab_index(T);
             const xw_table_desc *D = T->d;
@@ -2830,14 +2841,14 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
                         x->ep, D->nodes[ed->node].name, ed->group, x->st / 1e6, x->en / 1e6, cl, ti, x->e, x->status);
             }
             if (x->e == jfirst[ti][ed->job]) jst[ti][ed->job] = x->st;
-            if (x->e != jlast[ti][ed->job]) continue;
+            if (x->e != jlast[ti][ed->job]) { free(x->out); continue; }
             const int mi = T->e[x->e].model, w = wire_of[mi];
             if (w < 0 && g_pv_modes) {
                 if (nlj == caplj) { caplj = caplj ? 2 * caplj : 16; lj = realloc(lj, sizeof *lj * (size_t)caplj); }
                 lj[nlj].mi = (uint32_t)mi; lj[nlj].status = (uint32_t)x->status;
                 lj[nlj].st = jst[ti][ed->job] / 1e6; lj[nlj].en = x->en / 1e6; nlj++;
             }
-            if (w < 0) continue;
+            if (w < 0) { free(x->out); continue; }
             int g;
             if (g_pv_modes || g_sv[w].any) g = (int)wcount[w]++;      /* per wire model, in completion order */
             else g = x->ep * (int)(D->hyper_ms / D->nodes[ed->node].period_ms + 0.5) + ed->inst;
@@ -2847,10 +2858,14 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
                     if (pj[i].w == w && pj[i].g == g) f = i;
             if (f < 0) {
                 if (npj == cappj) { cappj = cappj ? 2 * cappj : 64; pj = realloc(pj, sizeof(pv_job) * (size_t)cappj); }
-                pj[npj] = (pv_job){w, g, 0, 0, mi, INT64_MAX, 0, T};
+                pj[npj] = (pv_job){w, g, 0, 0, mi, INT64_MAX, 0, T, {0}, {0}};
                 f = npj++;
             }
             pv_job *p = &pj[f];
+            for (int i = 0; i < g_sv[w].nm; i++)          /* this model's output, as it completed */
+                if (g_sv[w].mi[i] == mi) { free(p->out[i]); p->out[i] = x->out; p->outn[i] = x->outn; x->out = NULL; }
+            free(x->out);
+            p->mi = mi;
             p->cnt++;
             if (x->status) p->status = x->status;
             if (jst[ti][ed->job] < p->st) p->st = jst[ti][ed->job];
@@ -2864,8 +2879,12 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
             sv_wire *s = &g_sv[p->w];
             if (p->cnt < (s->any ? 1 : s->nm)) { i++; continue; }
             int64_t o = 0;
-            if (s->any) o = sv_out(p->mi, s->buf);
-            else for (int m = 0; m < s->nm; m++) o += sv_out(s->mi[m], s->buf + o);
+            for (int m = 0; m < s->nm; m++) {
+                if (s->any && s->mi[m] != p->mi) continue;
+                if (p->out[m]) { memcpy(s->buf + o, p->out[m], sizeof(float) * (size_t)p->outn[m]); o += p->outn[m]; }
+                else o += sv_out(s->mi[m], s->buf + o);
+                free(p->out[m]); p->out[m] = NULL;
+            }
             const uint32_t jh[4] = {(uint32_t)p->w, (uint32_t)p->g, (uint32_t)p->status, (uint32_t)(s->any ? p->mi : 0)};
             const double tt[2] = {p->st / 1e6, p->en / 1e6};
             xws_wr(jh, 16);
