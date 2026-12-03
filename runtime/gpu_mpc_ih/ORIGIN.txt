@@ -1,0 +1,1 @@
+copied from XPU-RT branch vq-gpu-mpc ad8e790f runtime/gpu_mpc (2026-12-02); local changes: src/gmpc_costv1.h, GP_COSTV1 in gmpc_cpu.c, tools/gmpc_py_shim2.c
