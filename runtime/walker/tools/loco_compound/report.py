@@ -5,7 +5,9 @@ the markdown tables of PLAN.md (results/tables.md) from results/plan.json (gen_p
 import json
 
 W = "/scratch2/dima/loco_compound/board"
-P = json.load(open(f"{W}/results/plan.json"))
+import os
+VAR = os.environ.get("LC_VARIANT", "")            # "" (phase 1) or "_r2" (phase 3: R2 15 Hz top rung)
+P = json.load(open(f"{W}/results/plan{VAR}.json"))
 MPC_LAT = {  # per-plan latency of the MPC forms (profiles; board numbers where measured)
     "split": {"plan_ms_p50": 9.1, "plan_ms_p99": 10.28, "first_plan_prewarm_ms": 10.9, "first_plan_cold_ms": 14.7,
               "src": "vq-integ2 in-walker split v4m3@S p99 10.28 ms (planned duration); vq-rt-gantt board run: steady 9.1 ms, "
@@ -62,7 +64,7 @@ def row(arm, mode, info, fid, resp, U, Pw, step, extra=None):
 def main():
     params = {"label": "PRELIMINARY: host-planned (XPU-RT CP-SAT mode tables + composite command tables), no board run yet",
               "units": "ms unless named; power W above board idle (idle 6.9-7.5 W)",
-              "world_s": {"E": [0, 3], "V": [3, 9], "X": [9, 25], "eou_detection": 12.0, "E2": [25, 30]},
+              "world_s": {"E": [0, 3], "V": [3, 9], "X": [9, 25], "eou_detection": 12.0, "E2": [25, 30]}, "variant": VAR or "phase 1 (R0 10 Hz top rung)",
               "response_definitions": {
                   "perception_resp_ms": "planned end of the ViPlanner job minus the frame start (camera frame capture assumed at the "
                                         "frame start), p50 / max over the table's frames",
@@ -99,7 +101,7 @@ def main():
                   "parser_start_ms": c["parser_planned_start_ms"],
                   "parser_end_ms": round(c["asr_table_ms"] + c["parse_table"]["parser_planned_end_ms"], 2),
                   "command_table_ms": Hc, "asr_table_ms": c["asr_table_ms"]}
-        at = ent["asr_frames"] if sw == "pro" else ("X_s0" if M[ent["asr_frames"]]["H_ms"] != 100.0 else ent["asr_frames"])
+        at = ent["asr_frames"] if sw == "pro" else c.get("asr_frames_used") or ("X_s0" if M[ent["asr_frames"]]["H_ms"] != 100.0 else ent["asr_frames"])
         ex["mpc_form_during_asr"] = M[at]["fid"][3]
         if c.get("mpc_outage"):
             ex["mpc_outage_during_asr"] = c["mpc_outage"]
@@ -139,8 +141,8 @@ def main():
         md.append(f"| {i} | {s['name']} | {s['goal_ms']:.0f} | {s['within']} | {', '.join(s['over']) or '-'} | "
                   f"{U.get('NPU', {}).get('frame_max', 0):.3f} | {U.get('A78C', {}).get('frame_max', 0):.3f} | {s['P_W']:.2f} | "
                   f"{r['goal_ms']:.0f} | {r['within']} |")
-    json.dump(params, open(f"{W}/results/params.json", "w"), indent=1)
-    open(f"{W}/results/tables.md", "w").write("\n".join(md) + "\n")
+    json.dump(params, open(f"{W}/results/params{VAR}.json", "w"), indent=1)
+    open(f"{W}/results/tables{VAR}.md", "w").write("\n".join(md) + "\n")
     print("\n".join(md))
 
 

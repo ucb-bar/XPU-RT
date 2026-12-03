@@ -13,9 +13,10 @@ import xw_table as xt  # noqa: E402
 
 W = "/scratch2/dima/loco_compound/board"
 RUN, TAG, ARM = sys.argv[1:4]
-PAR = json.load(open(f"{W}/results/params.json"))["arms"][ARM]
-TABN = [os.path.basename(t) for t in open(f"{W}/tabs/{ARM}/list.txt").read().split()]
-TABS = [xt.read_table(f"{W}/tabs/{ARM}/{t}") for t in TABN]
+VAR = os.environ.get("LC_VARIANT", "")            # "" (phase 1 / 2) or "_r2" (phase 3)
+PAR = json.load(open(f"{W}/results/params{VAR}.json"))["arms"][ARM]
+TABN = [os.path.basename(t) for t in open(f"{W}/tabs{VAR}/{ARM}/list.txt").read().split()]
+TABS = [xt.read_table(f"{W}/tabs{VAR}/{ARM}/{t}") for t in TABN]
 MODEOF = {"E.table": "E", "V.table": "V", "X.table": "X", "C.table": "X+C", "C_asr.table": "X+C asr", "C_parse.table": "X+C parse"}
 log = open(f"{RUN}/{TAG}.log").read()
 base, mode = {}, {}
@@ -140,8 +141,8 @@ for m, a, b, key in ph:
     shed = collections.Counter(r["node"] for r in rr if r["status"] == 2)
     jobs = collections.Counter(r["node"] for r in rr if r["last"] and r["node"] in DLN)
     stu = sorted((r["e"] - r["rel"]) * 1e3 for r in rr if r["node"] == "stu" and r["last"] and r["status"] != 2)
-    per = sorted((r["e"] - (r["fb"] + int((r["rel"] - r["fb"]) / 0.1 + 1e-6) * 0.1)) * 1e3 for r in rr
-                 if r["node"] == "vipl" and r["last"] and r["status"] != 2)       # frame start = epoch base + 100 ms frames
+    per = sorted((r["e"] - r["rel"]) * 1e3 for r in rr                # release = the camera frame (periodic, or the composite's
+                 if r["node"] == "vipl" and r["last"] and r["status"] != 2)  # frame offset for a once-per-frame chain)
     sup = sorted((r["e"] - r["rel"]) * 1e3 for r in rr if r["node"] == "sup" and r["last"] and r["status"] != 2)
     mp = sorted((r["e"] - r["s"]) * 1e3 for r in rr if r["node"] in ("mpc", "mpcg") and r["last"] and r["status"] != 2)
     q = lambda v, f: round(v[min(len(v) - 1, int(f * len(v)))], 2) if v else None

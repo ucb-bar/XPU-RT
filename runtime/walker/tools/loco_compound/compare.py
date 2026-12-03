@@ -5,7 +5,9 @@ params.json -> results/board_vs_plan.md, results/board_runs.json.
 import json, sys
 
 W = "/scratch2/dima/loco_compound/board"
-PAR = json.load(open(f"{W}/results/params.json"))["arms"]
+import os
+VAR = os.environ.get("LC_VARIANT", "")
+PAR = json.load(open(f"{W}/results/params{VAR}.json"))["arms"]
 rows, md, allm = [], [], {}
 
 
@@ -48,6 +50,6 @@ for spec in sys.argv[1:]:
               f"{f(g.get('max_gap_ms'), 1)} ({f(g.get('max_gap_in_command_ms'), 1)}) | {g.get('mpc_jobs_missed')} / {g.get('mpc_jobs_shed')} | "
               f"{f((l.get('sup') or {}).get('first_output_after_arrival_ms'), 1)} / {f(mp.get('first_output_after_arrival_ms'), 1)} | "
               f"{f(M['idle_W'], 2)} | {f(M['window_above_idle_W'], 2)} |")
-open(f"{W}/results/board_vs_plan.md", "w").write("\n".join(md) + "\n")
-json.dump(allm, open(f"{W}/results/board_runs.json", "w"), indent=1)
+open(f"{W}/results/board_vs_plan{VAR}.md", "w").write("\n".join(md) + "\n")
+json.dump(allm, open(f"{W}/results/board_runs{VAR}.json", "w"), indent=1)
 print("\n".join(md))
