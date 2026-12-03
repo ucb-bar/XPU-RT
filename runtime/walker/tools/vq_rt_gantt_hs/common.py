@@ -61,6 +61,9 @@ def models(with_da2s=True):
     # model type; navigation and VAD 1; support net and map 2; parser 3 (an event: shed last-resort, reported)
     L += ["shed stu 0", "shed da2 1", "shed da2s 1", "shed clip 1", "shed clips 1", "shed vipl 1", "shed vad 1",
           "shed sup 2", "shed map 2", "shed q0 3", "shed qh 3", "shed asr 3"]
+    # events (DESIGN.md 2.3c): the command's parser calls and grounding pass (table nodes q, qh, gnd; the asr model is
+    # event work by kind): never shed, carried across tables, explicit failure after the per-command deadline
+    L += ["event q qh gnd"]
     return "\n".join(L) + "\n"
 
 
