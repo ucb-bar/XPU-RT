@@ -52,6 +52,7 @@
 #endif
 #ifdef XK_HTP
 #include "htp.h"                    /* harness_hexagon: ModelBlaster kernels on the v75 NPU (htp kind) */
+void htp_attn_masks_refresh(htp_graph *G) __attribute__((weak));   /* vq-lang htp_rt.c; absent in older htp trees */
 #endif
 #ifdef XK_AOCL
 #include "xk_aocl.h"                /* harness_adreno: ModelBlaster kernels on the Adreno 623 (aocl kind) */
@@ -328,6 +329,11 @@ static void run_glue(mm_model *m, int id, int s)
 #endif
             src += m->xin_b[i];
         }
+#ifdef XK_HTP
+        /* vq-rt-gantt: graphs with runtime attention masks (vq-lang Qwen parser plans: the binary16 cast of an fp32 bias
+         * input) rebuild their mask tiles from the new input, as htp run does (no-op for every other plan / older htp) */
+        if (m->type == MT_HRUN && htp_attn_masks_refresh) htp_attn_masks_refresh((htp_graph *)m->xg);
+#endif
         break;
     }
     case GL_DD_PRE: {
