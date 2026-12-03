@@ -585,7 +585,8 @@ static int mode_latch(int g)
     const int64_t base = g ? atomic_load_explicit(&g_mode_base[g - 1], memory_order_acquire) + g_tabs[pm]->H : g_t0_ns;
     atomic_store_explicit(&g_mode_base[g], base, memory_order_release);   /* every latcher stores the same value */
     const int64_t at = base - G->mode_latch_ns;
-    if (xw_os_now_ns() < at && !atomic_load_explicit(&g_stop, memory_order_relaxed)) sleep_until(at);
+    if (g_hk && g_hk->latch_wait) g_hk->latch_wait(g_hk->ctx, at);        /* virtual time: the host's windows */
+    else if (xw_os_now_ns() < at && !atomic_load_explicit(&g_stop, memory_order_relaxed)) sleep_until(at);
     m = atomic_load_explicit(&g_mode_of[g], memory_order_acquire);
     if (m >= 0) return m;
     int want = G->mode_seq && G->mode_seq[g] >= 0 ? G->mode_seq[g] : atomic_load_explicit(&g_mode_req, memory_order_acquire);
@@ -800,7 +801,8 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
         }
         atomic_store(&g_mode_run, 1);
         barrier_wait(&g_bar);
-        g_t0_ns = xw_os_now_ns() + cfg->t0_lead_ns;
+        const int drv = hooks && hooks->drive;            /* virtual time: bases from 0, the drive's windows */
+        g_t0_ns = drv ? 0 : xw_os_now_ns() + cfg->t0_lead_ns;
         for (int t = 0; t < ntab; t++) tabs[t]->t0 = g_t0_ns;
         atomic_store_explicit(&g_t0_word, 1u, memory_order_seq_cst);
         xw_os_wake32(&g_t0_word);
@@ -808,6 +810,11 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
         const int wg = cfg->mode_warm < E ? cfg->mode_warm : E - 1;
         int64_t wend = 0, stop_at = 0;
         int wstate = 0;
+        if (drv) {
+            hooks->drive(hooks->ctx, -1, NULL);
+            stop_at = xw_os_now_ns() + (int64_t)(cfg->grace_s * 1e9);
+            wstate = 3;
+        }
         for (;;) {
             const uint32_t f = atomic_load_explicit(&g_fin, memory_order_seq_cst);
             if (f == (uint32_t)g_nwalkers) break;

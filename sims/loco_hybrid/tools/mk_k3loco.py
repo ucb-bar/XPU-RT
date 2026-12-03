@@ -40,9 +40,10 @@ def table(H, pmap, mpc, pmpc):
     nodes, ents = [], []              # nodes: (name, model, period); ents: dict
     def node(name, model, P):
         nodes.append((name, model, P)); return len(nodes) - 1
-    use_stu = a.only in (None, "stu")
-    use_map = pmap and a.only in (None, "map")
-    use_mpc = mpc and a.only in (None, "mpc")
+    only = set(a.only.split(",")) if a.only else {"stu", "map", "mpc"}
+    use_stu = "stu" in only
+    use_map = pmap and "map" in only
+    use_mpc = mpc and "mpc" in only
     nm = node("map", "map", pmap) if use_map else None
     nc = node("mpc", mpc, pmpc) if use_mpc else None
     ns = node("stu", "stu", 20.0) if use_stu else None
@@ -84,13 +85,17 @@ def table(H, pmap, mpc, pmpc):
 
 names = []
 for i, (name, H, pmap, mpc, pmpc) in enumerate(MODES):
-    if a.only == "mpc" and not mpc: continue
     txt, n = table(H, pmap, mpc, pmpc)
+    if n == 0: print(f"mode {i} {name}: no entries with --only {a.only}, not written"); continue
     p = os.path.join(a.out, f"m{i}_{name}.table"); open(p, "w").write(txt); names.append(p)
     print(f"mode {i} {name}: H {H:.0f} ms, {n} entries -> {p}")
 models = [f"model {m} gmpc ih req/{c}.open.bin req/{c}.reqs.bin" for m, c in MPC_CFG.items()]
 if a.only != "mpc":
     models += ["model map emap emap/frames_106x60.bin 101 0.04 6",
                "model stu ddpm 1 1 stairs/pk_fp16 stairs/eval/win_2.bin stairs/eval/sched_2.bin stairs/eval/temb.bin"]
+K, P = 6, 61 * 61                                     # hnode 5, patch 61 x 61; emap 106 x 60, n 101
+spec = [f"serve mpc in 1 req:1x{37 + P + 8 + K * 12} out 1 y:1x{K * 12 + 12} models mpc1,mpc2,mpc3 f32 any",
+        f"serve map in 1 frame:1x{16 + 106 * 60} out 1 m:1x{2 * 101 * 101 + 5} models map f32"]
+open(os.path.join(a.out, "serve_spec.txt"), "w").write("# k3-rocky loco walker serve spec (--serve-periodic with the mode tables)\n" + "\n".join(spec) + "\n")
 open(os.path.join(a.out, "models.txt"), "w").write("# k3-rocky loco-hybrid walker models (paths relative to the run directory)\n" + "\n".join(models) + "\n")
 print("tables:", ",".join(names))

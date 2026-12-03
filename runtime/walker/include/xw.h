@@ -227,6 +227,11 @@ typedef struct xw_hooks {
      * time, a helper may be parked at its own entry_gate (an earlier item of its list belongs to a later window), so
      * such a master must not keep the window open. */
     void (*blocked)(void *ctx, int delta);
+    /* Mode run on virtual time (k3-rocky loco walker): the latch of epoch g waits until the clock may pass at_v =
+     * base(g) - mode_latch_ns (with --serve-periodic: a window ending past at_v has been granted, and the host's mode
+     * request for it applied), instead of sleeping on the wall clock; returns early on stop. With drive set the mode run's
+     * main loop calls drive(ctx, -1, NULL) (bases from virtual 0) and raises stop when it returns. */
+    void (*latch_wait)(void *ctx, int64_t at_v);
 } xw_hooks;
 
 /* build the run state of a description: resolve models, check every entry, build lists and teams. On error: prints
