@@ -393,6 +393,8 @@ if VIPA:
     VIP_IDX = [i for i in range(N) if arm_of[i].get("plan") == "vip"]
     assert all(arm_of[i].get("persons") == "none" for i in VIP_IDX)
     VIPM = VM.VIP(args.vip_model, ndev)
+    import vip_light as VLT      # k1-lightrung: per-arm planner (vip.planner: vip | vip_lite | geoplan)
+    VPLAN = {"vip": VIPM}
     FOL = VF.Follower(N, maxSpeed=V, lookAheadDistance=args.vip_look)
     for i in range(N):
         if "speed" in arm_of[i]: FOL.vmax[i] = float(arm_of[i]["speed"])      # hard-smoke: per-arm nominal speed
@@ -746,6 +748,7 @@ done = torch.zeros(N, dtype=torch.bool, device=dev)
 outcome = ["timeout"] * N; t_end = [float("nan")] * N; hit_kind = [None] * N; hit_obj = [None] * N
 min_pd = torch.full((N,), 1e9, device=dev); maxprog = torch.zeros(N, device=dev)
 live_t = torch.zeros(N, device=dev); xte_sum = torch.zeros(N, device=dev)
+OOB_M = torch.tensor([0.5, 1.0, 1.5], device=dev); xte_max = torch.zeros(N, device=dev); oob_t = torch.zeros(N, 3, device=dev)      # k1-lightrung
 yolo_vis = np.zeros(N); yolo_match = np.zeros(N); yolo_fp = np.zeros(N)
 trajs = [[] for _ in range(N)]; hit_state = [None] * N; plan_log = [[] for _ in range(N)]; det_log = [[] for _ in range(N)]
 traj_every = max(1, int(round(1.0 / args.traj_hz / dt)))
@@ -1138,7 +1141,31 @@ for k in range(S - 1):
             gw_ = torch.cat([g_, cpos_[:, 2:3]], -1)
             gd_ = gw_ - cpos_; gd_[:, 2] = 0.0
             gcam_ = _qa(_qi(cq_), gd_)
-            t0_ = _vt(); kp_, path_, fear_ = VIPM.plan(Duse[:, None], Suse, gcam_); dt_ = 1e3 * (_vt() - t0_) / len(due)
+            t0_ = _vt()
+            _pk = [VSPEC[i].get("planner", "vip") for i in due]
+            if all(k_ == "vip" for k_ in _pk):
+                kp_, path_, fear_ = VIPM.plan(Duse[:, None], Suse, gcam_)
+            else:      # k1-lightrung: group the due envs by planner, run each group, scatter back in due order
+                kp_ = torch.zeros(len(due), 5, 3, device=ndev); fear_ = torch.zeros(len(due), 1, device=ndev); path_ = None
+                for k_ in sorted(set(_pk)):
+                    jj_ = [j for j in range(len(due)) if _pk[j] == k_]
+                    if k_ == "vip":
+                        a_, b_, c_ = VIPM.plan(Duse[jj_][:, None], Suse[jj_], gcam_[jj_])
+                    elif k_ == "vip_lite":
+                        shw_ = tuple(VSPEC[due[jj_[0]]].get("shw", [180, 320]))
+                        if ("lite", shw_) not in VPLAN: VPLAN[("lite", shw_)] = VLT.LiteVIP(VIPM, shw_)
+                        a_, b_, c_ = VPLAN[("lite", shw_)].plan(Duse[jj_][:, None], Suse[jj_], gcam_[jj_])
+                    elif k_ == "geoplan":
+                        if "geo" not in VPLAN: VPLAN["geo"] = VLT.GeoPlanner(VIPM)
+                        _Kg = cam_.data.intrinsic_matrices[0].cpu().numpy()
+                        _Rg = [quat_R(cq_[j:j + 1].cpu())[0].numpy() for j in jj_]
+                        _hg = [float(cpos_[j, 2].item() - sinfo.ground_z(np.array([cpos_[j, 0].item()]), np.array([cpos_[j, 1].item()]))[0]) for j in jj_]
+                        a_, b_, c_ = VPLAN["geo"].plan(Duse[jj_], _Kg, _Rg, _hg, gcam_[jj_])
+                    else:
+                        raise ValueError(f"unknown planner {k_}")
+                    if path_ is None: path_ = torch.zeros(len(due), b_.shape[1], 3, device=ndev, dtype=b_.dtype)
+                    kp_[jj_] = a_.to(kp_.dtype); path_[jj_] = b_; fear_[jj_] = c_.view(-1, 1).to(fear_.dtype)
+            dt_ = 1e3 * (_vt() - t0_) / len(due)
             pw_ = _qa(cq_[:, None, :].repeat(1, path_.shape[1], 1), path_) + cpos_[:, None, :]
             pwn_ = pw_.cpu().numpy(); kpn_ = kp_.cpu().numpy(); fn_ = fear_.view(-1).cpu().numpy(); gcn_ = gcam_.cpu().numpy()
             if BRD is not None:
@@ -1250,6 +1277,7 @@ for k in range(S - 1):
     live = ~done
     maxprog = torch.where(live, torch.maximum(maxprog, s), maxprog)
     lf = live.float(); live_t += lf * dt; xte_sum += lf * lat * dt
+    xte_max = torch.maximum(xte_max, torch.where(live, lat.abs(), torch.zeros_like(lat))); oob_t += lf.unsqueeze(1) * (lat.abs().unsqueeze(1) > OOB_M).float() * dt      # k1-lightrung: in-bounds metric
     hit = torch.zeros(N, dtype=torch.bool, device=dev)
     if people:
         _pxy = PT.xy(t + dt)
@@ -1398,7 +1426,7 @@ with open(args.out, "a") as fo:
         fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), dyn=(dict(agents=DYN.describe() if i == 0 else None, enc=DYN.summary(i)) if V2 and DYN is not None else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
                                  split=args.pr_split, speed=float(VARM[i]), outcome=outcome[i], success=outcome[i] == "success",
                                  t=t_end[i], progress=float(min(float(maxprog[i]), GOAL)) / GOAL, goal_len=GOAL, dog=DOG[i], soft_contacts=float(soft_cnt[i]), radius=args.radius,
-                                 dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt,
+                                 dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt, xte_max=float(xte_max[i]), oob_s={'0.5': round(float(oob_t[i, 0]), 2), '1.0': round(float(oob_t[i, 1]), 2), '1.5': round(float(oob_t[i, 2]), 2)},
                                  min_person_dist=float(min_pd[i]), hit_kind=hit_kind[i], hit_state=hit_state[i],
                                  trail_len=total, yolo_vis=yolo_vis[i], yolo_match=yolo_match[i], yolo_fp=yolo_fp[i],
                                  traj=trajs[i], plan=plan_log[i], det=det_log[i], wall_s=wall, coll_model=f"mesh{args.radius}_rigid",
