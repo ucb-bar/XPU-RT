@@ -57,3 +57,29 @@ plans.
   library exactly as an x86 build with those flags does: nodes max 0.025 on flat terrain, about 0.7 on rough
   (contact chaos).
 - Through the proxy, a host-built `gmpc_serve` is byte-identical to the host library.
+
+## The loop through the XPU-RT walker (`--board walker`, branch k3-rocky-walker)
+The student, the map and the MPC run in one set of walker mode tables on the K3 instead of the standalone `gmpc_serve`
+/ `emap_serve` servers; the runner picks the mode, the board's table decides when each job runs.
+
+- **Tables:** `tools/mk_k3loco.py $RD/wtabs/serve --stu-units 373` writes one MMTABLE per v4 mode (ids = the runner's
+  ORDER: M0_blind, M0_look, M1_watch, M2_mpc_lo, M3_mpc_hi), `models.txt` and `serve_spec.txt`. Student on A100 8-15
+  every tick (after the tick's map update), emap on A100 15 (5 / 10 Hz), gmpc on X100 0-7 (M1 shadow 10 Hz, M2 / M3
+  50 Hz; M3's 26 ms is longer than its period on purpose, so it misses). MPC deadline 2 periods, `--shed 1`.
+- **Walker build:** `runtime/walker: make k3 MB=.. CROSS=.. GM=../gpu_mpc_ih EM=../emap` (and `make host ..` for local
+  checks); the gmpc `ih` form (recorded open + request files) and the emap form.
+- **Session:** `board_k3/submit_walker.sh TAG` (one arbiter job: stages the walker + files, relays one connection on
+  `$WALKER_SOCK` to `mb-interp mm --tables .. --mode-epochs 8000 --mode-latch-us 0 --shed 1 --serve-periodic ..
+  --window-ms 20`, no `--fifo`; the stderr trace comes back as `$RD/out/TAG/serve.err`).
+- **One run:** `jobs/walker_run.sh TAG <isaac_hybrid args>` opens the session, runs `isaac_hybrid.py --board walker`
+  (one env, `--modes v4`), then draws `$OUT/media/TAG_gantt.png` (tools/plot_walker_gantt.py --trace: the tables as
+  scheduled vs the board's K3MMTRACE, virtual time = sim time).
+- **Per tick** the runner sends one window: the mode id, the latest MPC request (GmpcDial.plan_fn's record: state,
+  61 x 61 patch from the board's map, command, seed, Ndiffuse, warm-start nodes) and the latest depth frame + pose.
+  The board answers with every job done in the window. A plan started in tick kk and done in tick k is applied
+  at k, shifted k - kk ticks; its action delay is its arrival within tick k (none when k = kk, as `--lat k3board`).
+  The map patch is cut from the board's last map update. The student action is computed in Isaac (the K3 runs the
+  ported stairs 1b student as load) with the delay of the board's student entry. In an MPC mode the student acts
+  until the board's first plan arrives (mode switches latch at the board's epoch boundary).
+- **Checks:** `--walker_exec "<host walker command>"` runs the same loop against a local host walker;
+  `--walker_dump F.npz` saves each window's MPC request and the board's outputs for replay against `gmpc_serve`.
