@@ -37,6 +37,10 @@ branches, may run on different kinds at once; the last group must be the only si
   xw_vq_devices.py table SCHED.json SPEC.json GROUPS.json --out T.txt --epochs E --warm W [--nodes node=model,...]
   xw_vq_devices.py baseline SPEC.json GROUPS.json PROFILE.json --place node=hart,... --out T.txt --epochs E --warm W
   xw_vq_devices.py predict T.txt                  planned response / misses per node
+Utilisation cap (Q566, xpu-rt/util_cap.py): `table` follows the scheduler's cap record. A schedule the cap degraded
+(metadata.util_cap) is tabled from its derived spec, with the walker models of degraded nodes merged into --nodes and
+the step named in a table comment; a schedule within the cap gives the same table bytes as before. Either way the cap
+record and the table's per-device utilisation go to T.util_cap.json.
 PROFILE.json: {node: {kind: {width: [group ms, ...]}}, "_src": {...}}; GROUPS.json: {model[@K]: {"groups": [[u0, u1], ...]}}.
 """
 import argparse
@@ -47,7 +51,9 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "xpu-rt"))
 import xw_table as xt  # noqa: E402
+import util_cap  # noqa: E402
 
 TARGET = "qcs8275"
 KINDS = {  # kind letter: machine kind, profile hw tag, harts (machine index -> hart), widths
@@ -198,10 +204,24 @@ def nodelist(S, nodes):
             for n, v in S["networks"].items()]
 
 
+def device_of_hart(h):
+    k = hart_kind(h)
+    return f"{KINDS[k]['mach'].upper()}#{KINDS[k]['harts'].index(h)}"
+
+
 def table(sched, S, groups, out, epochs, warm, nodes=None, comment=""):
-    nodes = nodes or {}
+    nodes = dict(nodes or {})
+    SJ = json.load(open(sched))
+    cap = (SJ.get("metadata") or {}).get("util_cap")
+    if cap is None and os.path.exists(util_cap.sidecar_path(sched)):
+        cap = json.load(open(util_cap.sidecar_path(sched)))
+    if cap and cap.get("status") == "degraded":    # Q566: the plan the cap chose (derived spec, degraded nodes' models)
+        S = json.load(open(cap["degraded_spec"]))
+        nodes.update(cap.get("nodes") or {})
+        comment = (comment + "\n" if comment else "") + (f"util cap {cap['caps']}: degraded to '{cap['degradation'].get('name')}' "
+                                                         f"(modelled util {cap['util']})")
     nets = S["networks"]
-    D = json.load(open(sched))["dispatches"]
+    D = SJ["dispatches"]
     rows = collections.defaultdict(dict)
     for k, v in D.items():
         node, inst = split_job(v["job_name"], list(nets))
@@ -247,6 +267,10 @@ def table(sched, S, groups, out, epochs, warm, nodes=None, comment=""):
         elif True in ks:
             raise SystemExit(f"{node}: split (S) and other devices in one table; the walker runs one model per node")
     xt.write_table(out, S["hyperperiod_ms"], epochs, warm, 0.0, nodelist(S, nodes), len(jobs), ents, comment=comment)
+    if cap:
+        util_cap.write_json(os.path.splitext(out)[0] + ".util_cap.json",
+                            {**cap, "table": os.path.abspath(out),
+                             "table_util": util_cap.table_util(ents, S["hyperperiod_ms"], device_of_hart)})
     return ents
 
 

@@ -175,6 +175,29 @@ Back ends:
   `xw_team`. Optional `fence rw,rw` per dispatch (K1 ST did this).
 - **exec/synth**: the legacy interpreter walker's synthetic units (64 LCG items per unit, split over the team, checked).
 
+### 2.3a Shedding (Q566, 2026-12-02)
+
+Plans for the VENTUNO Q are capped at a modelled per-device utilisation of 0.91 (xpu-rt/util_cap.py; above it the
+solver degrades fidelity along the workload's ladder or reports the table infeasible). Shedding covers what the model
+misses at run time; the plan interpreter turns it on by default for `--platform vq` (`--shed 0` opts out; other
+platforms keep the old default, off).
+
+- Classes, per node: `--shed-class NODE:CLASS,...`, else the executor (plan interpreter: a models-file line
+  `shed NAME CLASS`, else class 0 for diffusion students and MPC: `ddpm` / `hddpm` / `gddpm` / `qddpm` / `gmpc`
+  models), else a rate-monotonic rank among the remaining nodes (shortest deadline = class 1). Class 0 is protected,
+  higher classes are shed first.
+- At each entry's start (master walker, time `st`, epoch base `base`): a job of class >= 1 is dropped when its
+  remaining planned work would miss its deadline (`st + rem > base + dl`, the old rule), or when running the entry
+  would make a later entry of a lower class on the same list start after its latest start (`st + dur > base + prot`,
+  with `prot` = min over those entries, up to one hyperperiod ahead, of `dl - rem` minus the planned durations of the
+  lower-class entries in between; a mode run assumes the same table in the next epoch). A protected job is dropped
+  only once its deadline has passed before it starts (a stale output).
+- A dropped job's later entries are skipped (status 1), as before. Every shed record has status 2 in the trace; a
+  `SHED table=... node=... class=... shed_jobs=... shed_protect=...` line per node follows each RESULT line
+  (`shed_protect`: the jobs shed to protect a lower-class entry).
+- A table planned within the cap runs exactly as before unless reality falls behind the plan: the rules only fire on
+  lateness.
+
 ### 2.4 Tables
 
 Text (Linux): MMTABLE 1/2/3, the legacy interpreter walker's format, unchanged:
@@ -230,6 +253,7 @@ in MIGRATION.md.
 | target | test | result |
 | --- | --- | --- |
 | host x86, pin e108f141 | the interpreter's tests_mm/test_walker_host.py (random list-scheduled tables, overload + shed, S8 lanes, A16a 16 + h lists) on canonical and on the legacy interpreter walker built from the same sources | both FAILS: none; same records, same shed counts (156/78/33 dropped); MMSTAT counters within noise |
+| host x86, Q566 priority shedding (2026-12-02) | tests/host/test_shed.py (xwsynth spin models: protected student, navigation, support; perception planned at 1/1.6 of its cost, real U 1.22); test_walker_host overload with the new rules | student 0 shed / 0 misses vs 144/144 misses without shedding; support 100 % shed, navigation 50 %, no late completions; test_walker_host FAILS: none, the lowest-class node is now shed instead of finishing late (nc 39 dropped / 0 late vs 33 / 6) |
 | host x86, dc16 | test_walker_host, test_dc_table_host, test_args_host (dronet plan), test_dc_mix_host (canonical vs the legacy interpreter walker as REF: every hand-off at 5 safe cuts byte-equal, flag-off refusals and model lines equal) | all OK on canonical and the legacy interpreter walker |
 | host x86, pin | tests/host/test_parity_legacy.py: loco (ddpm, 926 units), dronet, mlp, synth; gated 6-epoch table with X team of 2 -> A team of 4 -> X solo job, X team of 4, A solo, S8 lane node, synth team; plus one-shot | 2 rounds: --dump outputs byte-identical, per-walker dispatch order identical, 0 order violations, 0 early releases, all status 0; MMMODEL / UNIT / ROWINV lines identical; gate lag median 0.0-0.1 us both, outliers (up to 1.3 ms) in both on the loaded unpinned host |
 | riscv64 Spike build (no IME), Spike 1.1.1-dev + pk, zvl256b | one-walker gated table (dronet 3 groups, mlp, synth), `--walker-inline 1` | dumps byte-identical to `run` of the same binary; 0 order violations, 0 early releases (gate lag 0.2-0.4 us); the legacy interpreter walker under pk fails (futex / no clone), as before |

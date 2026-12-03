@@ -50,6 +50,10 @@ from sender_delay import apply_sender_delay
 from postprocessing import trim_periodic_after_nonperiodic_makespan, output_scheduled_json
 from granularity_advisor import analyze_granularity, from_workload
 import plot
+import util_cap
+
+# Path of the schedule JSON the last schedule_iree_networks call wrote (the utilisation cap reads it back).
+LAST_OUTPUT_PATH = None
 
 # Hardware constants — SpacemiT x60
 CPU_P = "CPU_P"
@@ -1348,6 +1352,8 @@ def schedule_iree_networks(
     profiled_tag = "_profiled" if effective_use_profiled else ""
     plot_path = f"plots/{input_json_name}{solver_tag}{profiled_tag}.png"
     json_output_path = f"schedules/scheduled_{input_json_name}{solver_tag}{profiled_tag}.json"
+    global LAST_OUTPUT_PATH
+    LAST_OUTPUT_PATH = json_output_path
     # Hardware-name labels on the y-axis: instead of "CPU_P#0" / "CPU_E#0",
     # show "gemmini_q31 (CPU_P#0)" / "RVV (CPU_E#0)". Resolves to the
     # bitstream-level identity from the schedule input's profile_hw map.
@@ -1439,6 +1445,78 @@ def schedule_iree_networks(
         print(f"warning: granularity advisor failed ({e})")
 
     return combined_workload, t, alpha
+
+def schedule_with_util_cap(networks_json_path: str, util_cap_cli=None, **kw):
+    """schedule_iree_networks under the per-device utilisation cap (xpu-rt/util_cap.py, Q566).
+
+    No cap in force for this spec (non-VENTUNO targets by default, --util-cap off, hardware.util_cap false): exactly
+    schedule_iree_networks. Otherwise the spec as written is solved first; a schedule whose modelled utilisation is
+    within the cap on every machine is left byte-identical and the cap record goes to the sidecar
+    <schedule>.util_cap.json. Above the cap, each scheduler.fidelity_ladder step is tried in order (a step whose
+    single-kind work alone exceeds the cap is skipped without solving); the first one within the cap is written to the
+    spec's own schedule path with metadata.util_cap (the step, the derived spec, the walker models of degraded nodes).
+    None within the cap: the over-cap schedule (if the spec as written was solved) is moved to <schedule>.overcap.json,
+    the sidecars (<schedule>.util_cap.json and <spec>.util_cap.json) say infeasible, and the process exits 3."""
+    if not os.path.isabs(networks_json_path):
+        networks_json_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), networks_json_path)
+    with open(networks_json_path) as f:
+        spec = json.load(f)
+    caps = util_cap.resolve_caps(spec, util_cap_cli)
+    if caps is None:
+        return schedule_iree_networks(networks_json_path=networks_json_path, **kw)
+    H = float(spec["hyperperiod_ms"])
+    print(f"UTILCAP caps={caps} hyperperiod_ms={H}", flush=True)
+    steps = [None] + util_cap.ladder(spec)
+    tried, out0, res = [], None, None
+    for i, step in enumerate(steps):
+        name = "as written" if step is None else step.get("name", f"step {i}")
+        S = spec if step is None else util_cap.apply_step(spec, step)
+        lb_over = util_cap.lower_bound_over(S, caps)
+        if lb_over:
+            tried.append({"step": name, "status": "skipped: single-kind work over the cap",
+                          "lower_bound_util": util_cap.lower_bound_util(S)})
+            print(f"UTILCAP step '{name}': lower bound over the cap {lb_over}: not solved", flush=True)
+            continue
+        path = networks_json_path
+        if step is not None:
+            path = os.path.splitext(networks_json_path)[0] + f"__cap{i}.json"
+            util_cap.write_json(path, S)
+        res = schedule_iree_networks(networks_json_path=path, **kw)
+        out = LAST_OUTPUT_PATH
+        if step is None:
+            out0 = out
+        with open(out) as f:
+            sched = json.load(f)
+        util = util_cap.schedule_util(sched["dispatches"], H)
+        over = util_cap.over_cap(util, caps)
+        tried.append({"step": name, "util": util, "over_cap": [list(x) for x in over]})
+        print(f"UTILCAP step '{name}': util={util} over_cap={over}", flush=True)
+        if over:
+            continue
+        lb = util_cap.lower_bound_util(S)
+        if step is None:            # within the cap as written: the schedule stays the file it always was
+            util_cap.write_json(util_cap.sidecar_path(out), util_cap.record(caps, util, [], "within_cap", tried, lb=lb))
+            print(f"UTILCAP status=within_cap schedule={out}", flush=True)
+            return res
+        rec = util_cap.record(caps, util, [], "degraded", tried, chosen=step, spec_path=os.path.abspath(path),
+                              nodes=step.get("nodes") or {}, lb=lb)
+        sched.setdefault("metadata", {})["util_cap"] = rec
+        dst = out0 or out.replace(os.path.splitext(os.path.basename(path))[0],
+                                  os.path.splitext(os.path.basename(networks_json_path))[0])
+        with open(dst, "w") as f:
+            json.dump(sched, f, indent=2)
+        util_cap.write_json(util_cap.sidecar_path(dst), rec)
+        print(f"UTILCAP status=degraded step='{name}' schedule={dst} (solved from {path})", flush=True)
+        return res
+    rec = util_cap.record(caps, tried[0].get("util", {}) if tried else {}, tried[0].get("over_cap", []) if tried else [],
+                          "infeasible", tried, lb=util_cap.lower_bound_util(spec))
+    if out0 and os.path.exists(out0):
+        os.replace(out0, os.path.splitext(out0)[0] + ".overcap.json")
+        util_cap.write_json(util_cap.sidecar_path(out0), rec)
+    util_cap.write_json(util_cap.sidecar_path(networks_json_path), rec)
+    print(f"UTILCAP status=infeasible: no fidelity ladder step fits the cap ({len(tried)} tried)", flush=True)
+    raise SystemExit(3)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
@@ -1666,6 +1744,13 @@ if __name__ == "__main__":
         help="--solver auto: comma-separated portfolio instead of the default pickers, e.g. "
              "greedy,greedy_reserved,heft,heft_edf,cpsat:cold,cpsat:warmbest.",
     )
+    parser.add_argument(
+        "--util-cap", default=None, metavar="off|CAP|kind=CAP,...",
+        help=("Per-device modelled-utilisation cap (xpu-rt/util_cap.py, Q566). Default: on for VENTUNO Q specs "
+              "(hardware.profile.target qcs8275: htp / gpu / cpu_p / cpu_e 0.91), off otherwise; hardware.util_cap in "
+              "the spec overrides the default, this flag overrides both. Above the cap the solve degrades along "
+              "scheduler.fidelity_ladder or exits 3 (infeasible)."),
+    )
     args = parser.parse_args()
     if args.release_overrun_margin:
         os.environ["XPURT_RELEASE_OVERRUN_MARGIN"] = str(args.release_overrun_margin)
@@ -1673,8 +1758,9 @@ if __name__ == "__main__":
 
     seed = None if args.random_seed is not None and args.random_seed < 0 else args.random_seed
 
-    schedule_iree_networks(
-        networks_json_path=args.networks_json,
+    schedule_with_util_cap(
+        args.networks_json,
+        util_cap_cli=util_cap.parse_cli(args.util_cap),
         solver=args.solver,
         solver_verbosity=args.solver_verbosity,
         time_limit=args.time_limit,

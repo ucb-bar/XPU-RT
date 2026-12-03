@@ -13,7 +13,12 @@
  * missing.
  *
  *   xw_interp_<target> mm --models MODELS.txt --tables T1.txt[,T2.txt...] --out OUTPREFIX [--fifo PRIO] [--shed 0|1]
- *           [--spin-us 20] [--team-spin-us 200] [--grace-s 5] [--optime] [--units] [--platform k3|vq] ...
+ *           [--shed-class NODE:CLASS,...] [--spin-us 20] [--team-spin-us 200] [--grace-s 5] [--optime] [--units]
+ *           [--platform k3|vq] ...
+ *
+ * Shedding (Q566, DESIGN.md "Shedding"): --shed defaults to 1 on --platform vq (0 elsewhere, as before). Shed classes:
+ * --shed-class, else a models-file line `shed NAME CLASS` (after the model line), else 0 (protected) for diffusion
+ * students and MPC models (ddpm / hddpm / gddpm / qddpm / gmpc), else the walker core's rate-monotonic rank.
  *
  * Models file and table format: as the legacy interpreter walker (see runtime/walker/DESIGN.md); every flag of the legacy interpreter walker is accepted with the same
  * meaning, and the outputs (OUTPREFIX.<i>.csv, .stat0/.stat1, RESULT / MMSTAT / MMMODEL / OPTIME lines, --dump files)
@@ -1667,6 +1672,20 @@ static int ex_model_index(void *c, const char *name)
         if (!strncmp(g_models[i].name, name, n) && g_models[i].name[n] == '@') return i;
     return -1;
 }
+/* Q566 shed classes from the models file (`shed NAME CLASS`) */
+static char g_shed_name[MM_MAXM][32];
+static int g_shed_cls[MM_MAXM], g_nshed;
+static int ex_shed_class(void *c, int model)
+{   /* models file > control model kinds (0) > no opinion (-1: the core's rate-monotonic rank) */
+    (void)c;
+    char nm[48];
+    snprintf(nm, sizeof nm, "%s", g_models[model].name);
+    if (strchr(nm, '@')) *strchr(nm, '@') = 0;
+    for (int i = 0; i < g_nshed; i++)
+        if (!strcmp(g_shed_name[i], nm)) return g_shed_cls[i];
+    const int t = g_models[model].type;
+    return t == MT_DDPM || t == MT_HDDPM || t == MT_GDDPM || t == MT_QDDPM || t == MT_GMPC ? 0 : -1;
+}
 static int ex_model_for_kind(void *c, int model, char letter)
 {   /* MODEL@K for this kind if loaded, else MODEL */
     (void)c;
@@ -2172,7 +2191,8 @@ int mbpi_mm_main(int argc, char **argv)
     cfg.tag = "k3mm";
     cfg.team_dyn = atoi(mbpi_argval(argc, argv, "--team-dyn", vq ? "1" : "0"));
     g_fifo = cfg.fifo = atoi(mbpi_argval(argc, argv, "--fifo", "0"));
-    cfg.shed = atoi(mbpi_argval(argc, argv, "--shed", "0"));
+    cfg.shed = atoi(mbpi_argval(argc, argv, "--shed", vq ? "1" : "0"));   /* Q566: on by default on the VENTUNO Q */
+    cfg.shed_classes = mbpi_argval(argc, argv, "--shed-class", NULL);
 #ifdef XK_HTP
     g_fb_cpu = atoi(mbpi_argval(argc, argv, "--htp-fb-cpu", "-1"));
     g_htp_ewake = atoi(mbpi_argval(argc, argv, "--htp-ewake", "1"));
@@ -2230,6 +2250,15 @@ int mbpi_mm_main(int argc, char **argv)
                 printf("MMDC %s mode=%d ops=%s\n", nm, mode, ops[0] ? ops : "all");
                 continue;
             }
+            if (!strncmp(line, "shed ", 5)) {          /* Q566: shed NAME CLASS (0 protected, >= 1 sheddable, higher first) */
+                char nm[32];
+                int cls;
+                if (sscanf(line, "shed %31s %d", nm, &cls) != 2 || cls < 0 || g_nshed == MM_MAXM) die("bad shed line", mf);
+                snprintf(g_shed_name[g_nshed], sizeof g_shed_name[0], "%s", nm);
+                g_shed_cls[g_nshed++] = cls;
+                printf("MMSHED %s class=%d\n", nm, cls);
+                continue;
+            }
             if (!strncmp(line, "env ", 4)) {           /* vq-devices: env K=V ... (V empty: unset) for the next models */
                 char *sv = NULL;
                 for (char *t = strtok_r(line + 4, " \t\n", &sv); t; t = strtok_r(NULL, " \t\n", &sv)) {
@@ -2256,6 +2285,7 @@ int mbpi_mm_main(int argc, char **argv)
         .check_entry = ex_check_entry, .thread_init = ex_thread_init, .prepare = ex_prepare,
         .after_prepare = ex_after_prepare, .cut_unsafe = ex_cut_unsafe, .run = ex_run,
         .table_report = ex_table_report, .team_prewake_ns = ex_team_prewake_ns, .team_prewake = ex_team_prewake,
+        .shed_class = ex_shed_class,
 #ifdef XK_HTP
         .release_wait = ex_release_wait,
 #endif
