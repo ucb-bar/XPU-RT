@@ -226,7 +226,7 @@ class Aware:
         self.f = {i: 1.0 for i in idx}; self.f_free_since = {i: {} for i in idx}
         self.occ = {i: {} for i in idx}      # cell -> [count, t_last_hit]
         self.occ_arr = {i: (np.zeros((0, 2)), np.zeros(0)) for i in idx}      # occupied cell centres, last-hit times
-        self.d_cur = {i: 0.0 for i in idx}; self.obs_f = {i: 1.0 for i in idx}
+        self.d_cur = {i: 0.0 for i in idx}; self.obs_f = {i: 1.0 for i in idx}; self.t_sel = {i: -1e9 for i in idx}; self.t_free0 = {i: None for i in idx}
         self._halted = {i: False for i in idx}
         self.pend = {i: [] for i in idx}      # (release t, fn)
         self.log = {i: dict(spec={k: v for k, v in self.spec[i].items()}, det_frames=0, det_ms_gpu=0.0, meas_depth=0, meas_mono=0,
@@ -406,38 +406,79 @@ class Aware:
         return P[m]
 
     # ---- obstacle-aware path selection (call at the control rate before the follower) -> (path to follow, factor)
-    def select(self, i, t, path_w, pos, yaw, v_meas, extra_obs=None):
+    @staticmethod
+    def _cands(path_w, pos, yaw, offsets, look, step=0.1, ahead=0.4):
+        """candidate polylines: the robot position, then the path points more than `ahead` m in front of it shifted
+        laterally by d (normals of the path); resampled every step m up to look. -> {d: (xy (n, 2), s (n,))}"""
+        c, sn = math.cos(yaw), math.sin(yaw)
+        P = np.asarray(path_w, float)[:, :2] if path_w is not None and len(path_w) > 1 else np.zeros((0, 2))
+        if len(P):
+            P = P[(P[:, 0] - pos[0]) * c + (P[:, 1] - pos[1]) * sn > ahead]
+        if len(P) < 2:
+            P = np.asarray(pos[:2], float) + np.outer([ahead + 0.5, ahead + look], [c, sn])
+        tg = np.gradient(P, axis=0); tg /= np.maximum(np.linalg.norm(tg, axis=1, keepdims=True), 1e-9)
+        nrm = np.stack([-tg[:, 1], tg[:, 0]], 1)
+        out = {}
+        for d in offsets:
+            Q = np.concatenate([np.asarray(pos[:2], float)[None], P + d * nrm])
+            sl = np.linalg.norm(np.diff(Q, axis=0), axis=1); m = sl > 1e-6
+            Q = np.concatenate([Q[:1], Q[1:][m]]); sl = sl[m]
+            cum = np.concatenate([[0.0], np.cumsum(sl)])
+            if cum[-1] < look:
+                u_ = (Q[-1] - Q[-2]) / max(sl[-1], 1e-9); Q = np.concatenate([Q, Q[-1:] + u_ * (look - cum[-1])])
+                cum = np.concatenate([cum, [look]]); sl = np.diff(cum)
+            ss = np.arange(0.0, look + 1e-9, step)
+            k = np.clip(np.searchsorted(cum, ss, side="right") - 1, 0, len(sl) - 1)
+            xy = Q[k] + (Q[k + 1] - Q[k]) / np.maximum(sl[k], 1e-9)[:, None] * (ss - cum[k])[:, None]
+            out[d] = (xy, ss)
+        return out
+
+    def select(self, i, t, path_w, pos, yaw, v_meas):
         s = self.spec[i]
         t0 = time.perf_counter()
         O = self.occupied(i, t, pos)
-        if extra_obs is not None and len(extra_obs):
-            O = np.concatenate([O, extra_obs]) if len(O) else np.asarray(extra_obs)
         L = self.log[i]
-        if path_w is None or len(O) == 0:
-            if self.d_cur[i] != 0.0 and len(L["d_log"]) < 2000:
-                L["d_log"].append((round(t, 2), 0.0))
-            self.d_cur[i] = 0.0; self.obs_f[i] = 1.0
+        def done_(ret):
             L["cpu_ms"]["select"] += 1e3 * (time.perf_counter() - t0); L["n"]["select"] += 1
-            return path_w, 1.0
-        xy, ss, u = path_samples(path_w, pos, yaw, look=s["look_m"], step=0.1)
-        nrm = np.stack([-u[:, 1], u[:, 0]], 1)
-        w = np.clip(ss / s["blend_m"], 0.0, 1.0)
-        chk = ss >= 0.2
+            return ret
+        if path_w is None or (len(O) == 0 and self.d_cur[i] == 0.0):
+            self.obs_f[i] = 1.0
+            return done_((path_w, 1.0))
+        zz = float(np.asarray(path_w)[0, 2])
+        mk = lambda xy: np.concatenate([xy[::3], np.full((len(xy[::3]), 1), zz)], 1)
+        if t - self.t_sel[i] < 0.1 - 1e-9:      # re-evaluated at 10 Hz; in between the current offset on the newest path
+            xy, _ = self._cands(path_w, pos, yaw, [self.d_cur[i]], s["look_m"])[self.d_cur[i]]
+            return done_((mk(xy), self.obs_f[i]))
+        self.t_sel[i] = t
+        C = self._cands(path_w, pos, yaw, s["offsets"], s["look_m"])
+        if len(O):
+            dmax = max(abs(d) for d in s["offsets"]) + s["tube_m"] + 0.1
+            xy0 = C[0.0][0] if 0.0 in C else next(iter(C.values()))[0]
+            O = O[np.min(np.hypot(xy0[:, None, 0] - O[None, :, 0], xy0[:, None, 1] - O[None, :, 1]), axis=0) < dmax]
         res = {}
-        for d in s["offsets"]:
-            P = xy + (d * w)[:, None] * nrm
-            D = np.min(np.hypot(P[chk, None, 0] - O[None, :, 0], P[chk, None, 1] - O[None, :, 1]), axis=1)
+        for d, (xy, ss) in C.items():
+            chk = ss >= 0.2
+            if not len(O):
+                res[d] = np.inf; continue
+            D = np.min(np.hypot(xy[chk, None, 0] - O[None, :, 0], xy[chk, None, 1] - O[None, :, 1]), axis=1)
             blk = np.nonzero(D < s["tube_m"])[0]
-            res[d] = (float(ss[chk][blk[0]]) if len(blk) else np.inf, P)
+            res[d] = float(ss[chk][blk[0]]) if len(blk) else np.inf
         dp = self.d_cur[i]
-        free = [d for d in s["offsets"] if np.isinf(res[d][0])]
+        free = [d for d in s["offsets"] if np.isinf(res[d])]
+        # keep the current offset while free; otherwise the free one nearest the path, never switching sides past the
+        # centreline while a same-side or centre candidate is free
         if dp in free:
             dsel = dp
+            if dp != 0.0 and 0.0 in free:
+                dsel = 0.0 if self._clear_back(i, t) else dp
         elif free:
-            dsel = min(free, key=lambda d: abs(d) + 0.5 * abs(d - dp))
+            same = [d for d in free if d * dp >= 0]
+            dsel = min(same or free, key=lambda d: abs(d) + 0.5 * abs(d - dp))
         else:
-            dsel = max(s["offsets"], key=lambda d: (res[d][0], -abs(d)))
-        fb = res[dsel][0]
+            dsel = max(s["offsets"], key=lambda d: (res[d], -abs(d)))
+        if dsel == 0.0 or dsel * dp <= 0:
+            self.t_free0[i] = None
+        fb = res[dsel]
         f = 1.0
         if np.isfinite(fb):
             stop_d = v_meas * v_meas / (2 * s["accel"]) + 0.4
@@ -450,11 +491,13 @@ class Aware:
         if dsel != dp and len(L["d_log"]) < 2000:
             L["d_log"].append((round(t, 2), dsel))
         self.d_cur[i] = dsel
-        P = res[dsel][1]
-        zz = float(np.asarray(path_w)[0, 2]) if path_w is not None and len(path_w) else 0.0
-        out = np.concatenate([P[::3], np.full((len(P[::3]), 1), zz)], 1)
-        L["cpu_ms"]["select"] += 1e3 * (time.perf_counter() - t0); L["n"]["select"] += 1
-        return out, f
+        return done_((mk(C[dsel][0]), f))
+
+    def _clear_back(self, i, t, hold=0.5):
+        """return to the path (offset 0) only after it has been free for hold s."""
+        if self.t_free0[i] is None:
+            self.t_free0[i] = t
+        return t - self.t_free0[i] >= hold
 
     # ---- speed limit (call every sim step)
     def apply(self, i, t, dt, vx, wz):
