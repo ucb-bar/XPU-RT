@@ -3,6 +3,7 @@ same noise (gm_normal), DIAL node splines (scipy, = jax_cosmo), the reference ro
 DIAL's update. Reports per-sample reward error of the last iteration, node error and trajectory error.
   check_plan.py make  --model full|srbd --N 256 --H 16 --nd 2 [--terrain flat|rough] IN.bin   (writes the input + meta)
   check_plan.py cmp   IN.bin OUT.bin [--prec 64|32]
+  make --gp "idx=v,..." stores a GMPC_P parameter string in the meta; run gmpc_bench with the same GMPC_P (k3-rocky).
 The meta (config) is stored next to the input as IN.bin.json."""
 import argparse, json, struct, sys
 import numpy as np
@@ -20,7 +21,8 @@ def make(a):
     rng = np.random.default_rng(a.seed)
     K = a.hn + 1
     meta = dict(model=a.model, N=a.N, H=a.H, nd=a.nd, hn=a.hn, nsub=a.nsub, seed=a.seed, terrain=a.terrain, costv1=a.costv1, wclr=a.wclr,
-                penmax=a.penmax, slopemax=a.slopemax, jrange=[float(x) for x in a.jrange.split(",")] if a.jrange else None)
+                penmax=a.penmax, slopemax=a.slopemax, jrange=[float(x) for x in a.jrange.split(",")] if a.jrange else None,
+                gp=a.gp)
     if a.model == "full":
         x = stand_state()
         x[19:22] = [0.3, 0.0, 0.0]                      # moving
@@ -70,6 +72,9 @@ def replica(meta, inp, prec):
     P[G.GP["PENMAX"]] = meta.get("penmax", 0.0); P[G.GP["SLOPEMAX"]] = meta.get("slopemax", 0.0)
     if meta.get("jrange"):
         P[G.GP["JLO0"]:G.GP["JLO0"] + 6] = meta["jrange"]
+    for kv in (meta.get("gp") or "").split(","):        # GMPC_P="idx=v,...", applied last as gmpc_bench does (k3-rocky)
+        if "=" in kv:
+            P[int(kv.split("=")[0])] = np.float32(float(kv.split("=")[1]))
     ns = 37 if full else 13
     p = 0
     x0 = inp[p:p + ns].astype(np.float64); p += ns
@@ -152,6 +157,7 @@ if __name__ == "__main__":
     m.add_argument("--wclr", type=float, default=400.0)
     m.add_argument("--penmax", type=float, default=0.0); m.add_argument("--slopemax", type=float, default=0.0)
     m.add_argument("--jrange", default=None)
+    m.add_argument("--gp", default=None, help='GMPC_P string "idx=v,..." the bench runs with (set it there too)')
     m.add_argument("file")
     c = sp.add_parser("cmp")
     c.add_argument("inp"); c.add_argument("out"); c.add_argument("--prec", type=int, default=64); c.add_argument("--json", default=None)
