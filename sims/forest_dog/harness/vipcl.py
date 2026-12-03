@@ -461,7 +461,7 @@ if VIPA:
     if LP_IDX:
         import lp_plan as LPM
         for _k in sorted({LPS[i]["planner"] for i in LP_IDX} - {"vip"}):
-            LPN[_k] = LPM.XNavDP(device=ndev) if _k == "xnavdp" else LPM.OmniEdge(device=ndev) if _k == "omni" else LPM.MBRA(device=ndev)
+            LPN[_k] = LPM.XNavDPSplit(device=ndev) if _k == "xnavdp" else LPM.OmniEdge(device=ndev) if _k == "omni" else LPM.MBRA(device=ndev)
             print(f"[lp] planner {_k} loaded", getattr(LPN[_k], "load_info", ""), flush=True)
         LPPOST = LPM.Post()
         PPF = LPM.PurePursuit(N, vmax=V)

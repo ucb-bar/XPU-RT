@@ -99,10 +99,10 @@ for (seed, env, dd), files in sorted(groups.items()):
             import vip_model as VM
             VIPM = VM.VIP(os.environ["VIP_MODEL"], dev)
         if kind != "vip" and kind not in NETS:
-            NETS[kind] = LPM.XNavDP(device=dev) if kind == "xnavdp" else LPM.OmniEdge(device=dev) if kind == "omni" else LPM.MBRA(device=dev)
+            NETS[kind] = LPM.XNavDPSplit(device=dev) if kind == "xnavdp" else LPM.OmniEdge(device=dev) if kind == "omni" else LPM.MBRA(device=dev)
         net = NETS.get(kind)
         if net is not None:
-            if kind == "xnavdp": net.state.pop(env, None)
+            if kind == "xnavdp": net.reset(env)
             else: net.reset(env)
         post = LPM.Post(); rng = np.random.RandomState(0)
         Ws, poses, ms = [], [], []

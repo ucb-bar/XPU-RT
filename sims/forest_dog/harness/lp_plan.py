@@ -275,6 +275,109 @@ class XNavDP:
         return traj, vals
 
 
+class XNavDPSplit(XNavDP):
+    """X-NavDP as the board runs it (planner-port graphs, vendor/xnavdp/xnav_split.py = ModelBlaster models/xnavdp.py,
+    fp32, equal to the release to rel-L2 <= 4e-6 per graph): RGB ViT once per new frame with a ring of 16 token sets
+    (the release's 8-of-16 frame selection), depth ViT, fusion once per plan, 10 denoiser steps with the memory shared
+    by the 8 samples (step_base t >= 6, step_ft t < 6), critic. Same guidance / re-ranking / outputs as XNavDP."""
+
+    def __init__(self, device="cuda:0", **kw):
+        super().__init__(device=device, **kw)
+        os.environ["XNAV_CKPT"] = os.path.join(LP_WEIGHTS, "xnavdp", "x-navdp_posttrain.ckpt")
+        os.environ.setdefault("XNAV_EMB", str(self.emb))
+        sys.path.insert(0, os.path.join(LP_VENDOR, "xnavdp"))
+        import xnav_split as XS
+        self.XS = XS
+        self.g = {p: XS.build(p, self.S).to(device) for p in ("rgb", "dep", "fuse", "step_base", "step_ft", "critic")}
+        self.ring = {}
+        self.mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1, 3, 1, 1)
+        self.std = torch.tensor([0.229, 0.224, 0.225], device=device).view(1, 3, 1, 1)
+        half = 192; e = torch.exp(torch.arange(half, device=device) * -(math.log(10000) / (half - 1)))
+        self.temb = {int(k): torch.cat(((float(k) * e).sin(), (float(k) * e).cos()))[None] for k in self.net.noise_scheduler.timesteps}
+        with torch.no_grad():
+            self.tok0 = self._rgb_tok(np.zeros((224, 224, 3), np.float32))
+
+    def reset(self, i):
+        self.state.pop(i, None); self.ring.pop(i, None)
+
+    @torch.no_grad()
+    def _rgb_tok(self, im01):
+        x = torch.as_tensor(im01, device=self.dev).permute(2, 0, 1)[None]
+        return self.g["rgb"]((x - self.mean) / self.std)
+
+    @torch.no_grad()
+    def _cond(self, i, rgb_u8, depth_m, goal):
+        im = self._sq(rgb_u8).astype(np.float32) / 255.0
+        r = self.ring.setdefault(i, [self.tok0] * self.hist)
+        idx = np.linspace(0, self.hist - 1, self.mem - 1).astype(np.int64)
+        toks = [r[j] for j in idx]
+        cur = self._rgb_tok(im)
+        r.pop(0); r.append(cur)
+        st = self.state.setdefault(i, dict(last=None, n=0)); st["n"] += 1
+        d = self._sq(np.nan_to_num(depth_m.astype(np.float32), posinf=0.0), depth=True)
+        d[(d > 5.0) | (d < 0.1)] = 0.0
+        td = self.g["dep"](torch.as_tensor(d, device=self.dev)[None, None])
+        tokens = torch.cat(toks + [cur, td], dim=1)
+        return self.g["fuse"](tokens, torch.as_tensor(goal, dtype=torch.float32, device=self.dev).view(1, 3))
+
+    def plan(self, envs, rgb, depth, goals, poses, guide="inpaint", sem=None, ground=None, hcam=None, tilts=None, rerank=0):
+        assert guide in ("inpaint", "none"), "split X-NavDP: no VJP guidance"
+        n = len(envs); S = self.S
+        g = np.asarray(goals, np.float32).copy(); nr = np.linalg.norm(g, axis=1, keepdims=True)
+        g = np.where(nr > 25.0, g * 25.0 / np.maximum(nr, 1e-6), g)
+        all_t, vals = [], []
+        for j, i in enumerate(envs):
+            prev = self._prev_prefix(i, poses[j][0], poses[j][1])
+            cond = self._cond(i, rgb[j], depth[j], g[j])
+            t_, v_ = self._sample1(cond, prev, guide)
+            all_t.append(t_); vals.append(v_)
+        all_t = np.stack(all_t); vals = np.stack(vals)
+        out = []
+        for j, i in enumerate(envs):
+            v = vals[j].astype(np.float64); score = (v - v.mean()) / (v.std() + 1e-6)
+            tc = np.zeros(S)
+            if rerank and sem is not None:
+                for s_ in range(S):
+                    P = arc_resample(np.concatenate([np.zeros((1, 2)), all_t[j, s_, :, :2]], 0), 0.1, 3.0)
+                    c = ground.lookup(sem[j], P, hcam[j], tilts[j])
+                    tc[s_] = float(np.mean(np.where(c < 0, 0.4, SEM_COST[np.clip(c, 0, 5)].clip(0, 5))))
+                score = score - 2.0 * tc
+            b = int(np.argmax(score))
+            P = np.concatenate([np.zeros((1, 2)), all_t[j, b, :, :2]], 0)
+            self.state[i]["last"] = body_to_world(P, poses[j][0], poses[j][1])[:, :2]
+            out.append((P, dict(best=b, q=[round(float(x), 3) for x in v], tc=[round(float(x), 3) for x in tc],
+                                guided=int(prev[1] > 0 and guide != "none"))))
+        return out
+
+    @torch.no_grad()
+    def _sample1(self, cond, prev, guide):
+        net, S, dev = self.net, self.S, self.dev
+        pa = torch.as_tensor(prev[0], device=dev)[None].repeat(S, 1, 1)
+        vl = torch.full((S,), int(prev[1]), device=dev)
+        gm = torch.as_tensor(np.array([0.5] * 6 + [0.05] * 2, np.float32), device=dev).view(-1, 1, 1) * float(prev[1] > 0)
+        sch = net.noise_scheduler
+        x = torch.randn((S, 24, 3), device=dev)
+        for k in sch.timesteps[:]:
+            part = "step_base" if k >= net.ft_step else "step_ft"
+            eps = self.g[part](x, self.temb[int(k)], cond)
+            if guide == "inpaint" and k <= self.gstep and prev[1] > 0:
+                prev_t = sch.previous_timestep(k)
+                a_t = sch.alphas_cumprod[k]; a_p = sch.alphas_cumprod[prev_t] if prev_t >= 0 else sch.one
+                b_t, b_p = 1 - a_t, 1 - a_p; ca = a_t / a_p; cb = 1 - ca
+                x0 = sch.step(model_output=eps, timestep=k, sample=x).pred_original_sample
+                w = self.get_prefix_weights(start=0, end=vl, total=24, schedule="exp", device=dev)
+                x0 = x0 + gm * w * (pa - x0)
+                mu = (a_p ** 0.5 * cb / b_t) * x0 + (ca ** 0.5 * b_p / b_t) * x
+                var = torch.clamp((1 - a_p) / (1 - a_t) * cb, min=1e-20)
+                x = mu + var ** 0.5 * torch.randn_like(x) if prev_t >= 0 else mu
+            else:
+                x = sch.step(model_output=eps, timestep=k, sample=x).prev_sample
+        fa = net.smooth_trajectory(x, num_points=25, smooth_factor=0.5, weight=self.wts)
+        pq = net.smooth_cumulative_trajectory(torch.cumsum(x / 4.0, 1), num_points=25, smooth_factor=0.5, weight=self.wts)
+        q = self.g["critic"](pq, cond).reshape(S).cpu().numpy()
+        return torch.cumsum(fa / 4.0, 1).cpu().numpy(), q
+
+
 # ------------------------------------------------------------------------------------------------ OmniVLA-edge / MBRA
 class _Hist:
     """per-env RGB frame history at the planner's own frame spacing (in camera ticks)."""
