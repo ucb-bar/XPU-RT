@@ -168,6 +168,7 @@ typedef struct {
     float *wlive;                   /* k3-rocky serve: the latest wire input (gmpc ih: one request record; emap: pose 16
                                        + depth W x H), NULL = canned inputs; set before the window that may run a job */
     int wlive_set;                  /* a wire input has been staged (until then a job runs on the canned inputs) */
+    float *wsnap;                   /* gmpc ih: the job's copy of wlive (staging of a later window may overwrite wlive) */
     void *em;                       /* vq-integ: emap handle */
     float *emhdr, *emdep;           /* emap: frame headers (16 floats) and depth frames */
     int emW, emH, emnf, emn, emnpts;
@@ -736,12 +737,20 @@ static void gm_ih_plan(mm_model *m, const char *rec, float *nodes, float *u0)
     m->gmseed = in.seed;
 }
 #endif
+/* k3-rocky periodic serve: a live-input job waits until the window holding its virtual start was granted (its inputs
+ * staged); an entry can pass its gate in window k, wait on its predecessor and start in k + 1 (set by the serve) */
+static void (*g_live_wait)(void);
 static void run_gmpc(mm_model *m)
 {
 #ifdef XK_GMPC
     if (m->gsv) { gm_serve_job(m); m->nexec++; return; }
-    if (m->ihreq && m->wlive && m->wlive_set) {   /* k3-rocky serve: the latest request the host staged */
-        gm_ih_plan(m, (const char *)m->wlive, m->gmnodes, m->gmu0);
+    if (m->ihreq && m->wlive) {                    /* k3-rocky serve: the latest request the host staged */
+        if (g_live_wait) g_live_wait();
+    }
+    if (m->ihreq && m->wlive && m->wlive_set) {
+        if (!m->wsnap) m->wsnap = malloc(m->ihrec);
+        memcpy(m->wsnap, m->wlive, m->ihrec);
+        gm_ih_plan(m, (const char *)m->wsnap, m->gmnodes, m->gmu0);
         m->nexec++;
         return;
     }
@@ -772,6 +781,7 @@ static void run_emap(mm_model *m)
 {
 #ifdef XK_EMAP
     const int i = (int)(m->nexec % (uint64_t)m->emnf);
+    if (m->wlive && g_live_wait) g_live_wait();
     const int live = m->wlive && m->wlive_set;     /* k3-rocky serve: the latest frame the host staged */
     const float *h = live ? m->wlive : m->emhdr + 16 * i;
     emap_pose p;
@@ -2658,6 +2668,21 @@ static xw_table **g_pv_tabs;                /* the served tables (one, or the mo
 static int g_pv_ntab, g_pv_modes;
 static int64_t g_pv_wgranted = INT64_MIN;   /* end of the last granted window (virtual ns); none yet */
 
+/* k3-rocky: a live-input job (run_gmpc / run_emap on a wire) whose partition's virtual time is past the last granted
+ * window waits, counted as blocked so that window can end, until the window holding it is granted (inputs staged) */
+static void pv_input_wait(void)
+{
+    pthread_mutex_lock(&g_pv_mu);
+    const int q = t_pv_part;
+    if (pv_now_locked(q) >= g_pv_wgranted) {
+        g_pv_blocked[q]++;
+        pthread_cond_broadcast(&g_pv_cv);
+        while (!g_pv_end && !xw_stopping() && pv_now_locked(q) >= g_pv_wgranted) pv_timedwait(2000000);
+        g_pv_blocked[q]--;
+    }
+    pthread_mutex_unlock(&g_pv_mu);
+}
+
 /* k3-rocky: the mode latch of a virtual-time mode run waits until a window ending past at_v was granted (the host's
  * mode request of that window is applied before the grant) */
 static void hk_pv_latch_wait(void *c, int64_t at_v)
@@ -2720,8 +2745,24 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
             xws_wr(l, (size_t)n);
         }
     }
+    if (g_pv_modes) {                                    /* k3-rocky: the models of non-wire nodes (load records) */
+        for (int t = 0; t < NT; t++)
+            for (int nd = 0; nd < g_pv_tabs[t]->d->nnodes; nd++) {
+                const int mi = g_pv_tabs[t]->node_model[nd];
+                int seen = wire_of[mi] >= 0;
+                for (int t2 = 0; t2 <= t && !seen; t2++)
+                    for (int n2 = 0; n2 < (t2 < t ? g_pv_tabs[t2]->d->nnodes : nd); n2++)
+                        if (g_pv_tabs[t2]->node_model[n2] == mi) seen = 1;
+                if (seen) continue;
+                char l[200];
+                const int n = snprintf(l, sizeof l, "LMODEL %d %s\n", mi, g_models[mi].name);
+                xws_wr(l, (size_t)n);
+            }
+    }
     xws_wr("READY\n", 6);
     pv_job *pj = NULL;
+    struct { uint32_t mi, status; double st, en; } *lj = NULL;   /* mode run: this window's non-wire job completions */
+    int nlj = 0, caplj = 0;
     int npj = 0, cappj = 0;
     pv_rec *recs = NULL;
     int caprecs = 0;
@@ -2791,6 +2832,11 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
             if (x->e == jfirst[ti][ed->job]) jst[ti][ed->job] = x->st;
             if (x->e != jlast[ti][ed->job]) continue;
             const int mi = T->e[x->e].model, w = wire_of[mi];
+            if (w < 0 && g_pv_modes) {
+                if (nlj == caplj) { caplj = caplj ? 2 * caplj : 16; lj = realloc(lj, sizeof *lj * (size_t)caplj); }
+                lj[nlj].mi = (uint32_t)mi; lj[nlj].status = (uint32_t)x->status;
+                lj[nlj].st = jst[ti][ed->job] / 1e6; lj[nlj].en = x->en / 1e6; nlj++;
+            }
             if (w < 0) continue;
             int g;
             if (g_pv_modes || g_sv[w].any) g = (int)wcount[w]++;      /* per wire model, in completion order */
@@ -2811,7 +2857,7 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
             if (x->en > p->en) p->en = x->en;
             if (p->cnt == (g_sv[w].any ? 1 : g_sv[w].nm)) ndone++;
         }
-        const uint32_t hr[4] = {PV_MAGIC, k, (uint32_t)ndone, 0};
+        const uint32_t hr[4] = {PV_MAGIC, k, (uint32_t)ndone, (uint32_t)nlj};   /* h[3]: load records after the wire jobs */
         xws_wr(hr, 16);
         for (int i = 0; i < npj;) {                      /* reply with every wire job completed in this window */
             pv_job *p = &pj[i];
@@ -2830,6 +2876,8 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
                     p->status, tt[0], tt[1], g_models[p->mi].name);
             pj[i] = pj[--npj];
         }
+        for (int i = 0; i < nlj; i++) xws_wr(&lj[i], 24);   /* u32 model, u32 status, f64 start ms, f64 end ms */
+        nlj = 0;
     }
 end:
     pthread_mutex_lock(&g_pv_mu);
@@ -2837,7 +2885,7 @@ end:
     pthread_cond_broadcast(&g_pv_cv);
     pthread_mutex_unlock(&g_pv_mu);
     for (int t = 0; t < NT; t++) { free(jlast[t]); free(jfirst[t]); free(jst[t]); }
-    free(pj); free(recs);
+    free(pj); free(recs); free(lj);
     int64_t vmax = 0;
     for (int q = 0; q < g_pv_npart; q++) if (g_pv_vfrozen[q] > vmax) vmax = g_pv_vfrozen[q];
     fprintf(stderr, "k3mm serve: periodic run ended at v=%.3f ms (latest partition)\n", vmax / 1e6);
@@ -3027,6 +3075,7 @@ int mbpi_mm_main(int argc, char **argv)
         if (g_pv) {
             pv_partitions(tabs, g_pv_ntab);
             if (modes) hk.latch_wait = hk_pv_latch_wait;
+            g_live_wait = pv_input_wait;
             hk.now = hk_pv_now;
             hk.entry_gate = hk_pv_gate;
             hk.entry_done = hk_pv_done;
