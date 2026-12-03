@@ -1212,6 +1212,14 @@ for k in range(S - 1):
         renderer.update(t)
     if DYN is not None and k % max(1, int(round(args.cam_period / dt))) == 0:
         DYN.render()
+        if VIPA and t >= 0.3:      # visibility of each agent in the rendered frame (GT z-depth), warning-time logging
+            _ve = DYN.need_vis((~done).cpu().numpy())
+            if _ve:
+                _vt_ = torch.tensor(_ve); _Rv = quat_R(q[_vt_].float()).cpu().numpy()
+                _cv = (p[_vt_].float() + torch.einsum("nij,j->ni", quat_R(q[_vt_].float()), torch.tensor(_cp, dtype=torch.float32))).cpu().numpy()
+                _Dv = camera_depth()[torch.tensor(_ve, device=camera_rgb().device)].float().cpu().numpy()
+                DYN.visibility(t, _ve, _Dv, uenv.scene["fpv_camera"].data.intrinsic_matrices[0].cpu().numpy(), _cv, _Rv)
+        DYN.corridor(t, p[:, :2].cpu().numpy(), yaw.cpu().numpy(), (~done).cpu().numpy())
     scene.write_data_to_sim(); sim.step(render=False)
     if (k + 1) % sim.cfg.render_interval == 0:
         if args.chase and vid_envs:

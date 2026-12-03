@@ -5,6 +5,12 @@
 
 Arm names are <rung>_h<hz>_v<speed> (tools/mk_dyn_arms.py). An episode is a success when the harness outcome is
 success, no dynamic agent came within the robot footprint (vip_dyn clearance < 0) and t <= cap(v) = 1.6 * goal / v.
+Encounters: warning time W = t_conf_nom - t_vis (t_conf_nom: when the robot's centre would reach the conflict point
+at its commanded speed without reacting; t_vis: first rendered frame at / after the trigger with the agent visible, from
+GT depth). Distance to contact at first sight = v * W - (0.33 + agent radius). An encounter (trail, rep, agent, speed) is
+AVOIDABLE when the median over arms of that distance is >= the measured stopping distance at v (median over safety-layer
+halts in the same runs of the distance walked from the halt onset to rest, measured body vx < 0.05 m/s). Headline success
+counts collisions on avoidable encounters only; unavoidable encounters are reported as their own class.
 Wilson 95 % intervals per cell; paired differences against the cell's speed-matched reference arm (default R0_h10)
 with a 95 % trail-cluster bootstrap. NPU utilisation = modelled plan latency x plan rate.
 """
@@ -45,12 +51,60 @@ def load(files):
                 oc = "late"
             ok = oc == "success" and not any(coll)
             S = (d.get("vip") or {}).get("safety") or {}
-            eps.append(dict(arm=d["arm"], rung=r, hz=hz, v=v, trail=d["trail_seed"], rep=d["rep"], key=(d["trail_seed"], d["rep"]),
+            for a_, en in zip(ag or [], enc):
+                en["W"] = (en["t_conf_nom"] - en["t_vis"]) if en.get("t_vis") is not None and en.get("t_conf_nom") is not None else None
+                en["kind"] = a_["kind"]; en["radius"] = a_["radius"]
+            eps.append(dict(cmd_log=d.get("cmd_log") or [], halt_t=S.get("halt_t") or [], arm=d["arm"], rung=r, hz=hz, v=v, trail=d["trail_seed"], rep=d["rep"], key=(d["trail_seed"], d["rep"]),
                             outcome=oc, success=ok, t=d["t"], prog=d["progress"], coll=coll, kinds=kinds, enc=enc, agents=ag,
                             halts=S.get("halts", 0), halt_s=S.get("halt_s", 0.0), slow_s=S.get("slow_s", 0.0),
                             lat=float(np.median((d.get("vip") or {}).get("lat_applied_ms") or [np.nan])),
                             fear=(d.get("vip") or {}).get("fear_max"), hit=d.get("hit_kind")))
     return eps
+
+
+def stop_dist(eps):
+    """per speed: median distance (m) walked from a safety-layer halt onset to rest (body vx < 0.05), and its time."""
+    out = {}
+    for v in sorted({e["v"] for e in eps}):
+        ds, ts = [], []
+        for e in eps:
+            if e["v"] != v or not e["cmd_log"]:
+                continue
+            cl = np.array(e["cmd_log"], float)
+            for th in e["halt_t"]:
+                k0 = np.searchsorted(cl[:, 0], th)
+                if k0 >= len(cl) or cl[k0, 4] < 0.5 * v:      # only halts from (near) cruise speed
+                    continue
+                k = k0
+                while k < len(cl) and cl[k, 4] >= 0.05:
+                    k += 1
+                if k >= len(cl):
+                    continue
+                seg = cl[k0:k + 1]
+                ds.append(float(np.sum(np.maximum(seg[:-1, 4], 0) * np.diff(seg[:, 0])))); ts.append(float(seg[-1, 0] - th))
+        out[v] = dict(n=len(ds), d=float(np.median(ds)) if ds else 0.5 * v * v / 1.5 + 0.1 * v,
+                      t=float(np.median(ts)) if ts else v / 1.5 + 0.1, measured=bool(ds))
+    return out
+
+
+def classify(eps, SD):
+    """mark each encounter avoidable / unavoidable from the median over arms of the distance to contact at first sight."""
+    grp = collections.defaultdict(list)
+    for e in eps:
+        for j, en in enumerate(e["enc"]):
+            if en.get("fired"):
+                dc = e["v"] * en["W"] - (0.33 + en["radius"]) if en.get("W") is not None else -9.0
+                grp[(e["trail"], e["rep"], j, e["v"])].append(dc)
+    med = {k: float(np.median(v)) for k, v in grp.items()}
+    for e in eps:
+        for j, en in enumerate(e["enc"]):
+            m = med.get((e["trail"], e["rep"], j, e["v"]))
+            en["d_sight_med"] = m
+            en["avoidable"] = bool(m is not None and m >= SD[e["v"]]["d"])
+        e["coll_av"] = [en["coll"] for en in e["enc"] if en.get("avoidable")]
+        e["coll_un"] = [en["coll"] for en in e["enc"] if not en.get("avoidable")]
+        e["success_all"] = e["success"]
+        e["success"] = e["outcome"] == "success" and not any(e["coll_av"])
 
 
 def boot_diff(A, B, keys, nb=4000, seed=0):
@@ -69,13 +123,14 @@ def boot_diff(A, B, keys, nb=4000, seed=0):
 def main():
     out, files = sys.argv[1], sys.argv[2:]
     eps = load(files)
+    SD = stop_dist(eps); classify(eps, SD)
     cells = collections.defaultdict(list)
     for e in eps:
         cells[(e["rung"], e["hz"], e["v"])].append(e)
     rows = []
-    hdr = ("| v m/s | rung | Hz | NPU util | n | success [95 % CI] | diff vs R0@10 [95 % CI] | any coll | person coll | ball-cross coll "
+    hdr = ("| v m/s | rung | Hz | NPU util | n | success [95 % CI] | diff vs R0@10 [95 % CI] | any avoidable coll | person coll (avoidable) | ball-cross coll "
            "| ball-stop coll | min clear person / ball median m | near miss < 0.3 m | safety stops / ep | halt s / ep | fall | timeout+late "
-           "| static obstacle | median t success s |")
+           "| static obstacle | median t success s | success incl. unavoidable | unavoidable coll |")
     rows += [hdr, "|" + "---|" * (hdr.count("|") - 1)]
     J = {}
     for key in sorted(cells, key=lambda k: (k[2], -NPU[k[0]] * k[1] / 1000.0)):
@@ -91,9 +146,9 @@ def main():
         def kc(kind):
             c = t = 0
             for e in E:
-                for kk, cc in zip(e["kinds"], e["coll"]):
-                    if kk == kind:
-                        t += 1; c += cc
+                for kk, en in zip(e["kinds"], e["enc"]):
+                    if kk == kind and en.get("avoidable"):
+                        t += 1; c += en["coll"]
             return f"{c}/{t}"
         mcp = [en["min_clear"] for e in E for kk, en in zip(e["kinds"], e["enc"]) if kk == "pcross" and en["min_clear"] is not None]
         mcb = [en["min_clear"] for e in E for kk, en in zip(e["kinds"], e["enc"]) if kk != "pcross" and en["min_clear"] is not None]
@@ -103,12 +158,13 @@ def main():
         ts = [e["t"] for e in E if e["success"]]
         util = NPU[r] * hz / 1000.0
         rows.append(f"| {v} | {r} | {hz} | {util:.2f} | {n} | {k_ / n:.2f} [{lo:.2f}, {hi:.2f}] | {dtxt} | "
-                    f"{sum(any(e['coll']) for e in E)}/{n} | {kc('pcross')} | {kc('bcross')} | {kc('bstop')} | "
+                    f"{sum(any(e['coll_av']) for e in E)}/{n} | {kc('pcross')} | {kc('bcross')} | {kc('bstop')} | "
                     f"{np.median(mcp) if mcp else float('nan'):.2f} / {np.median(mcb) if mcb else float('nan'):.2f} | {nm}/{len(allmc)} | "
                     f"{np.mean([e['halts'] for e in E]):.1f} | {np.mean([e['halt_s'] for e in E]):.1f} | {oc['fall']} | "
-                    f"{oc['timeout'] + oc['late']} | {oc['obstacle']} | {np.median(ts) if ts else float('nan'):.1f} |")
+                    f"{oc['timeout'] + oc['late']} | {oc['obstacle']} | {np.median(ts) if ts else float('nan'):.1f} | "
+                    f"{sum(e['success_all'] for e in E) / n:.2f} | {sum(sum(e['coll_un']) for e in E)}/{sum(len(e['coll_un']) for e in E)} |")
         J["%s_h%d_v%.1f" % key] = dict(n=n, success=k_, ci=[lo, hi], util=util, diff=dtxt,
-                                       eps=[{kk: vv for kk, vv in e.items() if kk not in ("agents",)} for e in E])
+                                       eps=[{kk: vv for kk, vv in e.items() if kk not in ("agents", "cmd_log")} for e in E])
     # per-encounter collision vs timing (pcross / bcross: tau s; bstop: D m), pooled over speeds, per rung x rate
     enc_rows = ["| kind | timing bin | " + " | ".join(f"{r}@{hz}" for r, hz in sorted({(k[0], k[1]) for k in cells}, key=lambda x: (-NPU[x[0]] * x[1], x)))
                 + " |"]
@@ -131,7 +187,27 @@ def main():
                             t += 1; c += en["coll"]
                 cellv.append(f"{c}/{t}" if t else "-")
             enc_rows.append(f"| {kind} | [{lo_}, {hi_}) | " + " | ".join(cellv) + " |")
-    txt = "\n".join(rows) + "\n\nCollisions per encounter by timing (all speeds pooled; pcross / bcross: tau s before the robot; bstop: rest distance D m)\n\n" + "\n".join(enc_rows) + "\n"
+    wb = [(-99, 0.5), (0.5, 1.0), (1.0, 2.0), (2.0, 99)]
+    w_rows = ["| kind | v | " + " | ".join(f"{r}@{hz}" for r, hz in rh) + " |", "|" + "---|" * (len(rh) + 2)]
+    for kind in ("pcross", "bcross", "bstop"):
+        for v in sorted({k[2] for k in cells}):
+            for lo_, hi_ in wb:
+                cv = []
+                for (r, hz) in rh:
+                    c = t = 0
+                    for e in cells.get((r, hz, v), []):
+                        for en in e["enc"]:
+                            if en.get("kind") == kind and en.get("fired"):
+                                w = en["W"] if en.get("W") is not None else -1.0
+                                if lo_ <= w < hi_:
+                                    t += 1; c += en["coll"]
+                    cv.append(f"{c}/{t}" if t else "-")
+                lab = f"< {hi_}" if lo_ < -9 else (f">= {lo_}" if hi_ > 9 else f"[{lo_}, {hi_})")
+                w_rows.insert(len(w_rows), f"| {kind} | {v} W {lab} s | " + " | ".join(cv) + " |")
+    sd_txt = "; ".join(f"v {v}: stop {SD[v]['d']:.2f} m in {SD[v]['t']:.2f} s (n={SD[v]['n']}{'' if SD[v]['measured'] else ', assumed'})" for v in SD)
+    nav = sum(en.get("avoidable", False) for e in eps for en in e["enc"] if en.get("fired")); nall = sum(1 for e in eps for en in e["enc"] if en.get("fired"))
+    rows.append(f"\nStopping distance from safety-layer halts: {sd_txt}. Avoidable encounters: {nav}/{nall} (episode-arm encounters).")
+    txt = "\n".join(rows) + "\n\nCollisions per encounter by timing (all speeds pooled; pcross / bcross: tau s before the robot; bstop: rest distance D m)\n\n" + "\n".join(enc_rows) + "\n\nCollisions per encounter by warning time W (first sight -> nominal conflict), all encounters\n\n" + "\n".join(w_rows) + "\n"
     open(out + ".md", "w").write(txt)
     json.dump(J, open(out + ".json", "w"), indent=0, default=str)
     print(txt)

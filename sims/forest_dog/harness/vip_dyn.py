@@ -169,6 +169,11 @@ class Dyn:
         self.v_minc = np.full((N, len(agents)), np.nan)
         self.coll = np.zeros((N, len(agents)), bool); self.t_coll = np.full((N, len(agents)), np.nan)
         self.coll_s = np.zeros((N, len(agents)))
+        nA = len(agents)
+        self.t_vis = np.full((N, nA), np.nan)      # first camera frame at / after the fire time with the agent visible
+        self.npts_vis = np.zeros((N, nA), int)     # visible sample points in that frame
+        self.vis_pre = np.zeros((N, nA), bool)     # visible in some frame before the fire time
+        self.t_corr = np.full((N, nA), np.nan)     # first time after fire with the agent centre in the corridor ahead
         self.prims = None
 
     # ---- triggers (call at the control rate with the robot's progress s (N,))
@@ -215,6 +220,61 @@ class Dyn:
                     if not self.coll[i, j]:
                         self.coll[i, j] = True; self.t_coll[i, j] = t
                     self.coll_s[i, j] += dt
+
+    # ---- visibility from the rendered GT z-depth (call at the camera rate)
+    def _samples(self, a, xy, cam):
+        """sample points (n, 3) on the agent's surface facing the camera (env-local world)."""
+        d = np.asarray(cam[:2]) - xy; d = d / max(np.linalg.norm(d), 1e-6)
+        gz = float(np.asarray(self.gz(np.array([xy[0]]), np.array([xy[1]]))).ravel()[0])
+        if a.kind == "pcross":
+            hs = np.arange(0.1, 1.71, 0.2); c = xy + 0.8 * a.radius * d
+            return np.stack([np.full_like(hs, c[0]), np.full_like(hs, c[1]), gz + hs], 1)
+        r = a.radius; c = xy + 0.8 * r * d; nrm = np.array([-d[1], d[0]])
+        pts = [(0, 0), (0.5, 0), (-0.5, 0), (0, 0.5), (0, -0.5)]
+        return np.array([[c[0] + u * r * nrm[0], c[1] + u * r * nrm[1], gz + r + w * r] for u, w in pts])
+
+    def need_vis(self, live):
+        """envs with an agent still to be checked (fired and not yet seen, or not fired and not yet seen before)"""
+        todo = np.isnan(self.t_vis) & (self.fired | ~self.vis_pre)
+        return [int(i) for i in np.nonzero(np.asarray(live, bool) & todo.any(1))[0]]
+
+    def visibility(self, t, envs, depth, K, cpos, cR, need=2, tol=0.25, rmax=15.0):
+        """envs: env ids; depth (n, H, W) GT z-depth numpy; K 3x3; cpos (n, 3) camera positions; cR (n, 3, 3) camera
+        world-convention frame (x fwd, y left, z up) -> world. A sample point is visible when it projects into the
+        image within rmax and the GT depth there is not more than tol in front of it (unoccluded). The agent is visible
+        when >= need of its sample points are (pedestrian 9 points from 0.1 to 1.7 m height, ball 5 points)."""
+        H, W = depth.shape[1:]
+        fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
+        for jj, i in enumerate(envs):
+            for j, a in enumerate(self.ag):
+                if not np.isnan(self.t_vis[i, j]) or (not self.fired[i, j] and self.vis_pre[i, j]):
+                    continue
+                xy = self.agent_xy(j)[i]
+                P = self._samples(a, xy, cpos[jj])
+                q = (P - cpos[jj]) @ cR[jj]                    # camera frame: x fwd, y left, z up
+                x = q[:, 0]; ok = (x > 0.1) & (x < rmax)
+                u = np.round(cx - fx * q[:, 1] / np.maximum(x, 1e-6)).astype(int)
+                v = np.round(cy - fy * q[:, 2] / np.maximum(x, 1e-6)).astype(int)
+                ok &= (u >= 0) & (u < W) & (v >= 0) & (v < H)
+                nv = 0
+                for k in np.nonzero(ok)[0]:
+                    dz = depth[jj, v[k], u[k]]
+                    if not np.isfinite(dz) or dz <= 0 or dz > x[k] - tol:
+                        nv += 1
+                if nv >= need:
+                    if self.fired[i, j]:
+                        self.t_vis[i, j] = t; self.npts_vis[i, j] = nv
+                    else:
+                        self.vis_pre[i, j] = True
+
+    def corridor(self, t, pxy, yaw, live, half=0.45, xmax=6.0):
+        for j, a in enumerate(self.ag):
+            xy = self.agent_xy(j)
+            for i in np.nonzero(np.asarray(live, bool) & self.fired[:, j] & np.isnan(self.t_corr[:, j]))[0]:
+                c, s_ = math.cos(yaw[i]), math.sin(yaw[i]); dx, dy = xy[i] - pxy[i]
+                xb, yb = c * dx + s_ * dy, -s_ * dx + c * dy
+                if 0.0 < xb < xmax and abs(yb) < half + a.radius:
+                    self.t_corr[i, j] = t
 
     # ---- rendering of the balls (after the scene exists)
     def build_render(self, stage, env_paths):
@@ -263,5 +323,7 @@ class Dyn:
         f = lambda x: None if not np.isfinite(x) else round(float(x), 3)
         return [dict(fired=bool(self.fired[i, j]), t_fire=f(self.t_fire[i, j]), s_fire=f(self.s_fire[i, j]),
                      min_clear=f(self.minc[i, j]), t_min=f(self.t_minc[i, j]), v_at_min=f(self.v_minc[i, j]),
-                     coll=bool(self.coll[i, j]), t_coll=f(self.t_coll[i, j]), coll_s=round(float(self.coll_s[i, j]), 3))
+                     coll=bool(self.coll[i, j]), t_coll=f(self.t_coll[i, j]), coll_s=round(float(self.coll_s[i, j]), 3),
+                     t_vis=f(self.t_vis[i, j]), npts_vis=int(self.npts_vis[i, j]), vis_pre=bool(self.vis_pre[i, j]),
+                     t_corr=f(self.t_corr[i, j]), t_conf_nom=f(self.t_fire[i, j] + self.ag[j].T + (self.ag[j].tau if self.ag[j].kind != "bstop" else self.ag[j].D / max(self.v[i], 1e-6))))
                 for j in range(len(self.ag))]
