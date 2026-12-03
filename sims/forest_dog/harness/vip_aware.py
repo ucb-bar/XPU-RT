@@ -14,7 +14,8 @@ Two layers, each optional per arm (arm key "aware"), both on the CPU:
      capture time stamp of each detection (latency-compensated);
    - time-to-collision gate at the control rate: for candidate forward speeds f x v (f in speeds), the robot is moved
      along the path the follower is tracking (speed ramp at accel from the measured speed), each confirmed track along
-     its constant-velocity prediction with radius 0.25 + min(r_cap, sig_k * (sigma_p + sigma_v * tau)) over horizon s;
+     its constant-velocity prediction with radius 0.25 + min(r_cap, sig_k * (sigma_p + sigma_v * tau)) over horizon s
+     (gate v2: a track whose speed is below max(v_static, 2 sigma_v) is held static with radius 0.25 + min(r_cap, sigma_p));
      a candidate conflicts when the footprint clearance (Go1 0.66 x 0.30 m) drops below margin_on. The largest
      conflict-free f is the speed limit; a higher f is taken back only after it has been free with margin_off for
      hold_up s (hysteresis); no conflict-free candidate -> stop (forward speed 0, the planner's yaw rate kept).
@@ -51,7 +52,7 @@ DEF = dict(gate="ttc", follow="vip", det="yolov8n@320", conf=0.25, det_hz=10.0, 
            q_acc=1.5, conf_hits=2, coast_in=0.5, coast_out=1.2, assoc_m=1.0, body_off=0.15, h_person=1.75,
            # TTC gate
            horizon=3.0, tau_step=0.1, speeds=[1.0, 0.6, 0.3, 0.0], accel=1.3, margin_on=0.20, margin_off=0.35,
-           hold_up=0.4, sig_k=1.0, r_cap=0.5,
+           hold_up=0.4, sig_k=1.0, r_cap=0.3, static_test=1, v_static=0.3,
            # obstacle-aware follower
            cell=0.1, stride=6, h_min=0.10, obs_mode="vert", vgap=2, v_min=0.03, r_max=2.5, min_span=0.12, react_m=2.1, far_f=1.0, clear_min=1.0, mem_s=4.0, tube_m=0.30, look_m=3.0, blend_m=0.8,
            offsets=[0.0, 0.25, -0.25, 0.5, -0.5])
@@ -299,8 +300,13 @@ class Aware:
             PX = []
             for tr, x, P in tracks:
                 sp = math.sqrt(max(0.0, 0.5 * (P[0, 0] + P[1, 1]))); sv = math.sqrt(max(0.0, 0.5 * (P[2, 2] + P[3, 3])))
-                r = PERSON_R + np.minimum(s["r_cap"], s["sig_k"] * (sp + sv * taus))
-                PX.append((x[0] + x[2] * taus, x[1] + x[3] * taus, r))
+                spd = math.hypot(x[2], x[3])
+                if s["static_test"] and spd < max(s["v_static"], 2.0 * sv):      # not significantly moving: static
+                    r = PERSON_R + np.full_like(taus, min(s["r_cap"], s["sig_k"] * sp))
+                    PX.append((np.full_like(taus, x[0]), np.full_like(taus, x[1]), r))
+                else:
+                    r = PERSON_R + np.minimum(s["r_cap"], s["sig_k"] * (sp + sv * taus))
+                    PX.append((x[0] + x[2] * taus, x[1] + x[3] * taus, r))
             for f in s["speeds"]:
                 dist = speed_profile(max(0.0, v_meas), f * vn, s["accel"], taus)
                 k = np.clip(np.searchsorted(ss, dist), 0, len(ss) - 1)
