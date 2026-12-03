@@ -11,7 +11,7 @@ stopping distance at v (median distance from a baseline-gate halt onset at cruis
 False stop: a stop onset (forward speed limit 0 from the person gate or the obstacle follower) with no dynamic agent's
 closest approach to the robot within [onset - 1 s, onset + 3 s].
 Paired differences: success against the speed-matched baseline B_R2_n320_d10_L0 on common (trail, rep), 95 % trail-
-cluster bootstrap. Utilisation (modelled): NPU = (plan ms x 10 Hz + detector ms x detector Hz) / 1000; CPU = measured
+cluster bootstrap. Utilisation (modelled): NPU = (plan ms x 10 Hz + detector ms x detector Hz) / 1000, detector ms n320 0.565 measured, n640 / s640 / m640 ESTIMATES (GFLOPs-scaled); CPU = measured
 host Python ms per call of the aware layers x their call rates / 1000 (one core).
 """
 import collections, json, math, os, re, sys
@@ -72,6 +72,25 @@ def util(cell):
     return (RUNG_MS[r] * 10 + DET_MS[det] * hz) / 1000.0
 
 
+# Combined VENTUNO Q NPU budget (planning cap 0.91), per speed: navigation at max(10, 12.5 v) Hz with the rung's in-walker
+# cost (R2 36.3 ms measured in-walker; R3 27.2 x 1.08 assumed walker overhead = 29.4 ms), support net 16.0 ms at 10 v Hz,
+# DiffuseLoco student 0.85 ms at 50 Hz (case-study mk_tables costs), person detector at its rate with in-walker cost:
+# YOLOv8n@320 1.2 ms (walker profile, measured); n640 / s640 / m640 ESTIMATES scaled by GFLOPs from it (4.75 / 15.6 / 43.1 ms).
+CAP = 0.91
+NAV_WALK = {"R2": 36.3, "R3": 29.4}
+DET_WALK = {"n320": 1.2, "n640": 4.75, "s640": 15.6, "m640": 43.1}
+DET_EST = {"n320": "", "n640": " (est.)", "s640": " (est.)", "m640": " (est.)"}
+
+
+def u_combined(cell, v):
+    st, r, det, hz, lat = cell
+    nav_hz = max(10.0, 12.5 * v)
+    dhz, d = (10, "n320") if st in ("B", "F") else (hz, det)
+    parts = dict(nav=NAV_WALK[r] * nav_hz / 1000.0, support=16.0 * 10.0 * v / 1000.0, student=0.85 * 50 / 1000.0,
+                 det=DET_WALK[d] * dhz / 1000.0)
+    return sum(parts.values()), parts
+
+
 def cpu_ms_per_s(E):
     """measured host ms per second of robot time, mean over episodes (one core)."""
     out = []
@@ -130,7 +149,7 @@ def main():
                     dd_.append(tdet - tv)
             ve_ += [x[3] for x in A.get("verr") or []]
         u = util(key[:5]); cpu = cpu_ms_per_s(E)
-        rows.append(f"| {v} | {st}_{r}_{det}_d{hz}_L{lat} | {u:.3f} | {cpu:.1f} | {n} | {k_ / n:.2f} [{lo:.2f}, {hi:.2f}] | {dtxt} | "
+        rows.append(f"| {v} | {st}_{r}_{det}_d{hz}_L{lat}{DET_EST[det] if st in ('T', 'A') else ''} | {u:.3f} | {cpu:.1f} | {n} | {k_ / n:.2f} [{lo:.2f}, {hi:.2f}] | {dtxt} | "
                     f"{sum(any(e['coll_av']) for e in E)}/{n} | {pc[0]}/{pc[1]} | {bc[0]}/{bc[1]} | {sc[0]}/{sc[1]} | "
                     f"{np.mean([len(e['stops']) for e in E]):.1f} | {np.mean([e['fstops'] for e in E]):.1f} | "
                     f"{np.mean([e['halt_s'] for e in E]):.1f} | {oc['timeout'] + oc['late']} | {oc['fall']} | {oc['obstacle']} | "
@@ -163,11 +182,20 @@ def main():
                 cv.append(f"{c}/{t}" if t else "-")
             lab = f"< {hi_}" if lo_ < -9 else (f">= {lo_}" if hi_ > 9 else f"[{lo_}, {hi_})")
             w_rows.append(f"| {kind} | W {lab} s | " + " | ".join(cv) + " |")
+    brows = ["| v | arm | detector | NPU util as simulated | NPU util combined (nav + support + student + det) | det share | within cap 0.91 |",
+             "|---|---|---|---|---|---|---|"]
+    for key in sorted(cells, key=order):
+        st, r, det, hz, lat, v = key
+        u, P = u_combined(key[:5], v)
+        dl = "n320 @ 10 Hz (plan rate)" if st in ("B", "F") else f"{det}{DET_EST[det]} @ {hz} Hz"
+        brows.append(f"| {v} | {st}_{r}_{det}_d{hz}_L{lat} | {dl} | {util(key[:5]):.3f} | {u:.3f} | {P['det']:.3f} | {'yes' if u <= CAP else 'NO'} |")
     sd_txt = "; ".join(f"v {v}: {SD[v]['d']:.2f} m in {SD[v]['t']:.2f} s (n={SD[v]['n']}{'' if SD[v]['measured'] else ', assumed'})" for v in SD)
     nav = sum(en.get("avoidable", False) for e in eps for en in e["enc"] if en.get("fired"))
     nall = sum(1 for e in eps for en in e["enc"] if en.get("fired"))
     txt = ("\n".join(rows) + f"\n\nStopping distance (baseline-gate halts): {sd_txt}. Avoidable encounters: {nav}/{nall}.\n\n"
-           "Collisions per encounter by warning time W (all encounters, speeds pooled)\n\n" + "\n".join(w_rows) + "\n")
+           "Collisions per encounter by warning time W (all encounters, speeds pooled)\n\n" + "\n".join(w_rows) + "\n\n"
+           "Combined VENTUNO Q NPU budget (modelled; navigation speed-scaled max(10, 12.5 v) Hz, support 10 v Hz, student 50 Hz; "
+           "detector costs for n640 / s640 / m640 are ESTIMATES)\n\n" + "\n".join(brows) + "\n")
     open(out + ".md", "w").write(txt)
     json.dump(dict(cells=J, stop=SD), open(out + ".json", "w"), indent=0, default=str)
     print(txt)

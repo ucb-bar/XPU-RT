@@ -53,8 +53,8 @@ DEF = dict(gate="ttc", follow="vip", det="yolov8n@320", conf=0.25, det_hz=10.0, 
            horizon=3.0, tau_step=0.1, speeds=[1.0, 0.6, 0.3, 0.0], accel=1.3, margin_on=0.20, margin_off=0.35,
            hold_up=0.4, sig_k=1.0, r_cap=0.5,
            # obstacle-aware follower
-           cell=0.1, stride=6, h_min=0.10, obs_mode="vert", vgap=2, v_min=0.03, r_max=2.5, min_span=0.12, react_m=2.1, far_f=1.0, clear_min=1.0, mem_s=4.0, tube_m=0.32, look_m=3.0, blend_m=0.8,
-           offsets=[0.0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0])
+           cell=0.1, stride=6, h_min=0.10, obs_mode="vert", vgap=2, v_min=0.03, r_max=2.5, min_span=0.12, react_m=2.1, far_f=1.0, clear_min=1.0, mem_s=4.0, tube_m=0.30, look_m=3.0, blend_m=0.8,
+           offsets=[0.0, 0.25, -0.25, 0.5, -0.5])
 
 
 def foot_clear(px, py, yaw, ax, ay, r):
