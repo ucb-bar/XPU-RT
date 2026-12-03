@@ -6,12 +6,39 @@
                   control periods), sets joint targets.
 Skill rule (Stage 3 freeze): stand if vx < 0.05 and |wz| < 0.10; turn if vx < 0.30; curve if |wz| > 0.40; else trot.
 The student gets goal (vx, wz, code) with code 0 for stand and 2 for the trot family (walk, code 1, is not used here).
+kind "fast" (loco-fast, 2026-12-02): a loco-fast DiffuseLoco-method student (blind, obs 45, trained to 3.0 m/s with the
+GO-M8010-6 torque-speed envelope); no skill clamp: vx clamped to FAST_VX, wz to FAST_WZ, code 0 / 2 by the stand rule;
+ft3 students run the explicit 2-pass DDPM chain ts (1, 0) of the dg5ft3 export (FastStudent).
 """
 import math, time, torch
 import policies as P
 import go1_isaac as G
 
 NAMES = list(P.SKILLS)
+FAST_VX, FAST_WZ = (0.0, 3.0), (-1.0, 1.0)
+
+
+class FastStudent:
+    """policies.Student with an explicit DDPM chain (ts) instead of the trailing schedule (ft3: ts = (1, 0))."""
+    def __init__(self, ckpt, repo, device="cuda:0", seed=0, ts=(1, 0)):
+        self.s = P.Student(ckpt, repo, device=device, seed=seed); self.ts = list(ts) if ts else None
+        if self.ts: self.s.predict = self._predict_ts
+
+    @torch.no_grad()
+    def _predict_ts(self, obs_hist):
+        S = self.s; cond = obs_hist.to(S.device) * S.o_scale + S.o_off; ac = S.sched.ac
+        x = torch.randn((cond.shape[0], S.T, S.Da), device=S.device, generator=S.gen)
+        for i, t in enumerate(self.ts):
+            p = self.ts[i + 1] if i + 1 < len(self.ts) else -1
+            eps = S.model(x, torch.tensor(t, device=S.device), cond)
+            a_t = float(ac[t]); a_p = float(ac[p]) if p >= 0 else 1.0; b_t, b_p = 1 - a_t, 1 - a_p; ca = a_t / a_p; cb = 1 - ca
+            x0 = ((x - b_t ** 0.5 * eps) / a_t ** 0.5).clamp(-1.0, 1.0)
+            x = (a_p ** 0.5 * cb / b_t) * x0 + (ca ** 0.5 * b_p / b_t) * x
+            if p >= 0: x = x + max(b_p / b_t * cb, 1e-20) ** 0.5 * torch.randn(x.shape, generator=S.gen, device=S.device)
+        return (x - S.a_off) / S.a_scale
+
+    def act(self, o):
+        return self.s.act(o)
 
 
 def skill_of(vx, wz):
@@ -29,12 +56,13 @@ def clamp_cmd(vx, wz, s):
 
 
 class Loco:
-    def __init__(self, rob, N, kinds, delays, teachers=None, student=None, pdev="cuda:0", seed=0):
+    def __init__(self, rob, N, kinds, delays, teachers=None, student=None, pdev="cuda:0", seed=0, fast=None):
         self.rob, self.N, self.pdev = rob, N, pdev
         self.ctl = G.Go1Ctl(rob, N, noise=True, seed=seed)
         self.kind = kinds; self.T = teachers or {}; self.S = student
         self.m_st = torch.tensor([k == "student" for k in kinds], device=pdev)
         self.m_te = torch.tensor([k == "teacher" for k in kinds], device=pdev)
+        self.m_fa = torch.tensor([k == "fast" for k in kinds], device=pdev); self.F = fast
         self.dl = torch.tensor(list(delays), device=pdev); self.abuf = torch.zeros(N, int(max(delays)) + 1, 12, device=pdev)
         self.code = torch.tensor([P.SKILLS[n]["code"] for n in NAMES], device=pdev)
         self.t_ep = torch.zeros(N, device=pdev); self.lat = []; self.skill = torch.zeros(N, dtype=torch.long, device=pdev)
@@ -43,7 +71,10 @@ class Loco:
 
     def step(self, vx, wz, dt=0.02, live=None):
         vx = vx.to(self.pdev).float(); wz = wz.to(self.pdev).float()
+        vx0, wz0 = vx, wz
         s = skill_of(vx, wz); vx, wz = clamp_cmd(vx, wz, s)
+        if self.m_fa.any():          # fast student: no per-skill clamp
+            vx = torch.where(self.m_fa, vx0.clamp(*FAST_VX), vx); wz = torch.where(self.m_fa, wz0.clamp(*FAST_WZ), wz)
         self.skill = s; self.cmd = torch.stack([vx, wz], -1)
         prop = self.ctl.prop().to(self.pdev)
         act = torch.zeros(self.N, 12, device=self.pdev)
@@ -54,6 +85,10 @@ class Loco:
             if str(self.pdev) != "cpu": torch.cuda.synchronize()
             self.lat.append(time.perf_counter() - t0)
             act = torch.where(self.m_st[:, None], a_s, act)
+        if self.m_fa.any():
+            code_f = torch.where((vx < 0.05) & (wz.abs() < 0.10), 0.0, 2.0)
+            a_f = self.F.act(P.student_obs(prop, self.cmd, code_f))
+            act = torch.where(self.m_fa[:, None], a_f, act)
         if self.m_te.any():
             for i, n in enumerate(NAMES):
                 m = self.m_te & (s == i)
