@@ -12,7 +12,9 @@
  *                                                                                         f64 plan_ms (board wall clock)
  *   op 4 SHIFT  u32 h, i32 k, f32 nodes[(hnode+1)*12]                                  -> f32 nodes
  *   op 5 CLOSE  u32 h                                                                   -> (empty)
- * status: py_plan's return (0 ok), -1 bad request. Diagnostics go to stderr. */
+ * status: py_plan's return (0 ok), -1 bad request. Diagnostics go to stderr, and per PLAN one trace line (board
+ * CLOCK_MONOTONIC ms, the plan's t0, the server's CPU list), for sims/loco_hybrid/tools/plot_loco_gantt.py:
+ *   K3LOCOTRACE svc=mpc pid=P st_ms=S en_ms=E t=T0 cpus=C cfg=N_H_D */
 #define _GNU_SOURCE 1
 #include <stdint.h>
 #include <stdio.h>
@@ -32,7 +34,7 @@ void py_shift(void *g, float *nodes, int k);
 #define NSTATE 37
 #define MAXH 16
 
-static struct { void *g; int K, map_n; } H[MAXH];
+static struct { void *g; int K, map_n, N, Hs; } H[MAXH];
 
 static int rd(void *p, size_t n)
 {
@@ -95,7 +97,7 @@ int main(void)
             for (h = 0; h < MAXH && H[h].g; h++) ;
             void *g = h < MAXH ? py_open2(a[0], a[1], a[2], a[3], a[4], a[5], a[6], f) : NULL;
             if (!g) { reply(seq, op, -1, NULL, 0); continue; }
-            H[h].g = g; H[h].K = (a[2] + 1) * 12; H[h].map_n = a[5];
+            H[h].g = g; H[h].K = (a[2] + 1) * 12; H[h].map_n = a[5]; H[h].N = a[0]; H[h].Hs = a[1];
             fprintf(stderr, "gmpc_serve: open h=%u N=%d H=%d hnode=%d nd=%d nsub=%d map_n=%d threads=%d pin=%s\n", h, a[0], a[1], a[2],
                     a[3], a[4], a[5], a[6], getenv("GMPC_CPU_PIN") ? getenv("GMPC_CPU_PIN") : "-");
             reply(seq, op, 0, &h, 4);
@@ -113,6 +115,9 @@ int main(void)
             const int r = py_plan(H[h].g, st, patch, c[0], c[1], c[2], c[3], c[4], c[5], seed, nd, nodes, u0, info);
             const double ms = now_ms() - t0;
             memcpy(info + 4, &ms, 8);
+            const char *pin = getenv("GMPC_CPU_PIN");
+            fprintf(stderr, "K3LOCOTRACE svc=mpc pid=%d st_ms=%.3f en_ms=%.3f t=%.3f cpus=%s cfg=N%d_H%d_D%d\n", (int)getpid(), t0, t0 + ms, c[5],
+                    pin ? pin : "-", H[h].N, H[h].Hs, nd);
             reply(seq, op, r, out, 4u * (K + 16) + 8);
         } else if (op == 4) {                           /* SHIFT */
             if (handle(buf, n, &h) || n != 8 + 4u * H[h].K) { reply(seq, op, -1, NULL, 0); continue; }

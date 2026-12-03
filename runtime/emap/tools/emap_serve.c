@@ -12,7 +12,8 @@
  *   op 3 UPDATE u32 h, f32 base[3] cam_t[3] cam_R[9] fallback, f32 depth[W*H]  -> f64 cx cy, i32 npts, f64 board ms
  *   op 6 STATE  u32 h                                                          -> f32 h[n*n] var[n*n], f64 cx cy
  *   op 5 CLOSE  u32 h
- * status 0 ok, -1 bad request. */
+ * status 0 ok, -1 bad request. Per UPDATE one trace line on stderr (board CLOCK_MONOTONIC ms, CPU list), for
+ * sims/loco_hybrid/tools/plot_loco_gantt.py:  K3LOCOTRACE svc=map pid=P st_ms=S en_ms=E cpus=C */
 #define _GNU_SOURCE 1
 #include <pthread.h>
 #include <stdint.h>
@@ -107,6 +108,8 @@ __attribute__((noinline)) static int serve_loop(void)
             const int r = emap_update(M[h].m, &p, &o);
             const double ms = emap_now_ms() - t0;
             M[h].cx = o.cx; M[h].cy = o.cy;
+            fprintf(stderr, "K3LOCOTRACE svc=map pid=%d st_ms=%.3f en_ms=%.3f cpus=%s\n", (int)getpid(), t0, t0 + ms,
+                    getenv("EMAP_CPUS") ? getenv("EMAP_CPUS") : "-");
             char *q = out;
             memcpy(q, &o.cx, 8); memcpy(q + 8, &o.cy, 8); memcpy(q + 16, &o.npts, 4); memcpy(q + 20, &ms, 8);
             reply(seq, op, r, out, 28);
