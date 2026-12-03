@@ -204,6 +204,41 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
 #pragma omp master
         ts[2] = emap_now_ms();
         /* maps: separable windows, rows then columns (clamped = SAME padding with +-inf) */
+#ifdef EMAP_RVV
+        /* k1-envelope: the same windows with the cell index innermost (vectorisable); every cell's max / min runs over
+         * the same elements in the same order as below, so the maps are bit-identical */
+#pragma omp for schedule(static)
+        for (int iy = 0; iy < n; iy++) {
+            const float *f = C->filled + iy * n;
+            float *A = C->t0 + iy * n, *Bm = C->t1 + iy * n, *Dm = C->t2 + iy * n;
+            for (int ix = 0; ix < n; ix++) { A[ix] = -INFINITY; Bm[ix] = -INFINITY; Dm[ix] = INFINITY; }
+            for (int dx = -kf; dx <= kf; dx++) {
+                const int i0 = dx < 0 ? -dx : 0, i1 = dx > 0 ? n - dx : n;
+                for (int ix = i0; ix < i1; ix++) A[ix] = fmaxf_(A[ix], f[ix + dx]);
+            }
+            for (int dx = -ke; dx <= ke; dx++) {
+                const int i0 = dx < 0 ? -dx : 0, i1 = dx > 0 ? n - dx : n;
+                for (int ix = i0; ix < i1; ix++) { Bm[ix] = fmaxf_(Bm[ix], f[ix + dx]); Dm[ix] = fminf_(Dm[ix], f[ix + dx]); }
+            }
+        }
+#pragma omp for schedule(static)
+        for (int iy = 0; iy < n; iy++) {
+            int y0 = iy - kf < 0 ? 0 : iy - kf, y1 = iy + kf >= n ? n - 1 : iy + kf;
+            int e0 = iy - ke < 0 ? 0 : iy - ke, e1 = iy + ke >= n ? n - 1 : iy + ke;
+            float a[n], b[n], d[n];
+            for (int ix = 0; ix < n; ix++) { a[ix] = -INFINITY; b[ix] = -INFINITY; d[ix] = INFINITY; }
+            for (int y = y0; y <= y1; y++) { const float *t = C->t0 + y * n; for (int ix = 0; ix < n; ix++) a[ix] = fmaxf_(a[ix], t[ix]); }
+            for (int y = e0; y <= e1; y++) {
+                const float *t1 = C->t1 + y * n, *t2 = C->t2 + y * n;
+                for (int ix = 0; ix < n; ix++) { b[ix] = fmaxf_(b[ix], t1[ix]); d[ix] = fminf_(d[ix], t2[ix]); }
+            }
+            for (int ix = 0; ix < n; ix++) {
+                const int i = iy * n + ix;
+                float edge = (b[ix] - d[ix]) > 0.04f ? 1.0f : 0.0f, hole = C->filled[i] < a[ix] - 0.15f ? 2.0f : 0.0f;
+                C->fmax[i] = a[ix]; C->cost[i] = edge > hole ? edge : hole;
+            }
+        }
+#else
 #pragma omp for schedule(static)
         for (int iy = 0; iy < n; iy++) {
             const float *f = C->filled + iy * n;
@@ -229,6 +264,7 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
                 C->fmax[i] = a; C->cost[i] = edge > hole ? edge : hole;
             }
         }
+#endif
     }
     C->cur ^= 1;
     double t4 = emap_now_ms();
