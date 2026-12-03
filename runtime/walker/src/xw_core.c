@@ -142,6 +142,7 @@ typedef struct {
                                                         sent_edge: within safety / 2 of it (the wake and the timeout
                                                         crossed: a race at the timeout, not a lost wake) */
     int64_t lost_sent_max_ns;                       /* longest time a sent wake went unanswered before the timeout */
+    int64_t lost_edge_max_ns;                       /* the same for sent_edge (< safety / 2) */
     double cpu_ms;
 } xw_cnt;
 
@@ -427,8 +428,10 @@ static void wait_done(xw_table *T, xw_walker *me, int e, uint32_t need)
                 else if (ws == need && tto - wns >= G->safety_ns / 2) {
                     me->cnt.lost_sent++;
                     if (tto - wns > me->cnt.lost_sent_max_ns) me->cnt.lost_sent_max_ns = tto - wns;
-                } else
+                } else {
                     me->cnt.lost_sent_edge++;
+                    if (ws == need && tto - wns > me->cnt.lost_edge_max_ns) me->cnt.lost_edge_max_ns = tto - wns;
+                }
             }
         }
     }
@@ -762,9 +765,10 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                    c->cpu_ms);
             if (c->lost_suspect)
                 printf("MMWAKE hart=%d lane=%d lost_wake_suspects=%llu late=%llu sent_edge=%llu sent=%llu "
-                       "sent_max_us=%lld\n", g_w[h].hart, g_w[h].lane, (unsigned long long)c->lost_suspect,
+                       "sent_max_us=%lld sent_edge_max_us=%lld\n", g_w[h].hart, g_w[h].lane, (unsigned long long)c->lost_suspect,
                        (unsigned long long)c->lost_late, (unsigned long long)c->lost_sent_edge,
-                       (unsigned long long)c->lost_sent, (long long)(c->lost_sent_max_ns / 1000));
+                       (unsigned long long)c->lost_sent, (long long)(c->lost_sent_max_ns / 1000),
+                       (long long)(c->lost_edge_max_ns / 1000));
             memset(&g_w[h].cnt, 0, sizeof g_w[h].cnt);
         }
     }
