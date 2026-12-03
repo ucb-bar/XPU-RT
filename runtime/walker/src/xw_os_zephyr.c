@@ -23,7 +23,11 @@
 #define CONFIG_XW_STACK_SIZE 16384
 #endif
 #ifndef XW_OS_MAX_THREADS
+#ifdef CONFIG_XW_MAX_THREADS
+#define XW_OS_MAX_THREADS CONFIG_XW_MAX_THREADS     /* walker slots 0 .. N-1 (FireSim: harts 0-3, no lanes) */
+#else
 #define XW_OS_MAX_THREADS 40            /* XW_MAXW */
+#endif
 #endif
 #define XW_LOT 64
 
@@ -154,6 +158,9 @@ void xw_os_wake32(_Atomic uint32_t *w)
     k_condvar_broadcast(&lot[b].c);
     k_mutex_unlock(&lot[b].m);
 }
+
+unsigned long xw_os_irq_lock(void) { return (unsigned long)arch_irq_lock(); }
+void xw_os_irq_unlock(unsigned long key) { arch_irq_unlock((unsigned int)key); }
 
 void *xw_os_calloc(size_t n, size_t sz)
 {
