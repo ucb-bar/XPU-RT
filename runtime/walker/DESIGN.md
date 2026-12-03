@@ -191,7 +191,9 @@ platforms keep the old default, off).
   would make a later entry of a lower class on the same list start after its latest start (`st + dur > base + prot`,
   with `prot` = min over those entries, up to one hyperperiod ahead, of `dl - rem` minus the planned durations of the
   lower-class entries in between; a mode run assumes the same table in the next epoch). A protected job is dropped
-  only once its deadline has passed before it starts (a stale output).
+  only once its deadline has passed before it starts (a stale output). A sheddable root entry that these rules would
+  drop at its gate is dropped as soon as the walker reaches it, without waiting for the gate (an infeasible table's
+  gates past the deadline must not hold the list; the rules can only give the same answer later).
 - A dropped job's later entries are skipped (status 1), as before. Every shed record has status 2 in the trace; a
   `SHED table=... node=... class=... shed_jobs=... shed_protect=...` line per node follows each RESULT line
   (`shed_protect`: the jobs shed to protect a lower-class entry).

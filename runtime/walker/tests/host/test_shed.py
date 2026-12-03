@@ -12,7 +12,9 @@ Checks:
     navigation jobs, navigation completes at least 40 % of its jobs and every completed one on time (the 1.6x cost
     error is in every group, so the protection bound, computed from the plan, cannot save all of them); the SHED lines
     match the trace;
-  - --shed 0: the overload cascades (student deadline misses).
+  - --shed 0: the overload cascades (student deadline misses);
+  - an infeasible plan (a navigation gate past the hyperperiod, after the student in the list): the navigation job is
+    shed when the walker reaches it, not at its gate, and the student neither misses nor is shed.
   python3 tests/host/test_shed.py BUILD/xwsynth_host WORKDIR"""
 import csv
 import os
@@ -125,7 +127,24 @@ for m in re.finditer(r"^SHED table=\S+ node=(\S+) class=-?\d+ shed_jobs=(\d+) sh
         fails.append(f"SHED line {m[1]} vs trace {k}")
 if not prot:
     fails.append("no job shed to protect a lower-class entry")
-print(f"shed: planned U {planned:.2f}, real U {real:.2f}")
+# infeasible plan (as the over-cap hard-smoke R0 20 Hz table): a navigation job gated at 55 ms of a 40 ms hyperperiod,
+# after the student's last entry in the list. The shed rules drop it when the walker reaches it, not at its gate, so
+# the next epoch's student is not held behind it (it would start 15 ms late, past its 10 ms deadline).
+E2 = [xt.Entry(id=k, node="stu", inst=k, group=0, job=k, u0=0, u1=1, start=10.0 * k, dur=0.2, rem=0.2, rel=10.0 * k,
+               dl=10.0 * k + 10.0, root=True, cpus=[0], preds=[(k - 1, 0)] if k else [(3, 1)]) for k in range(4)]
+E2.append(xt.Entry(id=4, node="nav", inst=0, group=0, job=4, u0=0, u1=1, start=55.0, dur=2.0, rem=2.0, rel=0.0, dl=40.0,
+                   root=True, cpus=[0], preds=[(4, 1)]))
+xt.write_table(f"{W}/late.txt", 40.0, 20, 2, 0.0, [("stu", "stu", 10.0, 10.0), ("nav", "nav", 40.0, 40.0)], 5, E2,
+               comment="test_shed: infeasible plan, a gate past the hyperperiod")
+T = xt.read_table(f"{W}/late.txt")
+outl, rowsl = run(f"{W}/late.txt", "--shed", "1", "--shed-class", "stu:0")
+nl = per_node(rowsl)
+if nl["stu"]["shed"] or nl["stu"]["miss"] or nl["nav"]["shed"] != nl["nav"]["jobs"]:
+    fails.append(f"infeasible plan: {nl}")
+late = [int(r["start_ns"]) - int(r["t0_ns"]) - (int(r["epoch"]) * 40 + 55) * 1000000 for r in rowsl if r["node"] == "nav"]
+if any(x >= 0 for x in late):
+    fails.append("a shed root entry waited for its gate")
+print(f"shed: planned U {planned:.2f}, real U {real:.2f}; infeasible plan: {nl}")
 print(f"  --shed 0: {n0}")
 print(f"  --shed 1 (stu protected): {n1}")
 print("FAILS:", ", ".join(fails[:10]) if fails else "none")

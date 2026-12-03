@@ -578,8 +578,15 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
             if (ne >= 0 && (tix < 0 || e->eoff[p] == 0 || atomic_load_explicit(&g_mode_of[ne], memory_order_acquire) == tix))
                 wait_done(T, me, e->pred[p], (uint32_t)ne + 1);
         }
-        int status = 0, opened = 0;
-        if (e->root && H > 0 && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
+        int status = 0, opened = 0, why = 0;
+        /* Q566: a sheddable root entry the shed rules would drop at its gate is dropped now, without waiting for the
+         * gate (an infeasible plan's late gates must not hold the list; the rules give the same answer at any later time) */
+        if (G->shed && H > 0 && e->root && T->ncls[e->node] > 0 &&
+            atomic_load_explicit(&T->drop[e->job], memory_order_acquire) != v) {
+            const int64_t now = xw_os_now_ns(), t = now > base + r->start_ns ? now : base + r->start_ns;
+            why = t + r->rem_ns > base + r->dl_ns ? 1 : (r->prot_ns != INT64_MAX && t + r->dur_ns > base + r->prot_ns ? 2 : 0);
+        }
+        if (e->root && H > 0 && !why && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
             const int64_t gate = base + r->start_ns;
             /* vq-integ2: team prewake (xw_exec.team_prewake_ns): open the session `lead` before the gate, team spins to it */
             const int64_t lead = tm && g_ex->team_prewake_ns ? g_ex->team_prewake_ns(g_ex->ctx, r->model) : 0;
@@ -606,12 +613,13 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
              * whose entry would push a later lower-class entry of this list past its latest start (prot); a protected
              * job (class 0) only once its deadline has passed (a stale output) */
             const int cls = T->ncls[e->node];
-            if (cls > 0 ? st + r->rem_ns > base + r->dl_ns : st > base + r->dl_ns) status = 2;
-            else if (cls > 0 && r->prot_ns != INT64_MAX && st + r->dur_ns > base + r->prot_ns) {
+            if (!why) why = (cls > 0 ? st + r->rem_ns > base + r->dl_ns : st > base + r->dl_ns) ? 1
+                          : (cls > 0 && r->prot_ns != INT64_MAX && st + r->dur_ns > base + r->prot_ns ? 2 : 0);
+            if (why) {
                 status = 2;
-                atomic_fetch_add_explicit(&T->nprot[e->node], 1, memory_order_relaxed);
+                if (why == 2) atomic_fetch_add_explicit(&T->nprot[e->node], 1, memory_order_relaxed);
+                atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
             }
-            if (status) atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
         }
         if (status) {
             if (tm && opened) {
