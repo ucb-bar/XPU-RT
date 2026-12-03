@@ -16,7 +16,8 @@ near the robot. The harness turns it into the world frame like the ViPlanner pat
            rerank (0/1): re-rank the 8 samples by critic z-score minus a CLIPSeg trail cost (ground projection of the
            first 3 m of each sample into the class image: off-trail 1, obstacle 5) instead of the critic alone.
   OmniEdge OmniVLA-edge (NHirose, MIT), 2-D pose goal (modality 4), 6 frames 96x96 spaced 0.3 s (3 Hz model tick),
-           8 waypoints in 0.1 m units.
+           8 waypoints in 0.1 m units (typically 0.2-1 m long: the release's controller reads waypoint 4 as a heading),
+           extended straight along the last segment to 3.5 m (extend()) for the follower.
   MBRA     MBRA point-goal (NHirose, MIT; UCLA-VAIL zoo ONNX), 6 frames 96x96 at 5 Hz, 8 waypoints x 0.8 m units.
 
 Post-processing (Post):
@@ -93,6 +94,22 @@ def point_at_arc(P, d):
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
     d = min(d, s[-1])
     return np.array([np.interp(d, s, P[:, 0]), np.interp(d, s, P[:, 1])])
+
+
+def extend(P, to=3.5, step=0.1):
+    """short paths (OmniVLA-edge: 8 waypoints, ~0.2-1 m) extended straight along their last segment to `to` m from the
+    robot, so the follower's look-ahead and its end-of-path slow-down see a direction, not a stop point."""
+    P = np.asarray(P, np.float64)
+    if len(P) < 2 or np.hypot(*P[-1]) >= to:
+        return P
+    d = P[-1] - P[-2]
+    if np.linalg.norm(d) < 1e-6:
+        d = P[-1] - P[0]
+    if np.linalg.norm(d) < 1e-6:
+        d = np.array([1.0, 0.0])
+    d = d / np.linalg.norm(d)
+    k = int(np.ceil((to - np.hypot(*P[-1])) / step)) + 1
+    return np.concatenate([P, P[-1] + np.arange(1, k + 1)[:, None] * step * d], 0)
 
 
 class Ground:
@@ -319,7 +336,7 @@ class OmniEdge:
         act, _, _ = self.net(T_(obs), gp, T_(mapi), T_(gimg), torch.full((n,), 4, device=self.dev, dtype=torch.long),
                              torch.zeros((n, 512), device=self.dev), T_(cur224))
         wp = act.float().cpu().numpy()[:, :, :2] * 0.1
-        return [(np.concatenate([np.zeros((1, 2)), wp[j]], 0), {}) for j in range(n)]
+        return [(extend(np.concatenate([np.zeros((1, 2)), wp[j]], 0)), dict(end_m=round(float(np.hypot(*wp[j, -1])), 3))) for j in range(n)]
 
 
 class MBRA:
