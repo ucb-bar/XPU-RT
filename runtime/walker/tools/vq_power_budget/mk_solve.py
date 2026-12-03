@@ -73,7 +73,7 @@ LADDERS = {
           step("R5 + support 2 Hz", H=500.0, perc_period=100.0, sup=500.0, rung="da2s", nodes={"da2s": "da2s"}),
           step("R5 5 Hz + support 2 Hz", H=1000.0, perc_period=200.0, sup=500.0, rung="da2s", nodes={"da2s": "da2s"}),
           step("R5 5 Hz, no support", H=200.0, sup="drop", rung="da2s", nodes={"da2s": "da2s"})],
-    "G": [step("MPC GPU", mpc="mpcg", nodes={"mpcg": "v4m3@G"}),
+    "G": [dict(step("MPC GPU", mpc="mpcg", nodes={"mpcg": "v4m3@G"}), same_fidelity=True),   # placement only (power-pareto)
           step("MPC GPU + R3", mpc="mpcg", rung="da2m", nodes={"mpcg": "v4m3@G", "da2m": "da2m"}),
           step("MPC GPU + R5", mpc="mpcg", rung="da2s", nodes={"mpcg": "v4m3@G", "da2s": "da2s"}),
           step("MPC GPU + R5 5 Hz", H=200.0, mpc="mpcg", rung="da2s", nodes={"mpcg": "v4m3@G", "da2s": "da2s"})],

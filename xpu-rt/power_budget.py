@@ -289,6 +289,38 @@ def spec_power(spec: dict, model: dict | None = None):
     return round(tot, 4)
 
 
+# Same-quality re-placement before fidelity loss (Dima, 2026-12-03, power-pareto): with a budget, the walk tries the
+# fidelity ladder's same-fidelity steps (placement-only steps marked "same_fidelity": true, e.g. the MPC on the GPU)
+# before any step that lowers fidelity, and with a profiled model it re-solves each over-budget step with the profiled
+# mean-power constraint (CP-SAT picks placements) before moving down the ladder. Default: on with the fitted model
+# (power_source fitted / no profile); with the profiled model only once that model validates within the fitted model's
+# error (PROFILED_REPLACE_DEFAULT). --power-replace on|off or hardware.power_replace override. No budget: no effect.
+PROFILED_REPLACE_DEFAULT = False
+
+
+def parse_replace_cli(s):
+    """--power-replace value: None (not given), True (on), False (off)"""
+    if s is None:
+        return None
+    return str(s).strip().lower() in ("on", "1", "true", "yes")
+
+
+def resolve_replace(spec: dict, cli=None) -> bool:
+    if cli is not None:
+        return bool(cli)
+    v = (spec.get("hardware") or {}).get("power_replace", None)
+    if v is not None:
+        return bool(v)
+    return PROFILED_REPLACE_DEFAULT if resolve_profile(spec) else True
+
+
+def walk_order(steps, replace: bool):
+    """the ladder steps in budget-walk order: same-fidelity steps first when re-placement is on, else as given"""
+    if not replace:
+        return list(steps)
+    return [s for s in steps if s.get("same_fidelity")] + [s for s in steps if not s.get("same_fidelity")]
+
+
 def over_budget(P: float, budget: float) -> bool:
     return P > budget + EPS
 

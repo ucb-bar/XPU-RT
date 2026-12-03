@@ -312,3 +312,74 @@ def test_energy_profile_into_spec(tmp):
         for n in x["networks"].values():
             n.pop("dispatch_deps_path", None)
     assert a == b                                                         # nothing else in the spec changes
+
+
+# ----------------------------------------------------------------------------------------------------- re-place first
+LADDER_SF = LADDER[:2] + [dict(LADDER[2], name="nav same-quality form", same_fidelity=True)]
+
+
+def test_replace_first_walk_order(tmp):
+    """Dima 2026-12-03: with a budget, same-fidelity steps are tried before fidelity-lowering ones (default on with the
+    fitted model); --power-replace off keeps the ladder order"""
+    p, _, out = _solve(tmp, "rf", _workload(LADDER_SF), "--power-budget", "5.0", "--power-guard", "0")
+    assert p.returncode == 0 and "POWERBUDGET replace_first=True" in p.stdout
+    md = json.load(open(out))["metadata"]["util_cap"]
+    assert md["degradation"]["name"] == "nav same-quality form" and md["power_budget"]["replace_first"] is True
+    assert [t["step"] for t in md["power_budget"]["tried"]] == ["as written", "nav same-quality form"]
+    p, _, out = _solve(tmp, "rf0", _workload(LADDER_SF), "--power-budget", "5.0", "--power-guard", "0", "--power-replace", "off")
+    md = json.load(open(out))["metadata"]["util_cap"]
+    assert md["degradation"]["name"] == "sup off" and md["power_budget"]["replace_first"] is False
+    assert pb.walk_order([{"name": "a"}, {"name": "b", "same_fidelity": True}], True) == [{"name": "b", "same_fidelity": True}, {"name": "a"}]
+    assert pb.resolve_replace(VQ) is True                                                  # fitted model: on
+    assert pb.resolve_replace({"hardware": {"power_profile": {"x": {}}}}) is pb.PROFILED_REPLACE_DEFAULT
+    assert pb.resolve_replace({"hardware": {"power_profile": {"x": {}}, "power_source": "fitted"}}) is True
+    assert pb.resolve_replace(VQ, pb.parse_replace_cli("off")) is False
+
+
+def test_no_budget_ignores_replace(tmp):
+    p0, _, out = _solve(tmp, "nr", _workload(LADDER_SF))
+    s0 = open(out, "rb").read()
+    p1, _, _ = _solve(tmp, "nr", _workload(LADDER_SF), "--power-replace", "on")
+    assert p1.returncode == 0 and open(out, "rb").read() == s0 and "POWERBUDGET" not in p1.stdout
+
+
+CPSAT_PY = os.environ.get("XPURT_CPSAT_PYTHON", "/scratch2/dima/k3_rt/venv/bin/python")
+
+
+@pytest.mark.skipif(not os.path.exists(CPSAT_PY), reason="no ortools interpreter")
+def test_profiled_replacement_cpsat(tmp):
+    """profiled model + re-placement on: an over-budget plan (the MPC on the faster, hungrier A78C x4) is re-solved under
+    the profiled mean-power cap and CP-SAT moves the MPC to the GPU at the same fidelity; off: it degrades / fails"""
+    P = {"stu": {"H": {"1": [1.0]}}, "mpc": {"G": {"1": [15.0]}, "B": {"4": [8.0]}}, "_src": {"test": "synthetic"},
+         "_energy": {"stu": {"H": {"1": {"energy_mJ": 5.0, "static_W": 0.0}}},
+                     "mpc": {"B": {"4": {"energy_mJ": 60.0, "static_W": 0.0}}, "G": {"1": {"energy_mJ": 20.0, "static_W": 0.0}}}}}
+    json.dump(P, open(os.path.join(tmp, "prof2.json"), "w"))
+    gen = os.path.join(tmp, "gen2")
+    subprocess.run([sys.executable, VQD, "gen", os.path.join(tmp, "prof2.json"), "--out", gen], check=True, capture_output=True)
+    W = {"hyperperiod_ms": 100.0,
+         "scheduler": {"random_seed": 42, "use_profiled": True, "prune_periodic": False, "restrict_makespan_to_nonperiodic": False,
+                       "machine_combination_mode": "shard", "enable_impls": False, "enforce_same_processor_combinations": True},
+         "networks": {"stu": {"id": 0, "period": 20.0, "window_duration": 20.0}, "mpc": {"id": 1, "period": 20.0, "window_duration": 20.0}},
+         "edges": []}
+    env = dict(os.environ, MPLBACKEND="Agg", XPURT_UNSUPPORTED_PENALTY_MS="100000", XPURT_CPSAT_PYTHON=CPSAT_PY, XPURT_CPSAT_WORKERS="1")
+    env.setdefault("XPURT_CODEGEN_CONTRACT", os.path.join(REPO, "data", "k3_mmkopt", "contract_k3ir_mm.json"))
+    outs = {}
+    for tag, rep in (("rp1", "on"), ("rp0", "off")):
+        wl, spec = os.path.join(tmp, f"wl_{tag}.json"), os.path.join(tmp, f"spec_{tag}.json")
+        json.dump(W, open(wl, "w"))
+        subprocess.run([sys.executable, VQD, "spec", wl, "--gen", gen, "--out", spec], check=True, capture_output=True)
+        S = json.load(open(spec))
+        assert set(S["hardware"]["power_profile"]["mpc"]) == {"cpu_p", "gpu"}
+        p = subprocess.run([sys.executable, SCHED, "--networks-json", spec, "--solver", "cpsat", "--cpsat-time-limit", "20",
+                            "--profiled", "--util-cap", "off", "--power-budget", "1.3", "--power-guard", "0", "--power-replace", rep],
+                           cwd=tmp, capture_output=True, text=True, env=env)
+        outs[tag] = (p, os.path.join(tmp, "schedules", f"scheduled_spec_{tag}_cpsat_profiled.json"))
+    p, out = outs["rp1"]
+    assert p.returncode == 0, p.stdout[-3000:] + p.stderr[-2000:]
+    assert "re-placed: P=1.25" in p.stdout
+    rec = json.load(open(uc.sidecar_path(out)))["power_budget"]
+    assert rec["status"] == "re-placed" and rec["power"]["P_W"] == pytest.approx(1.25)
+    D = json.load(open(out))["dispatches"]
+    assert all(v["hardware_target"] == "GPU#0" for v in D.values() if v["job_name"].startswith("mpc"))
+    p, out = outs["rp0"]
+    assert p.returncode == 3 and "re-placed" not in p.stdout                       # no ladder: infeasible without re-placement
