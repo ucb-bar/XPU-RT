@@ -192,7 +192,7 @@ sub("# ---------------- arm masks\ndef mask(fn):\n",
     "    globals().update(LG=LG, LE=LE, LPA=LPA, LUT=LUT)\n"
     "    LMAP = LG.TrailMap(LAY2, _fl_br)\n"
     "    LDEF = dict(parser='qwen1.5B', grounder='gdino', oracle='none', events='t0', cmd='episode', instr='instruction', false_rate=0.0,\n"
-    "                asr='asr_cpu', asr_model='tiny', parse_ms=0.0, ground_ms=0.0, ground_hz=2.0, det_thr=0.2, n_min=3, w_min=1.0, switch_ratio=1.2, policy='static', modes={}, switch_ms=0.0)\n"
+    "                asr='asr_cpu', asr_model='tiny', parse_ms=0.0, ground_ms=0.0, ground_hz=2.0, det_thr=0.2, n_min=3, w_min=1.0, switch_ratio=1.2, rule='sum', read_range=10.0, policy='static', modes={}, switch_ms=0.0)\n"
     "    LGRD, LPAR = {}, {}\n"
     "    _LSP = {}\n"
     "    _route = _fl_Poly(np.asarray(LEP['route']))\n"
@@ -200,7 +200,7 @@ sub("# ---------------- arm masks\ndef mask(fn):\n",
     "        c_ = dict(LDEF, **arm_of[i]['lang']); LCFG[i] = c_\n"
     "        if c_['oracle'] == 'none' and c_['parser'] not in LPAR: LPAR[c_['parser']] = LPA.make(c_['parser'])\n"
     "        if c_['oracle'] != 'full' and c_['grounder'] not in LGRD: LGRD[c_['grounder']] = LGR.make(c_['grounder'])\n"
-    "        LNAV[i] = LG.LangNav(LMAP, dict(det_thr=c_['det_thr'], n_min=c_['n_min'], w_min=c_['w_min'], switch_ratio=c_['switch_ratio']))\n"
+    "        LNAV[i] = LG.LangNav(LMAP, dict(det_thr=c_['det_thr'], n_min=c_['n_min'], w_min=c_['w_min'], switch_ratio=c_['switch_ratio'], rule=c_['rule'], read_range=c_['read_range']))\n"
     "        LPOL[i] = LE.POLICIES[c_['policy']](c_); LGNEXT[i] = 0.0\n"
     "        if c_['cmd'] == 'stop':\n"
     "            _g = np.random.default_rng([args.trail_seed, rep_of[i], 0x5709]); cmd_txt = LUT.STOP[int(_g.integers(len(LUT.STOP)))]\n"
@@ -304,6 +304,6 @@ sub('fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, ',
     'cmds=L_CMDLOG[i], route_len=LEP["route_len"], loco=DOG[i]["loco"], n_envs=N, '
     'lang=(dict(cfg={k_: v_ for k_, v_ in LCFG[i].items()}, nav_events=LNAV[i].events[:300], branch_chosen=LNAV[i].branch, '
     'target_est=(None if LNAV[i].target is None else [round(float(v_), 2) for v_ in LNAV[i].target["xy"]]), '
-    't_goal=LNAV[i].t_goal, **LMET[i].summary(outcome[i], t_end[i])) if i in LNAV else None)) if LANG else {}), ')
+    'clusters=(LNAV[i].mem.summary() if LNAV[i].mem is not None else None), t_goal=LNAV[i].t_goal, **LMET[i].summary(outcome[i], t_end[i])) if i in LNAV else None)) if LANG else {}), ')
 open(OUT, "w").write(s)
 print("wrote", OUT, "from", SRC, md5)

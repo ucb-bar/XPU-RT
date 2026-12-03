@@ -467,7 +467,7 @@ def LANG_SETUP():
     globals().update(LG=LG, LE=LE, LPA=LPA, LUT=LUT)
     LMAP = LG.TrailMap(LAY2, _fl_br)
     LDEF = dict(parser='qwen1.5B', grounder='gdino', oracle='none', events='t0', cmd='episode', instr='instruction', false_rate=0.0,
-                asr='asr_cpu', asr_model='tiny', parse_ms=0.0, ground_ms=0.0, ground_hz=2.0, det_thr=0.2, n_min=3, w_min=1.0, switch_ratio=1.2, policy='static', modes={}, switch_ms=0.0)
+                asr='asr_cpu', asr_model='tiny', parse_ms=0.0, ground_ms=0.0, ground_hz=2.0, det_thr=0.2, n_min=3, w_min=1.0, switch_ratio=1.2, rule='sum', read_range=10.0, policy='static', modes={}, switch_ms=0.0)
     LGRD, LPAR = {}, {}
     _LSP = {}
     _route = _fl_Poly(np.asarray(LEP['route']))
@@ -475,7 +475,7 @@ def LANG_SETUP():
         c_ = dict(LDEF, **arm_of[i]['lang']); LCFG[i] = c_
         if c_['oracle'] == 'none' and c_['parser'] not in LPAR: LPAR[c_['parser']] = LPA.make(c_['parser'])
         if c_['oracle'] != 'full' and c_['grounder'] not in LGRD: LGRD[c_['grounder']] = LGR.make(c_['grounder'])
-        LNAV[i] = LG.LangNav(LMAP, dict(det_thr=c_['det_thr'], n_min=c_['n_min'], w_min=c_['w_min'], switch_ratio=c_['switch_ratio']))
+        LNAV[i] = LG.LangNav(LMAP, dict(det_thr=c_['det_thr'], n_min=c_['n_min'], w_min=c_['w_min'], switch_ratio=c_['switch_ratio'], rule=c_['rule'], read_range=c_['read_range']))
         LPOL[i] = LE.POLICIES[c_['policy']](c_); LGNEXT[i] = 0.0
         if c_['cmd'] == 'stop':
             _g = np.random.default_rng([args.trail_seed, rep_of[i], 0x5709]); cmd_txt = LUT.STOP[int(_g.integers(len(LUT.STOP)))]
@@ -1545,7 +1545,7 @@ wall = time.time() - t0w
 with open(args.out, "a") as fo:
     for i in range(N):
         lt = max(float(live_t[i]), 1e-6)
-        fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, **(dict(planner=("expert" if arm_of[i].get("plan") == "lang" else "vip"), family=args.lang_family, ep=args.lang_ep, spawn_back=args.lang_spawn_back, target=LEP["target"], target_xy=[round(_tq["x"], 2), round(_tq["y"], 2)], target_desc=LEP["target_desc"], branch=LEP["branch"], instruction=LEP["instruction"], detail=L_JUD[i].detail, cmds=L_CMDLOG[i], route_len=LEP["route_len"], loco=DOG[i]["loco"], n_envs=N, lang=(dict(cfg={k_: v_ for k_, v_ in LCFG[i].items()}, nav_events=LNAV[i].events[:300], branch_chosen=LNAV[i].branch, target_est=(None if LNAV[i].target is None else [round(float(v_), 2) for v_ in LNAV[i].target["xy"]]), t_goal=LNAV[i].t_goal, **LMET[i].summary(outcome[i], t_end[i])) if i in LNAV else None)) if LANG else {}), obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
+        fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, **(dict(planner=("expert" if arm_of[i].get("plan") == "lang" else "vip"), family=args.lang_family, ep=args.lang_ep, spawn_back=args.lang_spawn_back, target=LEP["target"], target_xy=[round(_tq["x"], 2), round(_tq["y"], 2)], target_desc=LEP["target_desc"], branch=LEP["branch"], instruction=LEP["instruction"], detail=L_JUD[i].detail, cmds=L_CMDLOG[i], route_len=LEP["route_len"], loco=DOG[i]["loco"], n_envs=N, lang=(dict(cfg={k_: v_ for k_, v_ in LCFG[i].items()}, nav_events=LNAV[i].events[:300], branch_chosen=LNAV[i].branch, target_est=(None if LNAV[i].target is None else [round(float(v_), 2) for v_ in LNAV[i].target["xy"]]), clusters=(LNAV[i].mem.summary() if LNAV[i].mem is not None else None), t_goal=LNAV[i].t_goal, **LMET[i].summary(outcome[i], t_end[i])) if i in LNAV else None)) if LANG else {}), obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
                                  split=args.pr_split, speed=V, outcome=outcome[i], success=outcome[i] == "success",
                                  t=t_end[i], progress=float(min(float(maxprog[i]), GOAL)) / GOAL, goal_len=GOAL, dog=DOG[i], soft_contacts=float(soft_cnt[i]), radius=args.radius,
                                  dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt,

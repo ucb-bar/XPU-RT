@@ -118,25 +118,51 @@ class Florence(Base):
 class CLIPSegG(Base):
     name = "clipseg"
 
-    def __init__(self):
+    def __init__(self, k=1):
         from transformers import CLIPSegProcessor, CLIPSegForImageSegmentation
         rid = "CIDAS/clipseg-rd64-refined"
         self.P = CLIPSegProcessor.from_pretrained(rid, use_fast=True); self.M = CLIPSegForImageSegmentation.from_pretrained(rid).to(DEV).eval()
+        self.k = k
+        if k > 1:
+            self.name = f"clipseg{k}"
 
     def inputs(self, rgb, phrase):
         return self.P(text=[phrase], images=[self.to_pil(rgb)], padding=True, return_tensors="pt").to(DEV)
 
     @torch.no_grad()
     def ground(self, rgb, phrase):
+        """k = 1: the region around the global peak (>= 0.5 x peak); k > 1: up to k connected regions of the map
+        above 0.5 x its peak and above 0.1, each scored by its own peak"""
         import cv2
         H, W = rgb.shape[:2]
         x = self.inputs(rgb, phrase)
         m = self.M(**x).logits.sigmoid().float().cpu().numpy().reshape(352, 352)
         m = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR)
-        pk = float(m.max()); j = np.unravel_index(np.argmax(m), m.shape)
-        n, lab = cv2.connectedComponents((m >= 0.5 * pk).astype(np.uint8))
-        ys, xs = np.nonzero(lab == lab[j])
-        return [(pk, [float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())])]
+        pk = float(m.max())
+        n, lab = cv2.connectedComponents((m >= max(0.5 * pk, 0.1 if self.k > 1 else 0.0)).astype(np.uint8))
+        if self.k == 1:
+            j = np.unravel_index(np.argmax(m), m.shape)
+            ys, xs = np.nonzero(lab == lab[j])
+            return [(pk, [float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())])]
+        out = []
+        for c in range(1, n):
+            ys, xs = np.nonzero(lab == c)
+            out.append((float(m[ys, xs].max()), [float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())]))
+        return sorted(out, key=lambda o: -o[0])[: self.k]
+
+
+class ColourFiltered(Base):
+    """any grounder + colour_check.filter_dets (boxes whose dominant basic colour differs from the phrase's are dropped)"""
+
+    def __init__(self, base):
+        self.B = base; self.name = base.name + "col"
+
+    def inputs(self, rgb, phrase):
+        return self.B.inputs(rgb, phrase)
+
+    def ground(self, rgb, phrase):
+        import colour_check as CC
+        return CC.filter_dets(rgb, self.B.ground(rgb, phrase), phrase)
 
 
 class CLIPCrop(Base):
@@ -364,5 +390,6 @@ class Verified(Base):
 def make(name):
     return {"owlv2": lambda: OWL(True), "owlvit": lambda: OWL(False), "gdino": GDino, "florence": Florence,
             "clipseg": CLIPSegG, "gdinoc": GDinoC, "gdinov": lambda: Verified(GDino()), "gdinovc": lambda: Verified(GDino(), nouns=False), "owlv2vc": lambda: Verified(OWL(True), nouns=False),
-            "owlv2cc": lambda: OWLC(True, nouns=False), "owlv2v": lambda: Verified(OWL(True)), "owlv2c": lambda: OWLC(True), "owlvitc": lambda: OWLC(False), "clipcrop": CLIPCrop, "smolvlm256": lambda: SmolVLM("256M"),
+            "owlv2cc": lambda: OWLC(True, nouns=False),
+            "clipseg3": lambda: CLIPSegG(3), "gdinocol": lambda: ColourFiltered(GDino()), "clipseg3col": lambda: ColourFiltered(CLIPSegG(3)), "owlv2v": lambda: Verified(OWL(True)), "owlv2c": lambda: OWLC(True), "owlvitc": lambda: OWLC(False), "clipcrop": CLIPCrop, "smolvlm256": lambda: SmolVLM("256M"),
             "smolvlm500": lambda: SmolVLM("500M")}[name]()

@@ -73,12 +73,26 @@ class TrailMap:
 
 
 class TargetMemory:
-    """world-frame clusters of grounded detections; commit = most evidence with >= n_min hits and >= w_min weight"""
+    """world-frame clusters of grounded detections.
+    rule "sum" (harness default): commit = most summed score with >= n_min hits, >= w_min summed score and >= 1 hit
+    at range <= read_range (None: no range condition); switch when another cluster exceeds switch_ratio x the
+    committed one.
+    rule "mean": a cluster is eligible once it has >= n_min hits of which >= 1 at range <= read_range
+    (close enough to read the object); commit = the eligible cluster with the highest mean score; switch when another
+    eligible cluster's mean exceeds switch_ratio x the committed mean."""
 
-    def __init__(self, r=1.5, n_min=3, w_min=1.0, switch_ratio=2.0):
-        self.r, self.n_min, self.w_min, self.ratio = r, n_min, w_min, switch_ratio
-        self.cl = []          # dict(xy, w, n, rad, t_last)
+    def __init__(self, r=1.5, n_min=3, w_min=1.0, switch_ratio=1.2, rule="mean", read_range=10.0):
+        self.r, self.n_min, self.w_min, self.ratio, self.rule, self.read = r, n_min, w_min, switch_ratio, rule, read_range
+        self.cl = []          # dict(xy, w, n, rad, t_last, near)
         self.committed = None
+
+    def _val(self, c):
+        return c["w"] / c["n"] if self.rule == "mean" else c["w"]
+
+    def _ok(self, c):
+        if self.rule == "mean":
+            return c["n"] >= self.n_min and c["near"] >= 1
+        return c["n"] >= self.n_min and c["w"] >= self.w_min and (self.read is None or c["near"] >= 1)
 
     def add(self, t, xy, score, rad, rng):
         wgt = score / max(1.0, rng / 6.0)
@@ -86,22 +100,26 @@ class TargetMemory:
             if np.linalg.norm(c["xy"] - xy) < self.r:
                 tot = c["wsum"] + wgt
                 c["xy"] = (c["xy"] * c["wsum"] + xy * wgt) / tot; c["rad"] = (c["rad"] * c["wsum"] + rad * wgt) / tot
-                c["wsum"] = tot; c["w"] += score; c["n"] += 1; c["t_last"] = t
+                c["wsum"] = tot; c["w"] += score; c["n"] += 1; c["t_last"] = t; c["near"] += int(rng <= self.read)
                 break
         else:
-            self.cl.append(dict(xy=np.asarray(xy, np.float64), w=score, wsum=wgt, n=1, rad=rad, t_last=t))
-        ok = [c for c in self.cl if c["n"] >= self.n_min and c["w"] >= self.w_min]
+            self.cl.append(dict(xy=np.asarray(xy, np.float64), w=score, wsum=wgt, n=1, rad=rad, t_last=t, near=int(rng <= self.read)))
+        ok = [c for c in self.cl if self._ok(c)]
         if ok:
-            best = max(ok, key=lambda c: c["w"])
-            if self.committed is None or (best is not self.committed and best["w"] > self.ratio * self.committed["w"]):
+            best = max(ok, key=self._val)
+            if self.committed is None or (best is not self.committed and self._val(best) > self.ratio * self._val(self.committed)):
                 self.committed = best
                 return True
         return False
 
+    def summary(self):
+        return [dict(xy=[round(float(v), 2) for v in c["xy"]], n=c["n"], mean=round(c["w"] / c["n"], 3), near=c["near"],
+                     committed=c is self.committed) for c in sorted(self.cl, key=lambda c: -c["n"])[:12]]
+
 
 class LangNav:
     def __init__(self, tmap, cfg=None):
-        c = dict(det_thr=0.2, n_min=3, w_min=1.0, switch_ratio=1.2, max_range=25.0, min_range=0.4, carrot=5.0)
+        c = dict(det_thr=0.2, n_min=3, w_min=1.0, switch_ratio=1.2, rule="sum", read_range=10.0, max_range=25.0, min_range=0.4, carrot=5.0)
         c.update(cfg or {})
         self.c = c; self.map = tmap
         self.intent = dict(action="none", object="")
@@ -114,7 +132,7 @@ class LangNav:
         if intent["action"] == "none":
             return False
         self.intent = intent
-        self.mem = TargetMemory(n_min=self.c["n_min"], w_min=self.c["w_min"], switch_ratio=self.c["switch_ratio"]) if intent["action"] in ("goto", "follow", "fork") else None
+        self.mem = TargetMemory(n_min=self.c["n_min"], w_min=self.c["w_min"], switch_ratio=self.c["switch_ratio"], rule=self.c["rule"], read_range=self.c["read_range"]) if intent["action"] in ("goto", "follow", "fork") else None
         self.target = None; self.hold_yaw = None
         if intent["action"] == "stop":
             self.mode = "hold"; self._goal_event(t, "stop")
