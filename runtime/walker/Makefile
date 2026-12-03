@@ -166,8 +166,10 @@ HXX := $(foreach f,htp_rt htp_kern htp_fuse16 mbhtp_stub htp_q8 htp_tf htp_dav4 
 VQA9F := -march=armv8.2-a+dotprod+fp16 -DMODELBLASTER_PLATFORM_LINUX -DXK_HTP -DXK_AOCL -DXK_QNN -I$(QNN_INC) -I$(HX)/sdkinc \
          -I$(HX) -I$(AO)/src -I $(ID)/compat
 VQA9L := $(RT)/mb_placement.c build/o_a9/*.o $(AO)/build/libaocl.a -L/home/arduino/vq/syslink -lcdsprpc -lOpenCL -lm -lpthread -ldl
+# vq-offload: NEONOBJ=<kern_neon.o cross-compiled with clang on the host> replaces the board gcc build of the NEON kernels
+# (gcc 13 turns the fp16 by-element FMLAs into DUP + FMLA: C658 b; unset: unchanged)
 build/o_a9/.done: $(NEOND)
-	mkdir -p build/o_a9 && gcc $(COMMON) -march=armv8.2-a+dotprod+fp16 -mcpu=cortex-a78 -DMODELBLASTER_PLATFORM_LINUX -c $(NEOND) -o build/o_a9/kern_neon.o
+	mkdir -p build/o_a9 && $(if $(NEONOBJ),cp $(NEONOBJ) build/o_a9/kern_neon.o,gcc $(COMMON) -march=armv8.2-a+dotprod+fp16 -mcpu=cortex-a78 -DMODELBLASTER_PLATFORM_LINUX -c $(NEOND) -o build/o_a9/kern_neon.o)
 	for f in $(HXX); do gcc $(COMMON) -Dk3_kind_names=htp_k3_kind_names \
 	  -Dmbpi_kind_names=htp_k3_kind_names -I$(HX)/sdkinc -I$(HX) -I $(ID)/compat -c $(HX)/$$f.c -o build/o_a9/$$f.o || exit 1; done
 	touch $@

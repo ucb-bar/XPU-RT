@@ -172,6 +172,8 @@ typedef struct {
                                        between two ranges (htp_cut_unsafe reason bits, fused-neighbour advisory excluded) */
     int xn_in, xn_out;
     size_t xin_b[8], xout_b[8];
+    int64_t insz;                   /* vq-offload: bytes of the input file (XW_INCYCLE: record r = job r % records) */
+    long injob;
 } mm_model;
 static mm_model g_models[MM_MAXM];
 static int g_htp_share;             /* A9: an htp model shares the NPU lane with a QNN HTP context of the same process */
@@ -237,6 +239,16 @@ static void build_program(mm_model *m)
     }
 }
 
+/* vq-offload: XW_INCYCLE=1: job j of a run / hrun / grun model reads input record j % records (multi-record input
+ * files, e.g. 24 eval frames over 24 epochs; default: the first record, as before) */
+static const uint8_t *in_rec(mm_model *m, size_t rb)
+{
+    static int cyc = -1;
+    if (cyc < 0) cyc = getenv("XW_INCYCLE") && atoi(getenv("XW_INCYCLE"));
+    if (!cyc || !rb || m->insz < (int64_t)(2 * rb)) return m->in;
+    const long nrec = (long)(m->insz / (int64_t)rb);
+    return m->in + (size_t)(m->injob++ % nrec) * rb;
+}
 /* the glue of the interpreter's drivers (cmd_run / ddpm_job / chunk_job), same arithmetic */
 static void run_glue(mm_model *m, int id, int s)
 {
@@ -279,7 +291,9 @@ static void run_glue(mm_model *m, int id, int s)
         if (g_poison)
             for (int i = 0; i < G->n_tensors; i++)
                 if (G->t[i].kind == TK_BUF && G->t[i].data) memset(G->t[i].data, 0xff, tb(G, i));
-        const uint8_t *src = m->in;
+        size_t rb = 0;
+        for (int i = 0; i < G->n_in; i++) rb += tb(G, G->inputs[i]);
+        const uint8_t *src = in_rec(m, rb);
         for (int i = 0; i < G->n_in; i++) {
             memcpy(G->t[G->inputs[i]].data, src, tb(G, G->inputs[i]));
             src += tb(G, G->inputs[i]);
@@ -294,7 +308,9 @@ static void run_glue(mm_model *m, int id, int s)
         for (int i = 0; i < m->nstage; i++) memcpy(m->stage_dst[i], m->stage_src[i], m->stage_n[i]);
         break;
     case GL_X_IN: {
-        const uint8_t *src = m->in;
+        size_t rb = 0;
+        for (int i = 0; i < m->xn_in; i++) rb += m->xin_b[i];
+        const uint8_t *src = in_rec(m, rb);
         for (int i = 0; i < m->xn_in; i++) {
 #ifdef XK_HTP
             if (m->type == MT_HRUN) htp_set_input((htp_graph *)m->xg, i, src);
@@ -1025,6 +1041,7 @@ static void load_model(const char *line)
         m->ng = 1;
         load_prefix(&m->g[0][0], a[0]);
         m->in = mbpi_read_file(a[1], &sz);
+        m->insz = sz;
     } else if (!strcmp(ty, "ddpm")) {
         m->type = MT_DDPM;
         m->ng = 1;
@@ -1442,6 +1459,7 @@ static void load_model(const char *line)
         snprintf(pp[2], sizeof pp[2], "%s.cblob", a[0]);
         m->ng = 0;
         m->in = mbpi_read_file(a[1], &sz);
+        m->insz = sz;
         int nops = 0;
         if (ty[0] == 'h') {
 #ifdef XK_HTP
@@ -1616,6 +1634,11 @@ static void mark_unsafe(mm_model *m)
                      * writes); within one copy no hand-off crosses the cut, so it opens no chain (--dc-mix hand-offs
                      * between copies are covered by k3_dc_span above) */
 #endif
+                } else if (im == 2 && g->ops[i].nfused && g->ops[i].kind != K_QUANTIZE_ROWS_S8 && !getenv("XW_NFUSED_OPEN")) {
+                    /* vq-offload: a --neon-h16 epilogue consumer or sibling linear computed in an EARLIER op's dispatch
+                     * (kern_neon hlin_fuse, nfused = 1): only the cut right before it separates it from that op; it opens
+                     * no chain (C658 a: as a chain opener it made every cut up to the next attention op unsafe) */
+                    m->unsafe[u + i] = 1;
                 } else if (im == 2) {
                     int rowq_owned = i > 0 && g->ops[i - 1].impl == 4 && g->ops[i - 1].prep.npad == i;
                     if (!rowq_owned && open < 0) open = i;
@@ -1728,11 +1751,243 @@ static int ex_after_prepare(void *c)
     return 0;
 }
 static int ex_cut_unsafe(void *c, int model, int u) { (void)c; return g_models[model].unsafe[u]; }
+
+/* vq-offload (2026-12-02): cross-kind op-range hand-off. A node's entries resolve to NAME@K by the entry's kind
+ * (model_for_kind), so one job of a network may run some op ranges on the NPU (NAME@H, hrun) and others on a CPU kind
+ * (NAME@B / NAME@L, run) or the GPU (NAME@G, grun) when those models load the SAME plan (same op / tensor numbering,
+ * unit u = op u - 1). Each model has its own tensors (htp arena, CPU buffers, aocl SVM), so the walker tracks, per node,
+ * which model holds the current value of every tensor (the model that ran the range writing it; graph inputs: the model
+ * that ran the input glue). Before a range [o0, o1) runs on model M, its live-in tensors (non-constant tensors that an op
+ * of the range reads before any op of the range writes them; views resolved to their base) held by another model are
+ * copied to M, inside the entry (the hand-off is part of the entry's measured time). Same-model continuations copy
+ * nothing; independent ranges of one job (a DAG of groups, e.g. CLIPSeg's per-prompt decoder branches) may run on
+ * different kinds at once and are merged by the range that reads both. XLINK reports the copies. hrun <-> run copies
+ * are host memcpy (the cDSP is IO-coherent); grun tensors go through SVM map / unmap. */
+#define XL_MAXNODE 64
+static uint32_t *g_xl_own[XL_MAXNODE];      /* per tensor: bit q = model q holds the current value */
+static int g_xl_home[XL_MAXNODE];
+static long g_xl_n;
+static double g_xl_bytes, g_xl_ns;
+static mbpi_graph *xl_graph(mm_model *m)
+{
+    if (m->type == MT_RUN) return &m->g[0][0];
+#ifdef XK_HTP
+    if (m->type == MT_HRUN) return &((htp_graph *)m->xg)->g;
+#endif
+#ifdef XK_AOCL
+    if (m->type == MT_GRUN) return (mbpi_graph *)xk_aocl_k3graph((xk_aocl_graph *)m->xg);
+#endif
+    return NULL;
+}
+/* NAME@K siblings are linked only when they load the same plan (same op / tensor counts and tensor sizes): a node may
+ * also map to different plans per kind (e.g. yolo@H = the NPU cnn plan, yolo@G = the aocl plan), which never share a job */
+static int xl_same_plan(mm_model *a, mm_model *b)
+{
+    mbpi_graph *ga = xl_graph(a), *gb = xl_graph(b);
+    if (!ga || !gb || ga->n_ops != gb->n_ops || ga->n_tensors != gb->n_tensors) return 0;
+    for (int t = 0; t < ga->n_tensors; t++) if (tb(ga, t) != tb(gb, t)) return 0;
+    return 1;
+}
+static int xl_base(mbpi_graph *g, int t) { while (g->t[t].kind == TK_ALIAS) t = (int)g->t[t].a; return t; }
+/* live-in base tensors of ops [o0, o1) (cached per model: up to 8 ranges; -1 terminated) */
+#define XL_NC 8
+static int *xl_livein(mm_model *m, mbpi_graph *g, int o0, int o1)
+{
+    static int *cache[MM_MAXM][XL_NC];
+    static int ck0[MM_MAXM][XL_NC], ck1[MM_MAXM][XL_NC], cnext[MM_MAXM];
+    const int mi = (int)(m - g_models);
+    for (int k = 0; k < XL_NC; k++) if (cache[mi][k] && ck0[mi][k] == o0 && ck1[mi][k] == o1) return cache[mi][k];
+    uint8_t *wr = calloc((size_t)g->n_tensors, 1), *in = calloc((size_t)g->n_tensors, 1);
+    for (int o = o0; o < o1; o++) {
+        for (int j = 0; j < g->ops[o].nin; j++) {
+            const int t = xl_base(g, g->ops[o].in[j]);
+            if (g->t[t].kind == TK_BUF && !wr[t]) in[t] = 1;
+        }
+        for (int j = 0; j < g->ops[o].nout; j++) wr[xl_base(g, g->ops[o].out[j])] = 1;
+    }
+    int n = 0;
+    for (int t = 0; t < g->n_tensors; t++) n += in[t];
+    int *l = malloc(sizeof(int) * (size_t)(n + 1)), k = 0;
+    for (int t = 0; t < g->n_tensors; t++) if (in[t]) l[k++] = t;
+    l[k] = -1;
+    free(wr); free(in);
+    const int slot = cnext[mi]++ % XL_NC;
+    free(cache[mi][slot]);
+    cache[mi][slot] = l; ck0[mi][slot] = o0; ck1[mi][slot] = o1;
+    return l;
+}
+static void xl_count(size_t tot, int64_t t0, const xw_call *c, const char *what, int o0, int o1)
+{
+    __atomic_fetch_add(&g_xl_n, 1, __ATOMIC_RELAXED);
+    g_xl_bytes += (double)tot;               /* report only (racy sums are fine) */
+    g_xl_ns += (double)(mm_now() - t0);
+    if (g_units) printf("XLCOPY node=%d %s ops=%d-%d bytes=%zu us=%.1f\n", c->node, what, o0, o1, tot, (mm_now() - t0) / 1e3);
+}
+static void xl_handoff(const xw_call *c)
+{
+    if (c->node < 0 || c->node >= XL_MAXNODE) return;
+    static int8_t sib[MM_MAXM];               /* 0 unknown, 1 has a NAME@K sibling of another kind, 2 none */
+    if (!sib[c->model]) {
+        char b0[48], b1[48];
+        snprintf(b0, sizeof b0, "%s", g_models[c->model].name);
+        if (strchr(b0, '@')) *strchr(b0, '@') = 0;
+        sib[c->model] = 2;
+        for (int q = 0; q < g_nmodels; q++) {
+            snprintf(b1, sizeof b1, "%s", g_models[q].name);
+            if (strchr(b1, '@')) *strchr(b1, '@') = 0;
+            if (q != c->model && !strcmp(b0, b1) && strchr(g_models[q].name, '@') && xl_same_plan(&g_models[q], &g_models[c->model]))
+                sib[c->model] = 1;
+        }
+    }
+    if (sib[c->model] != 1) return;
+    static FILE *xlsave;
+    static pthread_mutex_t xlmu = PTHREAD_MUTEX_INITIALIZER;
+    static int xls_init;
+    if (!__atomic_load_n(&xls_init, __ATOMIC_ACQUIRE)) {
+        pthread_mutex_lock(&xlmu);
+        if (!xls_init) { if (getenv("XW_XLSAVE")) xlsave = fopen(getenv("XW_XLSAVE"), "wb"); __atomic_store_n(&xls_init, 1, __ATOMIC_RELEASE); }
+        pthread_mutex_unlock(&xlmu);
+    }
+    static int off = -1;                      /* XW_XLINK=0: no copies (negative control of the host test) */
+    if (off < 0) off = getenv("XW_XLINK") && !atoi(getenv("XW_XLINK"));
+    if (off) return;
+    mm_model *dst = &g_models[c->model];
+    mbpi_graph *gd = xl_graph(dst);
+    if (!gd) return;
+    uint32_t *own = g_xl_own[c->node];
+    if (!own) {
+        own = g_xl_own[c->node] = calloc((size_t)gd->n_tensors, 4);
+        g_xl_home[c->node] = -1;              /* home = a non-grun sibling (NAME@H first): GPU live-outs are pushed there */
+        char b0[48], b1[48];
+        snprintf(b0, sizeof b0, "%s", dst->name);
+        if (strchr(b0, '@')) *strchr(b0, '@') = 0;
+        for (int q = 0; q < g_nmodels; q++) {
+            snprintf(b1, sizeof b1, "%s", g_models[q].name);
+            if (strchr(b1, '@')) *strchr(b1, '@') = 0;
+            if (strcmp(b0, b1) || g_models[q].type == MT_GRUN || !xl_same_plan(&g_models[q], dst)) continue;
+            if (g_xl_home[c->node] < 0 || g_models[q].type == MT_HRUN) g_xl_home[c->node] = q;
+        }
+    }
+    const uint32_t me = 1u << c->model;
+    const int o0 = c->u0 > 0 ? c->u0 - 1 : 0, o1 = c->u1 - 1 < gd->n_ops ? c->u1 - 1 : gd->n_ops;
+    if (c->u0 == 0) {                         /* job start: the input glue writes the inputs on this model */
+        memset(own, 0, (size_t)gd->n_tensors * 4);
+        for (int i = 0; i < gd->n_in; i++) own[xl_base(gd, gd->inputs[i])] = me;
+    } else {
+        const int64_t t0 = mm_now();
+        size_t tot = 0;
+        int ncp = 0, gpu = 0;
+        static __thread int cp[4096];
+        for (const int *l = xl_livein(dst, gd, o0, o1); *l >= 0; l++) {
+            const int t = *l;
+            const uint32_t h = __atomic_load_n(&own[t], __ATOMIC_ACQUIRE);
+            if (!h || (h & me)) continue;
+            int sm = -1;                          /* a holder; a host-side one first (grun reads need an SVM copy) */
+            for (int q = 0; q < MM_MAXM; q++)
+                if (h & (1u << q)) { if (sm < 0 || g_models[sm].type == MT_GRUN) sm = q; }
+            mm_model *src = &g_models[sm];
+            mbpi_graph *gs = xl_graph(src);
+            if (!gs || gs->n_ops != gd->n_ops || gs->n_tensors != gd->n_tensors || tb(gs, t) != tb(gd, t)) {
+                fprintf(stderr, "k3mm: xlink %s -> %s: not the same plan\n", src->name, dst->name);
+                _exit(2);
+            }
+            const size_t nb = tb(gd, t);
+#ifdef XK_AOCL
+            if (src->type == MT_GRUN && dst->type == MT_GRUN) { fprintf(stderr, "k3mm: xlink grun -> grun\n"); _exit(2); }
+            if (src->type == MT_GRUN) { xk_aocl_tcopy((xk_aocl_graph *)src->xg, t, gd->t[t].data, 0); gpu = 1; }
+            else if (dst->type == MT_GRUN) { xk_aocl_tcopy((xk_aocl_graph *)dst->xg, t, gs->t[t].data, 1); gpu = 1; }
+            else
+#endif
+                memcpy(gd->t[t].data, gs->t[t].data, nb);
+            if (ncp < 4096) cp[ncp++] = t | (sm << 20);
+            __atomic_fetch_or(&own[t], me, __ATOMIC_ACQ_REL);
+            tot += nb;
+        }
+#ifdef XK_AOCL
+        if (gpu) xk_aocl_sync();               /* one wait for all the tensors' SVM copies */
+#endif
+        if (xlsave && ncp) {                   /* XW_XLSAVE=FILE: every copied tensor as [int64 id, int64 bytes, bytes] */
+            pthread_mutex_lock(&xlmu);
+            for (int i = 0; i < ncp; i++) {
+                const int t = cp[i] & 0xfffff, sm = cp[i] >> 20;
+                const int64_t hh[2] = {t, (int64_t)tb(gd, t)};
+                fwrite(hh, 8, 2, xlsave);
+                fwrite(dst->type == MT_GRUN ? xl_graph(&g_models[sm])->t[t].data : gd->t[t].data, 1, (size_t)hh[1], xlsave);
+            }
+            pthread_mutex_unlock(&xlmu);
+        }
+        if (tot) xl_count(tot, t0, c, dst->name, o0, o1);
+    }
+    for (int o = o0; o < o1; o++)
+        for (int j = 0; j < gd->ops[o].nout; j++) __atomic_store_n(&own[xl_base(gd, gd->ops[o].out[j])], me, __ATOMIC_RELEASE);
+}
+/* after a grun range (GPU still awake, in the GPU entry): its live-outs (written in the range, read by a later op or graph
+ * outputs) are copied to the home model, so consumers on other kinds read them from host memory (XW_XLPUSH=0: off) */
+static void xl_push(const xw_call *c)
+{
+#ifdef XK_AOCL
+    if (c->node < 0 || c->node >= XL_MAXNODE || !g_xl_own[c->node] || g_xl_home[c->node] < 0) return;
+    mm_model *m = &g_models[c->model];
+    if (m->type != MT_GRUN) return;
+    static int off = -1;
+    if (off < 0) off = (getenv("XW_XLPUSH") && !atoi(getenv("XW_XLPUSH"))) || (getenv("XW_XLINK") && !atoi(getenv("XW_XLINK")));
+    if (off) return;
+    mbpi_graph *gm = xl_graph(m), *gh = xl_graph(&g_models[g_xl_home[c->node]]);
+    uint32_t *own = g_xl_own[c->node];
+    const int o0 = c->u0 > 0 ? c->u0 - 1 : 0, o1 = c->u1 - 1 < gm->n_ops ? c->u1 - 1 : gm->n_ops;
+    const int64_t t0 = mm_now();
+    uint8_t *w = calloc((size_t)gm->n_tensors, 1);
+    for (int o = o0; o < o1; o++) for (int j = 0; j < gm->ops[o].nout; j++) w[xl_base(gm, gm->ops[o].out[j])] = 1;
+    uint8_t *lo = calloc((size_t)gm->n_tensors, 1);
+    for (int o = o1; o < gm->n_ops; o++) for (int j = 0; j < gm->ops[o].nin; j++) { const int t = xl_base(gm, gm->ops[o].in[j]); if (w[t]) lo[t] = 1; }
+    for (int i = 0; i < gm->n_out; i++) { const int t = xl_base(gm, gm->outputs[i]); if (w[t]) lo[t] = 1; }
+    size_t tot = 0;
+    for (int t = 0; t < gm->n_tensors; t++)
+        if (lo[t] && gm->t[t].kind == TK_BUF) { xk_aocl_tcopy((xk_aocl_graph *)m->xg, t, gh->t[t].data, 0); tot += tb(gm, t); }
+    if (tot) xk_aocl_sync();
+    const uint32_t hb = 1u << g_xl_home[c->node];
+    for (int t = 0; t < gm->n_tensors; t++) if (lo[t] && gm->t[t].kind == TK_BUF) __atomic_fetch_or(&own[t], hb, __ATOMIC_ACQ_REL);
+    free(w); free(lo);
+    if (tot) xl_count(tot, t0, c, "push", o0, o1);
+#else
+    (void)c;
+#endif
+}
+
+/* vq-offload: XW_DUMPALL=PREFIX: the outputs of every completed job of a run / hrun / grun model appended to
+ * PREFIX.MODEL.all (the model that ran the job's last range), e.g. 24 eval frames with XW_INCYCLE for accuracy */
+static void xl_dumpall(mm_model *m)
+{
+    static int on = -1;
+    if (on < 0) on = getenv("XW_DUMPALL") != NULL;
+    if (!on || (m->type != MT_RUN && m->type != MT_HRUN && m->type != MT_GRUN)) return;
+    char p[600];
+    snprintf(p, sizeof p, "%s.%s.all", getenv("XW_DUMPALL"), m->name);
+    FILE *f = fopen(p, "ab");
+    if (!f) return;
+    if (m->type == MT_RUN) {
+        mbpi_graph *G = &m->g[0][0];
+        for (int o = 0; o < G->n_out; o++) fwrite(G->t[G->outputs[o]].data, 1, tb(G, G->outputs[o]), f);
+    } else
+        for (int o = 0; o < m->xn_out; o++) {
+            void *b = malloc(m->xout_b[o]);
+#ifdef XK_HTP
+            if (m->type == MT_HRUN) htp_get_output((htp_graph *)m->xg, o, b);
+#endif
+#ifdef XK_AOCL
+            if (m->type == MT_GRUN) xk_aocl_get_output((xk_aocl_graph *)m->xg, o, b);
+#endif
+            fwrite(b, 1, m->xout_b[o], f);
+            free(b);
+        }
+    fclose(f);
+}
 static void ex_run(void *ctx, const xw_call *c)
 {
     (void)ctx;
     const int model = c->model, kind = c->kind, impl = c->impl, u0 = c->u0, u1 = c->u1;
     xw_team *team = c->team;
+    xl_handoff(c);
     /* the prepared copy: kind 0 -> 0; kind 1 -> 1 (without --dc-mix a dc model's copy 1 is its dc copy), --dc-mix
      * impl 1 -> the dc copy 2; accelerator kinds keep their kind (unit types decide) */
     const int copy = kind >= KIND_HTP ? kind : !kind ? 0 : (g_dc_mix && impl ? 2 : 1);
@@ -1741,6 +1996,8 @@ static void ex_run(void *ctx, const xw_call *c)
         run_units(&g_models[model], copy, u0, u1);
         mbpi_cur_team = t_solo;
     } else run_units(&g_models[model], copy, u0, u1);
+    xl_push(c);
+    if (u1 == g_models[model].nu) xl_dumpall(&g_models[model]);
 }
 static double g_mode_prewarm_us;
 static uint8_t g_mode_kinds[64];
@@ -2108,6 +2365,8 @@ int mbpi_mm_main(int argc, char **argv)
             fclose(f);
         }
     }
+    if (g_xl_n)          /* vq-offload: cross-kind hand-offs (all epochs, incl. warm-up) */
+        printf("XLINK handoffs=%ld bytes_per=%.0f ms_per=%.4f\n", g_xl_n, g_xl_bytes / g_xl_n, g_xl_ns / g_xl_n / 1e6);
 #ifdef XK_HTP
     if (g_htp_inited) {   /* NPU busy over the measured window of the last table: DSP-side range spans, host mutex time */
         const double wall = (g_win_t[1] - g_win_t[0]) / 1e6;
