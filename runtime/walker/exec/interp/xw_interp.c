@@ -737,8 +737,10 @@ static void run_gmpc(mm_model *m)
 {
 #ifdef XK_GMPC
     if (m->gsv) { gm_serve_job(m); m->nexec++; return; }
-    if (m->ihreq) {                     /* k3-rocky ih form: the recorded requests in order, wrapping */
-        const int i = (int)(m->nexec % (uint64_t)m->ihn);
+    if (m->ihreq) {                     /* k3-rocky ih form: the recorded requests in order, wrapping past the first (the
+                                           runner's cold-start plan, Ndiffuse x 2, is replayed once) */
+        const int i = m->nexec < (uint64_t)m->ihn || m->ihn < 2 ? (int)(m->nexec % (uint64_t)m->ihn)
+                                                                : 1 + (int)((m->nexec - 1) % (uint64_t)(m->ihn - 1));
         gm_ih_plan(m, m->ihreq + m->ihrec * (size_t)i, m->gmnodes, m->gmu0);
         if (m->nexec < (uint64_t)m->ihn) {
             float *a = m->ihall + (size_t)i * (m->steps * 12 + 12);
@@ -1292,7 +1294,7 @@ static void load_model(const char *line)
             /* k3-rocky: model NAME@K gmpc ih OPEN.bin REQS.bin: the loco-hybrid runner's planner (runtime/gpu_mpc_ih,
              * Dima's isaac tree): OPEN.bin = py_open2's arguments (i32 N H hnode nd nsub map_n threads, f32 f[16]; threads
              * ignored: the walker team runs the sample groups), REQS.bin = py_plan requests (gm_ih_plan), one per job in
-             * order, wrapping. CPU kinds only. */
+             * order, wrapping past the first. CPU kinds only. */
             int64_t ob, rb;
             char *op = mbpi_read_file(ihopen, &ob);
             int32_t a7[7];

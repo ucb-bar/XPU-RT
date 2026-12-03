@@ -11,8 +11,10 @@ period on the K3 (26 ms on 8 X100), which a CP-SAT solve rejects; it runs anyway
   3     M2_mpc_lo   50 Hz                10 Hz                N256 H25 D2, 50 Hz            100 ms
   4     M3_mpc_hi   50 Hz                10 Hz                N256 H25 D4, 50 Hz            100 ms
 
-Within a tick: the map update (when due) and the MPC plan start at the tick; the student starts at the tick and after
-that tick's map update (its pred). Every node's instance waits for its previous instance (in the next hyperperiod: the
+Within a tick: the map update (when due) and the MPC plan start at the tick; the student starts after that tick's map
+update (table start = tick + --emap-ms, and the map entry is its pred), deadline the tick's end. MPC deadline = release + --mpc-dl-periods (2) periods: with the walker's --shed 1 a
+plan that cannot finish by then is dropped (status 2) instead of queueing, so M3 at 50 Hz misses (response > 20 ms)
+without an unbounded backlog; the Gantt counts misses against the period itself. Every node's instance waits for its previous instance (in the next hyperperiod: the
 last instance of the one before, eoff 1). Deadlines = periods. Durations are the REPORT numbers (gates only use starts).
 --only mpc: the MPC node alone (for the gmpc form check); models: mpc1 / mpc2 / mpc3 gmpc ih (req/<cfg>.open.bin +
 .reqs.bin), map emap emap/frames_106x60.bin 101 0.04 6 (the runner's map: 4 m at 0.04, fill 6), stu ddpm (the ported
@@ -21,8 +23,9 @@ import argparse, os
 
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--only", default=None)
 ap.add_argument("--stu-units", type=int, default=None, help="unit count of the student ddpm model (k3ir mm --units)")
-ap.add_argument("--emap-ms", type=float, default=4.0); ap.add_argument("--stu-ms", type=float, default=4.6)
+ap.add_argument("--emap-ms", type=float, default=3.1); ap.add_argument("--stu-ms", type=float, default=4.6)
 ap.add_argument("--epochs", type=int, default=50)
+ap.add_argument("--mpc-dl-periods", type=float, default=2.0, help="MPC entry deadline (the walker's --shed drop point) in periods")
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 X100, A100, MAPCPU = list(range(8)), list(range(8, 16)), [15]
@@ -43,8 +46,8 @@ def table(H, pmap, mpc, pmpc):
     nm = node("map", "map", pmap) if use_map else None
     nc = node("mpc", mpc, pmpc) if use_mpc else None
     ns = node("stu", "stu", 20.0) if use_stu else None
-    def add(n, inst, t, dur, P, cpus, units, preds):
-        ents.append(dict(node=n, inst=inst, start=t, dur=dur, P=P, cpus=cpus, units=units, preds=preds))
+    def add(n, inst, t, dur, P, cpus, units, preds, dl=None):
+        ents.append(dict(node=n, inst=inst, start=t, dur=dur, P=P, cpus=cpus, units=units, preds=preds, dl=t + (dl or P)))
         return len(ents) - 1
     last = {}
     for k in range(int(round(H / 20.0))):
@@ -54,9 +57,12 @@ def table(H, pmap, mpc, pmpc):
             i = int(round(t / pmap)); mi = add(nm, i, t, a.emap_ms, pmap, MAPCPU, 1, [])
             last.setdefault("map", []).append(mi)
         if use_mpc and abs(t / pmpc - round(t / pmpc)) < 1e-9:
-            i = int(round(t / pmpc)); last.setdefault("mpc", []).append(add(nc, i, t, MPC_MS[mpc], pmpc, X100, 1, []))
+            i = int(round(t / pmpc)); last.setdefault("mpc", []).append(add(nc, i, t, MPC_MS[mpc], pmpc, X100, 1, [], a.mpc_dl_periods * pmpc))
         if use_stu:
-            last.setdefault("stu", []).append(add(ns, k, t, a.stu_ms, 20.0, A100, a.stu_units or 1, [(mi, 0)] if mi is not None else []))
+            ts = t + (a.emap_ms if mi is not None else 0.0)   # after this tick's map update (also its pred)
+            e_ = add(ns, k, ts, a.stu_ms, 20.0, A100, a.stu_units or 1, [(mi, 0)] if mi is not None else [])
+            ents[e_]["dl"] = t + 20.0
+            last.setdefault("stu", []).append(e_)
     for lst in last.values():                 # chain each node's instances, across the hyperperiod too
         for j, e in enumerate(lst):
             ents[e]["preds"].append((lst[j - 1], 0) if j else (lst[-1], 1))
@@ -66,7 +72,7 @@ def table(H, pmap, mpc, pmpc):
     for i, e in enumerate(ents):
         pr = " ".join(f"{p} {o}" for p, o in e["preds"])
         lines.append(f"e {i} {e['node']} {e['inst']} 0 {i} 0 {e['units']} {e['start']:.6f} {e['dur']:.6f} {e['dur']:.6f} "
-                     f"{e['start']:.6f} {e['start'] + e['P']:.6f} 1 {len(e['cpus'])} {' '.join(map(str, e['cpus']))} "
+                     f"{e['start']:.6f} {e['dl']:.6f} 1 {len(e['cpus'])} {' '.join(map(str, e['cpus']))} "
                      f"{len(e['preds'])} {pr}".rstrip())
     harts = sorted({c for e in ents for c in e["cpus"]})
     lines.append(f"lists {len(harts)}")
