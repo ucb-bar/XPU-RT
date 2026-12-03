@@ -53,14 +53,23 @@ def main():
     tabs = [read_table(p) for p in a.tables.split(",")]
     # epochs: (table index, base ms)
     eps, t0ns = [], None
+    if a.trace:                                         # serve session: MODEEP bases are virtual (t0 = 0)
+        a.log = a.trace; t0ns = 0
     if a.log and any(l.startswith("MODEEP") for l in open(a.log)):
         for l in open(a.log):
             m = re.match(r"MODEEP (\d+) mode=(\d+) base_ns=(\d+)", l)
             if m: eps.append((int(m.group(2)), int(m.group(3))))
             m = re.match(r"RESULT modes .* t0_ns=(\d+)", l)
-            if m: t0ns = int(m.group(1))
+            if m and not a.trace: t0ns = int(m.group(1))
         eps = [(t, (b - t0ns) / 1e6) for t, b in eps]
     recs = []                                           # (table, epoch, entry, st_ms, en_ms, status)
+    if a.trace:
+        for l in open(a.trace):
+            m = re.match(r"K3MMTRACE win=\d+ ep=(\d+) node=\S+ group=\S+ st_ms=([\d.]+) en_ms=([\d.]+) cpus=\S+ tab=(\d+) entry=(\d+) status=(\d+)", l)
+            if m: recs.append((int(m.group(4)), int(m.group(1)), int(m.group(5)), float(m.group(2)), float(m.group(3)), int(m.group(6))))
+        last = max(r[4] for r in recs if r[5] == 0)        # drop the epochs latched after the session's end
+        eps = [e for e in eps if e[1] <= last + 1]
+        recs = [r for r in recs if r[1] < len(eps)]
     if a.csv:
         for t in range(len(tabs)):
             p = f"{a.csv}.{t}.csv"
