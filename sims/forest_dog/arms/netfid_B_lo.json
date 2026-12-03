@@ -1,0 +1,456 @@
+[
+ {
+  "name": "top_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "seg_size": 352,
+   "prompts": "p5",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "d266_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    154,
+    266
+   ],
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "d168_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    98,
+    168
+   ],
+   "seg_size": 96,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "noseg_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "geo",
+   "depth": "dav2_fp32",
+   "dhw": [
+    154,
+    266
+   ],
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "vlite_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    154,
+    266
+   ],
+   "seg_size": 160,
+   "prompts": "p4",
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "geoplan_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "none",
+   "depth": "dav2_fp32",
+   "dhw": [
+    98,
+    168
+   ],
+   "planner": "geoplan",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "oracle_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "gt",
+   "depth": "gt",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "top_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    252,
+    448
+   ],
+   "seg_size": 352,
+   "prompts": "p5",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "d266_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    154,
+    266
+   ],
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "d168_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    98,
+    168
+   ],
+   "seg_size": 96,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "noseg_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "geo",
+   "depth": "dav2_fp32",
+   "dhw": [
+    154,
+    266
+   ],
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "vlite_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "dav2_fp32",
+   "dhw": [
+    154,
+    266
+   ],
+   "seg_size": 160,
+   "prompts": "p4",
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "geoplan_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "none",
+   "depth": "dav2_fp32",
+   "dhw": [
+    98,
+    168
+   ],
+   "planner": "geoplan",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "oracle_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "gt",
+   "depth": "gt",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ }
+]
