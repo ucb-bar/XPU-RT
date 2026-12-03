@@ -119,6 +119,18 @@ def test_schedule_power_profiled():
     assert pb.schedule_power(S0, D, model) == q                                        # no profile: the fitted path
 
 
+def test_profiled_static_ramps_with_duty():
+    """the in-use static S reaches its value at device duty static_duty0 and ramps linearly below it"""
+    model = {"energy_mJ": {}, "active_W": {}, "static_W": {"htp": 0.5}}
+    prof = {"stu": {"htp": {"1": {"energy_mJ": 4.0, "static_W": 0.8, "static_duty0": 0.2}}}}
+    S = {"hyperperiod_ms": 100.0, "hardware": {"power_profile": prof}, "networks": {"stu": {"num_instances": 5}}}
+    D = [{"job_name": f"stu{i}", "hardware_target": "HTP#0", "duration": 2.0} for i in range(5)]    # duty 0.1
+    p = pb.schedule_power(S, D, model)
+    assert p["static_W"] == {"htp": pytest.approx(0.4)} and p["P_W"] == pytest.approx(0.2 + 0.4)
+    D = [{"job_name": f"stu{i}", "hardware_target": "HTP#0", "duration": 6.0} for i in range(5)]    # duty 0.3: saturated
+    assert pb.schedule_power(S, D, model)["static_W"] == {"htp": pytest.approx(0.8)}
+
+
 def test_hyperperiod_step():
     S = {"hyperperiod_ms": 100.0,
          "networks": {"stu": {"id": 0, "period": 20.0, "window_duration": 20.0, "num_instances": 5},

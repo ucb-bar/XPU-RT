@@ -24,8 +24,8 @@ hyperperiod (a per-mode peak); an average over a mission is the caller's (mode s
 
 Profiled energies (power-pareto, 2026-12-03): hardware.power_profile = {network identifier: {device-set key: {machines:
 {"energy_mJ": E, "static_W": S, ...}}}} (keys as placement_key: "htp" 1, "gpu" 1, "cpu_p" 1/2/4, "cpu_e" 1/2, "cpu_p+gpu" 5),
-measured per node x placement by the energy-profiling harness (interleaved ON / OFF blocks, rate sweep: E = slope =
-energy per job, S = intercept = the device set's in-use static power) and carried into the spec by xw_vq_devices.py from a
+measured per node x placement by the energy-profiling harness (interleaved ON / OFF blocks, rate sweep: E = energy per
+job, S = the device set's in-use static power, reached at device duty static_duty0 and ramping linearly below it) and carried into the spec by xw_vq_devices.py from a
 PROFILE "_energy" block. When present, schedule_power charges each job the profiled energy of its placement and each
 device set the largest profiled static of the networks on it; networks without a profiled entry fall back to the fitted
 model below. hardware.power_source = "fitted" ignores the profile. Without a profile nothing changes.
@@ -171,7 +171,10 @@ def _schedule_power_profiled(spec, rows, model, prof, names):
     nets = spec["networks"]
     jobs = {}
     kinds = set()
+    busy_set = {}
     for v in rows:
+        _k = placement_key(v["hardware_target"])[0]
+        busy_set[_k] = busy_set.get(_k, 0.0) + float(v["duration"])
         tg = [machine_kind(m) for m in str(v["hardware_target"]).split("+")]
         kinds.update(tg)
         jn = str(v.get("job_name", ""))
@@ -195,7 +198,7 @@ def _schedule_power_profiled(spec, rows, model, prof, names):
             if pe is not None:
                 w += float(pe["energy_mJ"]) / H
                 used.add(f"profiled {key} x{width}")
-                setstat[key] = max(setstat.get(key, 0.0), max(0.0, float(pe.get("static_W", 0.0))))
+                setstat.setdefault(key, []).append((max(0.0, float(pe.get("static_W", 0.0))), float(pe.get("static_duty0", 0.0))))
             elif ident in E:
                 w += float(E[ident]) / H
                 used.add("fitted")
@@ -209,7 +212,14 @@ def _schedule_power_profiled(spec, rows, model, prof, names):
             fallback.append(n)
         jobs_W[n], src[n] = w, sorted(used)
     covered = {k for key in setstat for k in key.split("+")}
-    static = {key: round(v, 6) for key, v in sorted(setstat.items()) if v}
+    # in-use static of a device set: S x min(1, u / duty0) with u = the set's busy fraction of H (the harness fit: the
+    # static ramps with the device duty and saturates at duty0; duty0 0 = constant), the largest over its networks
+    static = {}
+    for key, cand in sorted(setstat.items()):
+        u = busy_set.get(key, 0.0) / H
+        v = max(S_ * (min(1.0, u / d0) if d0 > 0 else 1.0) for S_, d0 in cand)
+        if v:
+            static[key] = round(v, 6)
     static.update({k: float(stat.get(k, 0.0)) for k in sorted(kinds - covered) if stat.get(k, 0.0)})
     P = sum(jobs_W.values()) + sum(static.values())
     return {"P_W": round(P, 4), "jobs_W": {k: round(v, 4) for k, v in jobs_W.items()},

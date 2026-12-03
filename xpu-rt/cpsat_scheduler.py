@@ -190,6 +190,52 @@ def build_payload(ctx, time_limit: float = 60.0,
         model["arena_limit"] = {"max": int(mx), "combos": hcombos, "groups": [g for g in groups.values() if g]}
         if verbose:
             print(f"  cpsat: arena limit {pref} <= {mx} of {[n_ for n_ in nets if groups[n_]]} ({len(hcombos)} combos)")
+    # power-pareto (2026-12-03): XPURT_POWER_CONSTRAINTS=path.json {"profile": hardware.power_profile, "H_ms": H,
+    # "peak_cap_W": W or null, "energy_cap_W": W or null}: per (op, combination) the profiled energy of the op's network
+    # at that placement (power_budget.placement_key), split over the job's ops by duration, and its active power
+    # (energy / the job's time there). peak_cap_W bounds the summed active power of overlapping dispatches (CP-SAT
+    # cumulative over the optional intervals; one hyperperiod, no wrap-around), energy_cap_W the dynamic mean power over
+    # H (epsilon constraint). Static (in-use) power is the caller's: pass caps net of it. Unset = no change.
+    _pc = os.environ.get("XPURT_POWER_CONSTRAINTS")
+    if _pc:
+        import power_budget as _pb
+        P = json.load(open(_pc))
+        prof = P.get("profile") or {}
+        names = list(getattr(ctx, "job_names", None) or getattr(getattr(ctx, "workload", None), "job_names", None) or [])
+        idents = sorted(prof, key=len, reverse=True)
+        jid_of = [getattr(op, "job_id", None) for op in ctx.ops]
+        keys = [_pb.placement_key("+".join(combo)) for combo in ctx.combos]
+        tot = {}
+        for i in range(ctx.n):
+            for c in range(ctx.n_combos):
+                if model["dur"][i][c] >= 0:
+                    tot[(jid_of[i], c)] = tot.get((jid_of[i], c), 0) + model["dur"][i][c]
+        e_uJ = [[0] * ctx.n_combos for _ in range(ctx.n)]
+        dem_mW = [[0] * ctx.n_combos for _ in range(ctx.n)]
+        missing = set()
+        for i in range(ctx.n):
+            jid = jid_of[i]
+            job = names[jid] if (jid is not None and 0 <= jid < len(names)) else ""
+            ident = next((x for x in idents if job == x or (job.startswith(x) and job[len(x):].isdigit())), None)
+            for c in range(ctx.n_combos):
+                d = model["dur"][i][c]
+                if d < 0:
+                    continue
+                ent = _pb._profile_entry(prof, ident, keys[c][0], keys[c][1]) if ident else None
+                if ent is None:
+                    missing.add((job.rstrip("0123456789"), keys[c]))
+                    continue
+                t = max(1, tot[(jid, c)])
+                E = float(ent["energy_mJ"])                           # mJ per job
+                e_uJ[i][c] = int(round(1e3 * E * d / t))
+                dem_mW[i][c] = int(round(1e3 * E / (t / _SCALE)))     # mJ / ms = W
+        H = float(P["H_ms"])
+        model["power"] = {"energy_uJ": e_uJ, "demand_mW": dem_mW,
+                          "peak_cap_mW": None if P.get("peak_cap_W") is None else int(round(1e3 * float(P["peak_cap_W"]))),
+                          "energy_cap_uJ": None if P.get("energy_cap_W") is None else int(round(1e3 * float(P["energy_cap_W"]) * H))}
+        if verbose:
+            print(f"  cpsat: power constraints peak {P.get('peak_cap_W')} W, mean {P.get('energy_cap_W')} W; "
+                  f"unprofiled (network, placement): {sorted(missing)[:12]}")
     if warm_start is not None:
         ws_t, ws_alpha = warm_start
         # A hint has to be *complete and self-consistent* to be usable: CP-SAT

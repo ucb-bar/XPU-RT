@@ -174,6 +174,7 @@ def main(inp, outp):
     # MILP has to spell out as O(N^2) big-M ordering rows.
     n_machines = len(transfer)
     per_machine = [[] for _ in range(n_machines)]
+    ivs = {}
     for i in range(n):
         for c in range(n_combos):
             b = combo_lit[i][c]
@@ -205,6 +206,7 @@ def main(inp, outp):
             # control_mix_gempair against heft_edf's 60.07) and rejected a
             # correct schedule handed to it as a hint, reporting it "complete,
             # but infeasible".
+            ivs[(i, c)] = iv
             for mi in combo_machines[c]:
                 per_machine[mi].append(iv)
     for machine_intervals in per_machine:
@@ -232,6 +234,22 @@ def main(inp, outp):
                         continue
                     tt = transfer[first_machine[cp_]][first_machine[c]]
                     model.Add(start[i] >= end[p] + tt).OnlyEnforceIf([bi, bp])
+
+    # power-pareto: profiled power constraints (cpsat_scheduler.build_payload, XPURT_POWER_CONSTRAINTS)
+    pw = m.get("power")
+    if pw:
+        if pw.get("peak_cap_mW") is not None:
+            cv, cd = [], []
+            for (i, c), iv in ivs.items():
+                if pw["demand_mW"][i][c] > 0:
+                    cv.append(iv); cd.append(int(pw["demand_mW"][i][c]))
+            if cv:
+                model.AddCumulative(cv, cd, int(pw["peak_cap_mW"]))
+        if pw.get("energy_cap_uJ") is not None:
+            terms = [pw["energy_uJ"][i][c] * combo_lit[i][c] for i in range(n) for c in range(n_combos)
+                     if combo_lit[i][c] is not None and pw["energy_uJ"][i][c]]
+            if terms:
+                model.Add(sum(terms) <= int(pw["energy_cap_uJ"]))
 
     cmax = model.NewIntVar(0, horizon, "cmax")
     model.AddMaxEquality(cmax, [end[i] for i in targets])
