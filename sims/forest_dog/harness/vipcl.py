@@ -140,6 +140,9 @@ ap.add_argument("--board_delay", type=int, default=1, help="1: apply each plan /
                 "time in sim time: seg, depth and YOLO run concurrently on the board, then the planner; 0: zero delay as on the GPU")
 ap.add_argument("--vip_semfilter", default="vip:*", help="camera semantic_filter")
 ap.add_argument("--vip_inst", type=int, default=0, help="1: render instance_id_segmentation_fast (GT classes from prim paths)")
+ap.add_argument("--dyn", default="", help="forest-dynamic (vip_dyn.py): JSON spec or @file of dynamic obstacles (non-yielding "
+                "crossing pedestrians, rolling balls); empty = none")
+ap.add_argument("--dyn_seed", type=int, default=-1, help="dynamic-obstacle draw seed (default: 7000 + trail_seed * 10 + rep0)")
 ap.add_argument("--vip_probe", default=None, help="debug: dump semantic ids + idToLabels of env 0 at t 0.3 to this npz")
 AppLauncher.add_app_launcher_args(ap)
 args = ap.parse_args()
@@ -207,11 +210,24 @@ W = torch.tensor(poly, device=dev, dtype=torch.float32)
 seg = W[1:] - W[:-1]; seglen = seg.norm(dim=1)
 cum = torch.cat([torch.zeros(1, device=dev), seglen.cumsum(0)]); total = float(cum[-1])
 PS = None
+DYN = None
 if V2:
     from fg2 import people_v2 as PV, raster_v2 as RV, isaac_people as IPV
     PFIELD = RV.Field(RV.raster(LAY2, "person"))
     people = PV.place_people_v2(list(sinfo.polyline), 1000 + args.trail_seed, V, PFIELD) if args.people else []
-    PS = PV.PeopleSim(people, N, PFIELD) if people else None
+    DYN = None
+    if args.dyn:      # forest-dynamic: non-yielding crossing pedestrians + rolling balls, per-env progress triggers
+        import vip_dyn as VD
+        _dsp = json.load(open(args.dyn[1:])) if args.dyn.startswith("@") else json.loads(args.dyn)
+        _dsp.setdefault("goal_len", args.goal_len)
+        _dseed = args.dyn_seed if args.dyn_seed >= 0 else 7000 + args.trail_seed * 10 + args.rep0
+        DYN_AG, DYN_S = VD.place_dynamic(list(sinfo.polyline), _dseed, PFIELD, _dsp)
+        people = people + [a_.person for a_ in DYN_AG if a_.kind == "pcross"]
+        PS = VD.DynPeopleSim(people, N, PFIELD) if people else None
+        DYN = VD.Dyn(DYN_AG, DYN_S, N, people, PS, VARM.numpy(), sinfo.ground_z)
+        print("[dyn] seed", _dseed, "agents", json.dumps(DYN.describe()), flush=True)
+    else:
+        PS = PV.PeopleSim(people, N, PFIELD) if people else None
     PT = IPV.PTv2(PS, dev) if PS is not None else PPL.PeopleTorch([], dev)
     IPV.install_oracle_points(AV)
 else:
@@ -355,6 +371,8 @@ fall_cnt = torch.zeros(N, device=dev)
 
 if V2:
     renderer = IPV.PeopleRendererV2(people, [f"/World/envs/env_{i}" for i in range(N)], sinfo.ground_z, PS) if PS is not None else None
+    if DYN is not None:
+        DYN.build_render(stage, [f"/World/envs/env_{i}" for i in range(N)])
 else:
     renderer = PPL.PeopleRenderer(people, [f"/World/envs/env_{i}" for i in range(N)], ground_fn=sinfo.ground_z) if people else None
 VIPLOG = {}
@@ -1185,10 +1203,15 @@ for k in range(S - 1):
             rob.write_root_velocity_to_sim(torch.zeros(len(ki), 6, device=rob.device), env_ids=ki.to(rob.device))
             rob.write_joint_state_to_sim(rob.data.default_joint_pos[ki].clone(), torch.zeros(len(ki), 12, device=rob.device), env_ids=ki.to(rob.device))
             ctl.ctl.target[ki] = rob.data.default_joint_pos[ki]; rob.set_joint_position_target(ctl.ctl.target)
+    if DYN is not None and k % ctl_every == 0:      # forest-dynamic: progress triggers, ball motion, clearances
+        _sd, _ = progress(p[:, :2]); _lv = (~done).cpu().numpy()
+        DYN.trigger(t, _sd.cpu().numpy(), _lv); DYN.step(t)
     if PS is not None and k % ctl_every == 0:      # v2 people: yield rule at 50 Hz against each env's robot
         PS.step(t, ctl_every * dt, p[:, :2].cpu().numpy().astype(np.float64), yaw.cpu().numpy().astype(np.float64), live=(~done).cpu().numpy())
     if renderer is not None and k % max(1, int(round(args.cam_period / dt))) == 0:
         renderer.update(t)
+    if DYN is not None and k % max(1, int(round(args.cam_period / dt))) == 0:
+        DYN.render()
     scene.write_data_to_sim(); sim.step(render=False)
     if (k + 1) % sim.cfg.render_interval == 0:
         if args.chase and vid_envs:
@@ -1220,6 +1243,11 @@ for k in range(S - 1):
         pd, pidx = pdall.min(1)
         min_pd = torch.where(live, torch.minimum(min_pd, pd), min_pd)
         hit = live & (pd < 0.5)
+        if DYN is not None:      # forest-dynamic: dynamic-pedestrian contacts are logged by vip_dyn (footprint clearance), not terminal
+            _nd = torch.tensor([getattr(pp_, "dyn", None) is None for pp_ in people], device=dev)
+            hit = live & ((pdall < 0.5) & _nd[None]).any(1) if bool(_nd.any()) else torch.zeros_like(hit)
+    if DYN is not None and k % ctl_every == 0:
+        DYN.check(t, ctl_every * dt, p[:, :2].cpu().numpy(), yaw.cpu().numpy(), rob.data.root_lin_vel_b[:, 0].cpu().numpy(), live.cpu().numpy())
     tree = torch.zeros(N, dtype=torch.bool, device=dev)
     if k % 4 == 0 and V2:   # forest_ground_v2: rigid sample inside the inflated trunk box; soft contacts counted
         pn = p.detach().cpu().numpy(); Rq_ = quat_R(q).detach().cpu().numpy()
@@ -1353,7 +1381,7 @@ wall = time.time() - t0w
 with open(args.out, "a") as fo:
     for i in range(N):
         lt = max(float(live_t[i]), 1e-6)
-        fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
+        fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), dyn=(dict(agents=DYN.describe() if i == 0 else None, enc=DYN.summary(i)) if V2 and DYN is not None else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
                                  split=args.pr_split, speed=float(VARM[i]), outcome=outcome[i], success=outcome[i] == "success",
                                  t=t_end[i], progress=float(min(float(maxprog[i]), GOAL)) / GOAL, goal_len=GOAL, dog=DOG[i], soft_contacts=float(soft_cnt[i]), radius=args.radius,
                                  dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt,
