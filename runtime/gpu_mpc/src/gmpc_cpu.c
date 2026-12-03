@@ -173,6 +173,42 @@ static void fo_group(cpu *C, int n0)
  * substep and reward order; values in registers between the blocks' loads and stores. Plans agree with fo_group to the
  * fp32 floor (GCC contracts different multiply-add pairs). */
 #include "gmpc_genrvv.h"
+#ifdef GMPC_VNOISE
+static inline vuint32m1_t vn_hash(vuint32m1_t x)      /* gm_hash on eight lanes (exact) */
+{
+    x = __riscv_vxor_vv_u32m1(x, __riscv_vsrl_vx_u32m1(x, 16, 8), 8); x = __riscv_vmul_vx_u32m1(x, 0x7feb352du, 8);
+    x = __riscv_vxor_vv_u32m1(x, __riscv_vsrl_vx_u32m1(x, 15, 8), 8); x = __riscv_vmul_vx_u32m1(x, 0x846ca68bu, 8);
+    return __riscv_vxor_vv_u32m1(x, __riscv_vsrl_vx_u32m1(x, 16, 8), 8);
+}
+static inline V vn_log(V x)       /* natural log for x in (0, 1]: x = 2^e m, m in [sqrt(1/2), sqrt(2)), 2 atanh((m-1)/(m+1)) */
+{
+    vuint32m1_t b = __riscv_vreinterpret_v_f32m1_u32m1(x);
+    vint32m1_t e = __riscv_vsub_vx_i32m1(__riscv_vreinterpret_v_u32m1_i32m1(__riscv_vsrl_vx_u32m1(b, 23, 8)), 127, 8);
+    V m = __riscv_vreinterpret_v_u32m1_f32m1(__riscv_vor_vx_u32m1(__riscv_vand_vx_u32m1(b, 0x7fffffu, 8), 0x3f800000u, 8));
+    vbool32_t big = __riscv_vmfgt_vf_f32m1_b32(m, 1.41421356f, 8);
+    m = __riscv_vfmul_vf_f32m1_mu(big, m, m, 0.5f, 8);
+    e = __riscv_vadd_vx_i32m1_mu(big, e, e, 1, 8);
+    V s = (m - 1.0f) / (m + 1.0f), s2 = s * s;
+    V pl = s * 2.0f * (1.0f + s2 * (1.0f / 3 + s2 * (1.0f / 5 + s2 * (1.0f / 7 + s2 * (1.0f / 9 + s2 * (1.0f / 11))))));
+    V ef = __riscv_vfcvt_f_x_v_f32m1(e, 8);
+    return ef * 0.693145752f + (ef * 1.42860677e-06f + pl);
+}
+static inline V vn_cos2pi(V t)    /* cos(2 pi t), t in [0, 1): quadrant k = floor(4t) (exact), cos / sin of (pi/2) r around pi/4 */
+{
+    V q = t * 4.0f;
+    vint32m1_t k = __riscv_vfcvt_rtz_x_f_v_i32m1(q, 8);
+    V kf = __riscv_vfcvt_f_x_v_f32m1(k, 8);
+    V r = q - kf;
+    V b = r * 1.57079633f - 0.785398163f, b2 = b * b;
+    V sb = b * (1.0f + b2 * (-1.0f / 6 + b2 * (1.0f / 120 + b2 * (-1.0f / 5040 + b2 * (1.0f / 362880)))));
+    V cb = 1.0f + b2 * (-0.5f + b2 * (1.0f / 24 + b2 * (-1.0f / 720 + b2 * (1.0f / 40320 + b2 * (-1.0f / 3628800)))));
+    V ca = (cb - sb) * 0.707106781f, sa = (sb + cb) * 0.707106781f;      /* cos, sin of (pi/2) r */
+    vbool32_t odd = __riscv_vmsne_vx_i32m1_b32(__riscv_vand_vx_i32m1(k, 1, 8), 0, 8);
+    V v = __riscv_vmerge_vvm_f32m1(ca, sa, odd, 8);                       /* k even: cos, odd: sin */
+    vbool32_t neg = __riscv_vmsne_vx_i32m1_b32(__riscv_vand_vx_i32m1(__riscv_vadd_vx_i32m1(k, 1, 8), 2, 8), 0, 8);   /* k = 1, 2 */
+    return __riscv_vfneg_v_f32m1_mu(neg, v, v, 8);
+}
+#endif
 static void fo_group_gen(cpu *C, int n0)
 {
     struct gmpc *g = C->g;
@@ -181,6 +217,32 @@ static void fo_group_gen(cpu *C, int n0)
     const float *x0 = C->in->state;
     V Y[GMPC_MAXHN + 1][12];
     PROF_T0;
+#ifdef GMPC_VNOISE
+    /* opt-in (k1-opt2): the same counter hash on eight lanes (exact), Box-Muller with vector log / cos polynomials (~1-2 ulp,
+     * not glibc's bits: a different noise stream from gm_normal, same distribution) */
+    {
+        unsigned key = gm_hash(C->in->seed ^ gm_hash((unsigned)C->it * 0x9e3779b9u + 0x632be5abu));
+        vuint32m1_t nv = __riscv_vadd_vx_u32m1(__riscv_vid_v_u32m1(8), (unsigned)n0, 8);
+        vbool32_t noisy = __riscv_vmsltu_vx_u32m1_b32(nv, (unsigned)N, 8);
+        vuint32m1_t cb = vn_hash(__riscv_vxor_vx_u32m1(__riscv_vmul_vx_u32m1(nv, 0x85ebca6bu, 8), key, 8));
+        for (int j = 0; j < K; j++)
+            for (int i = 0; i < 12; i++) {
+                int idx = j * 12 + i;
+                V y = VS(C->Yb[idx]);
+                if (j > 0) {
+                    vuint32m1_t c = __riscv_vadd_vx_u32m1(cb, (unsigned)idx * 2u, 8);
+                    vuint32m1_t h1 = vn_hash(__riscv_vxor_vx_u32m1(c, key, 8)), h2 = vn_hash(__riscv_vxor_vx_u32m1(__riscv_vadd_vx_u32m1(c, 1u, 8), key * 0xc2b2ae35u, 8));
+                    V f1 = __riscv_vfcvt_f_xu_v_f32m1(__riscv_vsrl_vx_u32m1(h1, 8, 8), 8), f2 = __riscv_vfcvt_f_xu_v_f32m1(__riscv_vsrl_vx_u32m1(h2, 8, 8), 8);
+                    V u1 = (f1 + 0.5f) * (1.0f / 16777216.0f), u2 = f2 * (1.0f / 16777216.0f);
+                    V lg = vn_log(u1), rr = __riscv_vfsqrt_v_f32m1(lg * -2.0f, 8), z = rr * vn_cos2pi(u2);
+                    y = __riscv_vmerge_vvm_f32m1(y, __riscv_vfmacc_vf_f32m1(y, g->sig[C->it * K + j], z, 8), noisy, 8);
+                }
+                y = __riscv_vfmin_vf_f32m1(__riscv_vfmax_vf_f32m1(y, -1.0f, 8), 1.0f, 8);
+                Y[j][i] = y;
+                for (int l = 0; l < VLANES; l++) if (n0 + l <= N) C->Ys[(size_t)(n0 + l) * NK + idx] = y[l];
+            }
+    }
+#else
     for (int l = 0; l < VLANES; l++) {
         int n = n0 + l < N ? n0 + l : N;
         for (int j = 0; j < K; j++)
@@ -193,6 +255,7 @@ static void fo_group_gen(cpu *C, int n0)
                 if (n0 + l <= N) C->Ys[(size_t)(n0 + l) * NK + idx] = y;
             }
     }
+#endif
     PROF(0);
     V B[13], q[12], qd[12];       /* Base as gen_*: p 0-2, q 3-6, v 7-9, w 10-12 */
     for (int i = 0; i < 3; i++) { B[i] = VS(x0[i]); B[7 + i] = VS(x0[19 + i]); B[10 + i] = VS(x0[22 + i]); }
