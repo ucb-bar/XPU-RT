@@ -20,7 +20,7 @@ def make(a):
     rng = np.random.default_rng(a.seed)
     K = a.hn + 1
     meta = dict(model=a.model, N=a.N, H=a.H, nd=a.nd, hn=a.hn, nsub=a.nsub, seed=a.seed, terrain=a.terrain, costv1=a.costv1, wclr=a.wclr,
-                penmax=a.penmax, slopemax=a.slopemax)
+                penmax=a.penmax, slopemax=a.slopemax, jrange=[float(x) for x in a.jrange.split(",")] if a.jrange else None)
     if a.model == "full":
         x = stand_state()
         x[19:22] = [0.3, 0.0, 0.0]                      # moving
@@ -68,6 +68,8 @@ def replica(meta, inp, prec):
     P[G.GP["COSTV1"]] = meta.get("costv1", 0)
     P[G.GP["WCLR"]] = meta.get("wclr", 400.0)
     P[G.GP["PENMAX"]] = meta.get("penmax", 0.0); P[G.GP["SLOPEMAX"]] = meta.get("slopemax", 0.0)
+    if meta.get("jrange"):
+        P[G.GP["JLO0"]:G.GP["JLO0"] + 6] = meta["jrange"]
     ns = 37 if full else 13
     p = 0
     x0 = inp[p:p + ns].astype(np.float64); p += ns
@@ -149,6 +151,7 @@ if __name__ == "__main__":
     m.add_argument("--seed", type=int, default=7); m.add_argument("--terrain", default="flat"); m.add_argument("--costv1", type=int, default=0)
     m.add_argument("--wclr", type=float, default=400.0)
     m.add_argument("--penmax", type=float, default=0.0); m.add_argument("--slopemax", type=float, default=0.0)
+    m.add_argument("--jrange", default=None)
     m.add_argument("file")
     c = sp.add_parser("cmp")
     c.add_argument("inp"); c.add_argument("out"); c.add_argument("--prec", type=int, default=64); c.add_argument("--json", default=None)

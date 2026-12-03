@@ -6,6 +6,10 @@
 #include <math.h>
 #include <sched.h>
 #include <stdatomic.h>
+#include <limits.h>
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,8 +36,12 @@ struct cpu {
     gmpc_par_fn par;                /* vq-integ: external fork-join (the XPU-RT walker's team) instead of the workers */
     void *pctx;
     double cw[17];                  /* idle-opt: cumulative share boundaries of the workers (GMPC_CPU_W), cw[nt] = 1 */
-    double wt[16], wmax[16];        /* idle-opt: per-worker time in run_part (sum, max) over parts, GMPC_CPU_TIMES=1 */
+    double wt[16], wmax[16], wlast[16];        /* idle-opt: per-worker time in run_part (sum, max) over parts, GMPC_CPU_TIMES=1 */
     long wn[16];
+    int ga, gb;                     /* idle-opt split: this iteration's group range (default 0, all groups) */
+    long spin_ns;                   /* GMPC_CPU_SPIN_US: workers spin this long for the next job, then sleep on a futex
+                                       (< 0, the default: spin forever, as before) */
+    atomic_int nsleep;
 };
 
 /* ---- maps (dial_go1._maps + np.gradient), host side: n x n x 8 = height, d/dx, d/dy, cost | filled, 0, 0, 0 */
@@ -188,11 +196,12 @@ static void srbd_group(cpu *C, int n0)
  * gives the same plan bytes. */
 static void run_part(cpu *C, int id)
 {
-    int ng = (C->g->N + 1 + 3) / 4;
-    int a = (int)lround(ng * C->cw[id]), b = (int)lround(ng * C->cw[id + 1]);
+    int ng = C->gb - C->ga;
+    int a = C->ga + (int)lround(ng * C->cw[id]), b = C->ga + (int)lround(ng * C->cw[id + 1]);
     const double t0 = C->wn[id] >= 0 ? gmpc_now_ms() : 0;
     for (int i = a; i < b; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, 4 * i);
     const double dt = gmpc_now_ms() - t0;
+    C->wlast[id] = dt;
     C->wt[id] += dt; C->wn[id]++;
     if (dt > C->wmax[id]) C->wmax[id] = dt;
 }
@@ -203,6 +212,8 @@ static void group_range(void *arg, int i0, int i1)
     for (int i = i0; i < i1; i++) (C->g->c.model == GMPC_FULL ? fo_group : srbd_group)(C, 4 * i);
 }
 
+static long futex(atomic_int *a, int op, int v) { return syscall(SYS_futex, (int *)a, op, v, NULL, NULL, 0); }
+
 static void *worker_main(void *arg)
 {
     worker *w = arg;
@@ -210,10 +221,26 @@ static void *worker_main(void *arg)
     int seen = 0;
     for (;;) {
         int gen;
-        while ((gen = atomic_load_explicit(&C->go, memory_order_acquire)) == seen) {
-            if (atomic_load_explicit(&C->quit, memory_order_relaxed)) return NULL;
+        if (C->spin_ns < 0) {
+            while ((gen = atomic_load_explicit(&C->go, memory_order_acquire)) == seen) {
+                if (atomic_load_explicit(&C->quit, memory_order_relaxed)) return NULL;
+            }
+        } else {      /* bounded spin, then sleep until the next job (or a wake-up: spin again with a fresh budget) */
+            for (;;) {
+                const double tend = gmpc_now_ms() + C->spin_ns * 1e-6;
+                int k = 0;
+                while ((gen = atomic_load_explicit(&C->go, memory_order_acquire)) == seen) {
+                    if (atomic_load_explicit(&C->quit, memory_order_relaxed)) return NULL;
+                    if (++k == 64) { k = 0; if (gmpc_now_ms() > tend) break; }
+                }
+                if (gen != seen) break;
+                atomic_fetch_add(&C->nsleep, 1);
+                if (atomic_load(&C->go) == seen && !atomic_load(&C->quit)) futex(&C->go, FUTEX_WAIT_PRIVATE, seen);
+                atomic_fetch_sub(&C->nsleep, 1);
+            }
         }
         seen = gen;
+        if (C->spin_ns >= 0 && atomic_load(&C->quit)) return NULL;
         run_part(C, w->id);
         atomic_fetch_add_explicit(&C->done, 1, memory_order_acq_rel);
     }
@@ -228,6 +255,57 @@ static void pin(int id)
     if (c < 0) return;
     cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(c, &cs);
     pthread_setaffinity_np(pthread_self(), sizeof cs, &cs);
+}
+
+static void team_run(cpu *C)       /* one job over groups [ga, gb) on the own workers; the caller is worker 0 */
+{
+    atomic_store_explicit(&C->done, 0, memory_order_relaxed);
+    atomic_fetch_add_explicit(&C->go, 1, memory_order_seq_cst);
+    if (C->spin_ns >= 0 && atomic_load(&C->nsleep)) futex(&C->go, FUTEX_WAKE_PRIVATE, INT_MAX);
+    run_part(C, 0);
+    while (atomic_load_explicit(&C->done, memory_order_acquire) < C->nt - 1) ;
+}
+
+/* ---- idle-opt split mode (CPU+GPU, gmpc_split.c): the team runs a group range of an iteration */
+void gmpc_cpu_split_wake(struct gmpc *g)          /* plan start: sleeping workers wake and spin (fresh budget) */
+{
+    cpu *C = g->impl;
+    if (C->spin_ns >= 0 && atomic_load(&C->nsleep)) futex(&C->go, FUTEX_WAKE_PRIVATE, INT_MAX);
+}
+void gmpc_cpu_split_begin(struct gmpc *g, const gmpc_input *in)
+{
+    cpu *C = g->impl;
+    memcpy(C->P, g->P, sizeof C->P);
+    float *P = C->P;
+    P[GP_CX] = in->cx; P[GP_CY] = in->cy; P[GP_VX] = in->vx; P[GP_WZ] = in->wz; P[GP_SVY] = in->vy;
+    P[GP_HC] = cosf(in->heading); P[GP_HS] = sinf(in->heading); P[GP_T0] = in->t0; P[GP_SZREF] = in->zref;
+    C->in = in;
+    if (g->c.model == GMPC_FULL) make_maps(in->patch, g->c.map_n, g->c.map_res, C->maps);
+}
+/* groups [g0, g1) of iteration it around the nodes Yb (rows 4 g0 .. of rew / Ys); traj: the mean sample's trajectory */
+void gmpc_cpu_split_run(struct gmpc *g, const float *Yb, int it, int g0, int g1, float *traj)
+{
+    cpu *C = g->impl;
+    memcpy(C->Yb, Yb, (g->HN + 1) * 48);
+    C->it = it; C->traj = traj; C->ga = g0; C->gb = g1;
+    if (g1 > g0) team_run(C);
+}
+void gmpc_cpu_set_spin(struct gmpc *g, double us)
+{
+    cpu *C = g->impl;
+    C->spin_ns = us < 0 ? -1 : (long)(us * 1e3);
+}
+void gmpc_cpu_split_bufs(struct gmpc *g, float **rew, float **Ys)
+{
+    cpu *C = g->impl;
+    *rew = C->rew; *Ys = C->Ys;
+}
+/* per-worker part times of the last job (ms) and group counts; returns the number of workers */
+int gmpc_cpu_split_wtimes(struct gmpc *g, double *last_ms)
+{
+    cpu *C = g->impl;
+    for (int i = 0; i < C->nt; i++) last_ms[i] = C->wlast[i];
+    return C->nt;
 }
 
 static int cpu_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
@@ -247,12 +325,7 @@ static int cpu_plan(struct gmpc *g, const gmpc_input *in, gmpc_output *out)
         C->it = it;
         C->traj = it == nd - 1 ? out->traj : NULL;
         if (C->par) C->par(C->pctx, (g->N + 1 + 3) / 4, group_range, C);   /* same groups, same arithmetic */
-        else {
-            atomic_store_explicit(&C->done, 0, memory_order_relaxed);
-            atomic_fetch_add_explicit(&C->go, 1, memory_order_acq_rel);
-            run_part(C, 0);
-            while (atomic_load_explicit(&C->done, memory_order_acquire) < C->nt - 1) ;
-        }
+        else team_run(C);
         gmpc_update(g, C->rew, C->Ys, C->Yb, &rmean);
     }
     memcpy(out->nodes, C->Yb, K * 48);
@@ -294,6 +367,7 @@ static void cpu_close(struct gmpc *g)
             printf("\n");
         }
         atomic_store(&C->quit, 1);
+        if (C->spin_ns >= 0) { atomic_fetch_add(&C->go, 1); futex(&C->go, FUTEX_WAKE_PRIVATE, INT_MAX); }   /* sleepers: value changed */
         for (int i = 1; i < C->nt; i++) pthread_join(C->w[i].th, NULL);
         free(C->maps); free(C->Ys); free(C->rew); free(C->Yb);
         free(C);
@@ -317,6 +391,8 @@ gmpc *gmpc_cpu_open(const gmpc_cfg *c)
     g->impl = C; g->plan = cpu_plan; g->close = cpu_close; g->last = cpu_last;
     C->g = g;
     C->nt = c->cpu_threads < 1 ? 1 : (c->cpu_threads > 16 ? 16 : c->cpu_threads);
+    C->spin_ns = getenv("GMPC_CPU_SPIN_US") ? (long)(atof(getenv("GMPC_CPU_SPIN_US")) * 1e3) : -1;
+    C->ga = 0; C->gb = (c->nsample + 1 + 3) / 4;
     if (gmpc_common_init(g, c)) { C->nt = 1; cpu_close(g); return NULL; }
     size_t N1 = c->nsample + 1, NK = (size_t)(c->hnode + 1) * 12;
     C->maps = calloc((size_t)c->map_n * c->map_n * 8, 4);

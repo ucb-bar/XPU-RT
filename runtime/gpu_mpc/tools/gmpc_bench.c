@@ -1,7 +1,7 @@
 /* gmpc_bench: latency of gmpc plans, and the validation dump.
- *   gmpc_bench [--model full|srbd] [--backend gpu|cpu] [--N 256,1024] [--H 8,16] [--nd 1,2] [--nsub 1] [--hn 4]
+ *   gmpc_bench [--model full|srbd] [--backend gpu|cpu|split] [--N 256,1024] [--H 8,16] [--nd 1,2] [--nsub 1] [--hn 4]
  *              [--iters 50] [--warm 5] [--period MS (0 = back-to-back)] [--wait 0|1|2] [--threads 4] [--terrain flat|rough]
- *              [--jlim 0|1 (joint limits, default 1)] [--costv1 0|1 (round-1 reward)] [--wclr W (its clearance weight)] [--penmax M] [--slopemax S] (contact lip fix, 0 = off) [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
+ *              [--jlim 0|1 (joint limits, default 1)] [--costv1 0|1 (round-1 reward)] [--wclr W (its clearance weight)] [--penmax M] [--slopemax S] (contact lip fix, 0 = off) [--jrange lo0,hi0,lo1,hi1,lo2,hi2] [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
  *              vq-concurrent: [--trace FILE] (per measured plan: release / start / end CLOCK_MONOTONIC ns, wall, dev, pre ms)
  *              [--prewarm LEAD_MS] (periodic: a tiny plan on a second handle LEAD_MS before each release)
  *              [--keepwarm MS] (periodic: a tiny plan every MS ms while waiting for the release) [--pin CPU] [--fifo PRIO]
@@ -45,14 +45,15 @@ int main(int argc, char **argv)
     int nsub = -1, hn = 4, iters = 50, warm = 5, wait = 3, threads = 4, rough = 0;
     double period = 0;
     const char *fin = NULL, *fout = NULL, *ftrace = NULL;
-    double prewarm = 0, keepwarm = 0;
+    double prewarm = 0, keepwarm = 0, cpuwake = 0;
     int pin = -1, fifo = 0;
     int probe = 0, jlim = 1, costv1 = 0;
-    float wclr = 400, penmax = 0, slopemax = 0;
+    float wclr = 400, penmax = 0, slopemax = 0, jr[6];
+    int have_jr = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
         if (!strcmp(a, "--model")) { model = !strcmp(v, "srbd") ? GMPC_SRBD : GMPC_FULL; i++; }
-        else if (!strcmp(a, "--backend")) { backend = !strcmp(v, "cpu") ? GMPC_CPU : GMPC_GPU; i++; }
+        else if (!strcmp(a, "--backend")) { backend = !strcmp(v, "cpu") ? GMPC_CPU : (!strcmp(v, "split") ? GMPC_SPLIT : GMPC_GPU); i++; }
         else if (!strcmp(a, "--N")) { nN = parse_list(v, Ns); i++; }
         else if (!strcmp(a, "--H")) { nH = parse_list(v, Hs); i++; }
         else if (!strcmp(a, "--nd")) { nD = parse_list(v, Ds); i++; }
@@ -70,11 +71,13 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--costv1")) { costv1 = atoi(v); i++; }
         else if (!strcmp(a, "--wclr")) { wclr = atof(v); i++; }
         else if (!strcmp(a, "--penmax")) { penmax = atof(v); i++; }
+        else if (!strcmp(a, "--jrange")) { have_jr = sscanf(v, "%f,%f,%f,%f,%f,%f", jr, jr + 1, jr + 2, jr + 3, jr + 4, jr + 5) == 6; i++; }
         else if (!strcmp(a, "--slopemax")) { slopemax = atof(v); i++; }
         else if (!strcmp(a, "--out")) { fout = v; i++; }
         else if (!strcmp(a, "--trace")) { ftrace = v; i++; }
         else if (!strcmp(a, "--prewarm")) { prewarm = atof(v); i++; }
         else if (!strcmp(a, "--keepwarm")) { keepwarm = atof(v); i++; }
+        else if (!strcmp(a, "--cpuwake")) { cpuwake = atof(v); i++; }
         else if (!strcmp(a, "--pin")) { pin = atoi(v); i++; }
         else if (!strcmp(a, "--fifo")) { fifo = atoi(v); i++; }
         else { fprintf(stderr, "unknown %s\n", a); return 2; }
@@ -94,6 +97,7 @@ int main(int argc, char **argv)
                 if (ix >= 0 && ix < GMPC_NP) c.params[ix] = (float)atof(eq + 1);
                 ps = strchr(eq, ','); if (ps) ps++; else break;
             }
+            if (have_jr) for (int k = 0; k < 6; k++) c.params[GP_JLO0 + k] = jr[k];
             int maxd = 0;
             for (int d = 0; d < nD; d++) if (Ds[d] > maxd) maxd = Ds[d];
             c.ndiffuse = maxd;
@@ -108,6 +112,7 @@ int main(int argc, char **argv)
             float wnodes[(GMPC_MAXHN + 1) * 12], wu0[12];
             if ((prewarm > 0 || keepwarm > 0) && !probe && !fin) {
                 gmpc_cfg cw = c;
+                if (cw.backend == GMPC_SPLIT) cw.backend = GMPC_GPU;      /* idle-opt: the split plan's GPU kept warm */
                 cw.nsample = 32; cw.horizon = 8; cw.ndiffuse = 1;
                 gw = gmpc_open(&cw);
                 if (!gw) { printf("GMPC_FAIL warm open\n"); return 3; }
@@ -122,8 +127,8 @@ int main(int argc, char **argv)
             if (model == GMPC_FULL) {
                 memcpy(state, STAND, sizeof state);
                 for (int j = 0; j < 12; j++) {               /* nodes: the home pose in action space */
-                    static const float lo[3] = {-0.5f, 0.2f, -2.6f}, hi[3] = {0.5f, 1.6f, -1.0f};
-                    float a = 2 * (STAND[7 + j] - lo[j % 3]) / (hi[j % 3] - lo[j % 3]) - 1;
+                    float lo = c.params[GP_JLO0 + 2 * (j % 3)], hi = c.params[GP_JHI0 + 2 * (j % 3)];
+                    float a = 2 * (STAND[7 + j] - lo) / (hi - lo) - 1;
                     for (int k = 0; k < K; k++) nodes0[k * 12 + j] = a;
                 }
                 if (rough) { srand(1); for (int i = 0; i < n * n; i++) patch[i] = 0.06f * (float)(rand() % 1000) / 1000; }
@@ -183,7 +188,7 @@ int main(int argc, char **argv)
                         tn += per;
                         struct timespec ts; double t = tn;
                         if (gw && keepwarm > 0)             /* tiny plans every keepwarm ms, none in the last ms before the release */
-                            for (double tk = tlast + keepwarm; tk < tn - 1.0; tk += keepwarm) {
+                            for (double tk = tlast + keepwarm; tk < tn - (cpuwake > 1.0 ? cpuwake : 1.0); tk += keepwarm) {
                                 ts.tv_sec = (time_t)(tk / 1e3); ts.tv_nsec = (long)((tk - ts.tv_sec * 1e3) * 1e6);
                                 clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
                                 memcpy(wnodes, nodes0, K * 48);
@@ -197,6 +202,12 @@ int main(int argc, char **argv)
                             memcpy(wnodes, nodes0, K * 48);
                             gmpc_output ow = {wnodes, wu0, NULL, 0, 0, 0, 0, 0, 0, 0};
                             win.ndiffuse = 1; gmpc_plan(gw, &win, &ow); nwarm++;
+                        }
+                        if (cpuwake > 0 && tn - cpuwake > now_ms()) {     /* idle-opt: wake the CPU team cpuwake ms ahead */
+                            double tk = tn - cpuwake;
+                            ts.tv_sec = (time_t)(tk / 1e3); ts.tv_nsec = (long)((tk - ts.tv_sec * 1e3) * 1e6);
+                            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+                            gmpc_prewake(g);
                         }
                         ts.tv_sec = (time_t)(t / 1e3); ts.tv_nsec = (long)((t - ts.tv_sec * 1e3) * 1e6);
                         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
@@ -218,7 +229,7 @@ int main(int argc, char **argv)
                 if (ftrace) {                                  /* vq-concurrent: per-plan trace (before the sorts) */
                     FILE *ft = fopen(ftrace, "a");
                     fprintf(ft, "# model=%s be=%s N=%d H=%d nd=%d nsub=%d period=%.3f prewarm=%.3f keepwarm=%.3f pin=%d fifo=%d\n",
-                            model == GMPC_FULL ? "full" : "srbd", backend == GMPC_CPU ? "cpu" : "gpu", c.nsample, H, Ds[d], c.nsub, per,
+                            model == GMPC_FULL ? "full" : "srbd", backend == GMPC_CPU ? "cpu" : (backend == GMPC_SPLIT ? "split" : "gpu"), c.nsample, H, Ds[d], c.nsub, per,
                             prewarm, keepwarm, pin, fifo);
                     for (int k = 0; k < iters; k++)
                         fprintf(ft, "%d %.0f %.0f %.0f %.4f %.4f %.4f %.4f\n", k, trel[k] * 1e6, tst[k] * 1e6, ten[k] * 1e6, tw[k], td[k], tp[k], te[k]);
@@ -232,8 +243,8 @@ int main(int argc, char **argv)
                 double med = tw[iters / 2];
                 printf("GMPC_PCT N=%d nd=%d mode=%s wall_p50=%.3f wall_p99=%.3f wall_max=%.3f\n", c.nsample, Ds[d], per > 0 ? "periodic" : "b2b",
                        med, tw[(int)(iters * 0.99) < iters ? (int)(iters * 0.99) : iters - 1], tw[iters - 1]);
-                printf("GMPC model=%s be=%s jlim=%d costv1=%d wclr=%g penmax=%g slopemax=%g N=%d H=%d nd=%d nsub=%d hn=%d mode=%s period=%.1f wait=%d thr=%d wall_med=%.3f wall_p10=%.3f wall_p90=%.3f wall_max=%.3f dev_med=%.3f enq_med=%.3f pre_med=%.3f tail_med=%.3f rollouts_per_s=%.0f ticks_per_s=%.0f gflops=%.1f open_ms=%.0f rew=%.5f\n",
-                       model == GMPC_FULL ? "full" : "srbd", backend == GMPC_CPU ? "cpu" : "gpu", jlim, costv1, wclr, penmax, slopemax, c.nsample, H, Ds[d], c.nsub, hn,
+                printf("GMPC model=%s be=%s jlim=%d costv1=%d wclr=%g penmax=%g slopemax=%g jr=%s N=%d H=%d nd=%d nsub=%d hn=%d mode=%s period=%.1f wait=%d thr=%d wall_med=%.3f wall_p10=%.3f wall_p90=%.3f wall_max=%.3f dev_med=%.3f enq_med=%.3f pre_med=%.3f tail_med=%.3f rollouts_per_s=%.0f ticks_per_s=%.0f gflops=%.1f open_ms=%.0f rew=%.5f\n",
+                       model == GMPC_FULL ? "full" : "srbd", backend == GMPC_CPU ? "cpu" : (backend == GMPC_SPLIT ? "split" : "gpu"), jlim, costv1, wclr, penmax, slopemax, have_jr ? "custom" : "default", c.nsample, H, Ds[d], c.nsub, hn,
                        per > 0 ? "periodic" : "b2b", per, wait, threads, med, tw[iters / 10], tw[iters * 9 / 10], tw[iters - 1], td[iters / 2], te[iters / 2], tp[iters / 2], tt[iters / 2],
                        Ds[d] * (c.nsample + 1) / (med * 1e-3), steps / (med * 1e-3), fl / (med * 1e-3) * 1e-9, open_ms, rm);
                 fflush(stdout);

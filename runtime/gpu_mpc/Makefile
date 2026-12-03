@@ -30,7 +30,7 @@ build/o/%.o: src/%.c $(HDR) $(GEN)
 	mkdir -p build/o && $(CC) $(CFLAGS) $(OCLI) -Isrc -Ibuild -c $< -o $@
 build/o/gmpc_cpu.o: src/gmpc_cpu.c $(HDR)
 	mkdir -p build/o && $(CC) $(CFLAGS) $(VEC) -ffp-contract=fast -DGMPC_VEC -Isrc -c $< -o $@
-OBJ := build/o/gmpc_rt.o build/o/gmpc_cpu.o build/o/gmpc_common.o
+OBJ := build/o/gmpc_rt.o build/o/gmpc_cpu.o build/o/gmpc_common.o build/o/gmpc_split.o
 build/libgmpc.a: $(OBJ)
 	ar rcs $@ $^
 build/gmpc_bench: tools/gmpc_bench.c build/libgmpc.a
