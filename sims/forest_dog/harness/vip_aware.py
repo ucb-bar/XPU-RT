@@ -53,7 +53,7 @@ DEF = dict(gate="ttc", follow="vip", det="yolov8n@320", conf=0.25, det_hz=10.0, 
            horizon=3.0, tau_step=0.1, speeds=[1.0, 0.6, 0.3, 0.0], accel=1.3, margin_on=0.20, margin_off=0.35,
            hold_up=0.4, sig_k=1.0, r_cap=0.5,
            # obstacle-aware follower
-           cell=0.1, stride=6, h_min=0.10, mem_s=4.0, tube_m=0.32, look_m=3.0, blend_m=0.8,
+           cell=0.1, stride=6, h_min=0.10, obs_mode="vert", vgap=2, v_min=0.03, r_max=2.5, min_span=0.12, react_m=2.1, far_f=1.0, clear_min=1.0, mem_s=4.0, tube_m=0.32, look_m=3.0, blend_m=0.8,
            offsets=[0.0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0])
 
 
@@ -344,7 +344,9 @@ class Aware:
         H, W = depth.shape; st = int(s["stride"])
         vv, uu = np.mgrid[st // 2:H:st, st // 2:W:st]
         z = depth[vv, uu].astype(np.float64)
-        ok = np.isfinite(z) & (z > 0.3) & (z < 4.5)
+        if s["obs_mode"] == "vert":
+            return self._map_vert(i, t, z, uu, vv, K, cpos, Rc, hcam, persons_xy, t0)
+        ok = np.isfinite(z) & (z > 0.3) & (z < s["r_max"])
         z, uu, vv = z[ok], uu[ok], vv[ok]
         fx, fy, cx, cy = float(K[0, 0]), float(K[1, 1]), float(K[0, 2]), float(K[1, 2])
         pc = np.stack([z, -(uu - cx) / fx * z, -(vv - cy) / fy * z], -1)
@@ -361,12 +363,57 @@ class Aware:
             g = min(max(g, gz0 - 0.3 * xm), gz0 + 0.3 * xm)
             hz[bins == b] = pw[bins == b, 2] - g
         cell = s["cell"]
-        ob = (hz > s["h_min"]) & (hz < 1.2); gr = hz < 0.06
+        ob = (hz > s["h_min"]) & (hz < 1.2); gr = (hz < 0.06) & (z > s["clear_min"])
         if len(persons_xy):
             Pp = np.asarray(persons_xy, float)
             dmin = np.min(np.hypot(pw[:, 0:1] - Pp[None, :, 0], pw[:, 1:2] - Pp[None, :, 1]), axis=1)
             ob &= dmin > 0.6
-        oc = np.floor(pw[ob, :2] / cell).astype(np.int64); gc = np.floor(pw[gr, :2] / cell).astype(np.int64)
+        self._cells(i, t, pw[ob, :2], pw[gr, :2], t0)
+
+    def _map_vert(self, i, t, z, uu, vv, K, cpos, Rc, hcam, persons_xy, t0):
+        """vertical-surface test on the sampled depth grid (rows x cols): a sample is an obstacle return when the
+        surface between it and the sample vgap rows below rises at more than ~63 deg (height gain > v_min with
+        horizontal change < 0.5 x height gain), it lies 0.3-4.5 m ahead and below 1.2 m above the ground under the
+        robot; ground returns are samples whose surface to the sample below is flatter than ~27 deg."""
+        s = self.spec[i]; g = int(s["vgap"])
+        fx, fy, cx, cy = float(K[0, 0]), float(K[1, 1]), float(K[0, 2]), float(K[1, 2])
+        pc = np.stack([z, -(uu - cx) / fx * z, -(vv - cy) / fy * z], -1)
+        pw = pc @ Rc.T + cpos
+        ok = np.isfinite(z) & (z > 0.3) & (z < s["r_max"])
+        up, lo = pw[:-g], pw[g:]
+        okp = ok[:-g] & ok[g:]
+        dv = up[..., 2] - lo[..., 2]
+        dh = np.hypot(up[..., 0] - lo[..., 0], up[..., 1] - lo[..., 1])
+        gz0 = float(cpos[2]) - hcam
+        vert = okp & (dv > s["v_min"]) & (dh < 0.5 * dv) & (up[..., 2] - gz0 < 1.2 + 0.3 * pc[:-g, :, 0])
+        flat = okp & (np.abs(dv) < 0.5 * np.maximum(dh, 1e-3))
+        ob = np.zeros(z.shape, bool); ob[:-g] |= vert; ob[g:] |= vert
+        if s["min_span"] > 0:      # keep only column runs of steep samples spanning >= min_span of height
+            keep = np.zeros_like(ob)
+            for c_ in np.nonzero(ob.any(0))[0]:
+                col = ob[:, c_]; r_ = 0; n_ = len(col)
+                while r_ < n_:
+                    if not col[r_]:
+                        r_ += 1; continue
+                    e_ = r_
+                    while e_ + 1 < n_ and col[e_ + 1]:
+                        e_ += 1
+                    hz_ = pw[r_:e_ + 1, c_, 2]
+                    if np.nanmax(hz_) - np.nanmin(hz_) >= s["min_span"]:
+                        keep[r_:e_ + 1, c_] = True
+                    r_ = e_ + 1
+            ob = keep
+        gr = np.zeros(z.shape, bool); gr[g:] |= flat
+        gr &= ~ob & (z > s["clear_min"])      # near-field ground does not clear cells (objects leave the view bottom)
+        P = pw[ob]
+        if len(persons_xy) and len(P):
+            Pp = np.asarray(persons_xy, float)
+            P = P[np.min(np.hypot(P[:, 0:1] - Pp[None, :, 0], P[:, 1:2] - Pp[None, :, 1]), axis=1) > 0.6]
+        self._cells(i, t, P[:, :2], pw[gr][:, :2], t0)
+
+    def _cells(self, i, t, obs_xy, gnd_xy, t0):
+        s = self.spec[i]; cell = s["cell"]
+        oc = np.floor(obs_xy / cell).astype(np.int64); gc = np.floor(gnd_xy / cell).astype(np.int64)
         M = self.occ[i]
         hit = {}
         if len(oc):
@@ -461,7 +508,7 @@ class Aware:
             if not len(O):
                 res[d] = np.inf; continue
             D = np.min(np.hypot(xy[chk, None, 0] - O[None, :, 0], xy[chk, None, 1] - O[None, :, 1]), axis=1)
-            blk = np.nonzero(D < s["tube_m"])[0]
+            blk = np.nonzero((D < s["tube_m"]) & (ss[chk] <= s["react_m"]))[0]
             res[d] = float(ss[chk][blk[0]]) if len(blk) else np.inf
         dp = self.d_cur[i]
         free = [d for d in s["offsets"] if np.isinf(res[d])]
@@ -470,7 +517,13 @@ class Aware:
         if dp in free:
             dsel = dp
             if dp != 0.0 and 0.0 in free:
-                dsel = 0.0 if self._clear_back(i, t) else dp
+                cs_, sn_ = math.cos(yaw), math.sin(yaw); Oa = self.occupied(i, t, pos, rad=1.5)
+                xb_ = (Oa[:, 0] - pos[0]) * cs_ + (Oa[:, 1] - pos[1]) * sn_; yb_ = -(Oa[:, 0] - pos[0]) * sn_ + (Oa[:, 1] - pos[1]) * cs_
+                yb_ = yb_ * math.copysign(1.0, -dp)      # + toward the path
+                beside = bool(np.any((xb_ > -0.45) & (xb_ < 0.8) & (yb_ > -0.15) & (yb_ < abs(dp) + 0.35)))
+                dsel = 0.0 if (not beside and self._clear_back(i, t)) else dp
+                if beside:
+                    self.t_free0[i] = None
         elif free:
             same = [d for d in free if d * dp >= 0]
             dsel = min(same or free, key=lambda d: abs(d) + 0.5 * abs(d - dp))
@@ -482,7 +535,7 @@ class Aware:
         f = 1.0
         if np.isfinite(fb):
             stop_d = v_meas * v_meas / (2 * s["accel"]) + 0.4
-            f = 0.0 if fb < stop_d + 0.1 else 0.5
+            f = 0.0 if fb < stop_d + 0.1 else s["far_f"]
         if f == 0.0 and self.obs_f[i] > 0.0:
             L["block_stops"] += 1
             if len(L["block_t"]) < 200:
