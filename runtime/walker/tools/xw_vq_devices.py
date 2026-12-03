@@ -41,7 +41,9 @@ Utilisation cap (Q566, xpu-rt/util_cap.py): `table` follows the scheduler's cap 
 (metadata.util_cap) is tabled from its derived spec, with the walker models of degraded nodes merged into --nodes and
 the step named in a table comment; a schedule within the cap gives the same table bytes as before. Either way the cap
 record and the table's per-device utilisation go to T.util_cap.json.
-PROFILE.json: {node: {kind: {width: [group ms, ...]}}, "_src": {...}}; GROUPS.json: {model[@K]: {"groups": [[u0, u1], ...]}}.
+PROFILE.json: {node: {kind: {width: [group ms, ...]}}, "_src": {...}, optional "_energy": {node: {kind: {width:
+{"energy_mJ", "static_W"}}}} (power-pareto energy-profiling harness; spec -> hardware.power_profile, read by
+xpu-rt/power_budget.py)}; GROUPS.json: {model[@K]: {"groups": [[u0, u1], ...]}}.
 """
 import argparse
 import collections
@@ -146,9 +148,25 @@ def gen(P, out, call=0.0, cut=0.0, preempt=0.0):
                 f.write(f"{g},{node}$dispatch_{g}_{SPLIT['hw']}_walker_group,,,{t:.6f},ms,{t * 1e6:.1f},0,,vq,"
                         f"walker_group,node={node} group={g},0,3,0,xw_interp\n")
         rep[node]["groups"] = nG
-    json.dump({"h_call_ms": call, "h_cut_ms": cut, "h_preempt_ms": preempt, "offered_ms": rep},
-              open(f"{out}/device_model.json", "w"), indent=1)
+    dm = {"h_call_ms": call, "h_cut_ms": cut, "h_preempt_ms": preempt, "offered_ms": rep}
+    if P.get("_energy"):                            # power-pareto: profiled energies (energy-profiling harness)
+        dm["energy"] = energy_profile(P["_energy"], [n for n in P if not n.startswith("_")])
+    json.dump(dm, open(f"{out}/device_model.json", "w"), indent=1)
     return rep
+
+
+def energy_profile(EN, nodes):
+    """PROFILE "_energy" {node: {kind letter: {width: {"energy_mJ", "static_W", ...}}}} -> hardware.power_profile
+    {node: {device-set key: {machines: {...}}}} (power_budget.placement_key): H -> htp x1, G -> gpu x1, B w -> cpu_p x w,
+    L w -> cpu_e x w, S -> cpu_p+gpu x5 (the split group)"""
+    key = {"H": "htp", "G": "gpu", "B": "cpu_p", "L": "cpu_e", "S": "cpu_p+gpu"}
+    out = {}
+    for n in nodes:
+        for k, byw in (EN.get(n) or {}).items():
+            for w, e in byw.items():
+                ww = str(SPLIT["width"]) if k == "S" else str(w)
+                out.setdefault(n, {}).setdefault(key[k], {})[ww] = e
+    return out
 
 
 # ---------------------------------------------------------------------------------------------- spec
@@ -165,6 +183,8 @@ def spec(W, genroot, out):
     dm = f"{genroot}/device_model.json"            # vq-integ2: offer the split group when some network has an S profile
     if os.path.exists(dm) and any("S5" in v for v in json.load(open(dm))["offered_ms"].values()):
         S["hardware"]["combined_devices"] = [SPLIT["group"]]
+    if os.path.exists(dm) and json.load(open(dm)).get("energy"):     # power-pareto: profiled energies, when given
+        S["hardware"]["power_profile"] = json.load(open(dm))["energy"]
     for n, v in S["networks"].items():
         v["identifier"] = n
         v["dispatch_deps_path"] = f"{os.path.abspath(genroot)}/vmfb/{n}/{TARGET}/xrt/{n}.int8/{n}.int8_dispatch_graph.json"

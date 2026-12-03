@@ -22,6 +22,14 @@ within the cap); otherwise the spec's scheduler.fidelity_ladder is walked as for
 step within both is the plan. The budget is per plan, i.e. per mode table: it bounds the mode's mean power over its
 hyperperiod (a per-mode peak); an average over a mission is the caller's (mode sequence) business.
 
+Profiled energies (power-pareto, 2026-12-03): hardware.power_profile = {network identifier: {device-set key: {machines:
+{"energy_mJ": E, "static_W": S, ...}}}} (keys as placement_key: "htp" 1, "gpu" 1, "cpu_p" 1/2/4, "cpu_e" 1/2, "cpu_p+gpu" 5),
+measured per node x placement by the energy-profiling harness (interleaved ON / OFF blocks, rate sweep: E = slope =
+energy per job, S = intercept = the device set's in-use static power) and carried into the spec by xw_vq_devices.py from a
+PROFILE "_energy" block. When present, schedule_power charges each job the profiled energy of its placement and each
+device set the largest profiled static of the networks on it; networks without a profiled entry fall back to the fitted
+model below. hardware.power_source = "fitted" ignores the profile. Without a profile nothing changes.
+
 Model parameters: DEFAULT_MODELS[target] (VENTUNO Q fit below); a spec overrides with hardware.power_model
 ({"energy_mJ": {...}, "active_W": {...}, "static_W": {...}}, partial maps merge with the defaults).
 """
@@ -132,11 +140,93 @@ def _net_ident(name, net):
     return net.get("identifier", name)
 
 
+def placement_key(hardware_target: str):
+    """(device-set key, machines) of a dispatch target: "HTP#0" -> ("htp", 1), "CPU_P#0+CPU_P#1" -> ("cpu_p", 2),
+    the split group "GPU#0+CPU_P#0+..+CPU_P#3" -> ("cpu_p+gpu", 5): the key of hardware.power_profile entries"""
+    ms = [m.strip() for m in str(hardware_target).split("+")]
+    return "+".join(sorted({machine_kind(m) for m in ms})), len(ms)
+
+
+def resolve_profile(spec: dict):
+    """profiled per-node energies (hardware.power_profile, written by the energy-profiling harness through
+    xw_vq_devices.py spec) or None. hardware.power_source = "fitted" ignores them."""
+    hw = spec.get("hardware") or {}
+    if str(hw.get("power_source", "profiled")).lower() == "fitted":
+        return None
+    return hw.get("power_profile") or None
+
+
+def _profile_entry(prof, ident, key, width):
+    e = (prof or {}).get(ident, {}).get(key, {})
+    return e.get(str(width))
+
+
+def _schedule_power_profiled(spec, rows, model, prof, names):
+    """schedule_power with profiled energies: per job (network instance) its placement (the device set of its
+    longest-running dispatch) and the profiled energy there, else the fitted / fallback model; static power per device
+    set = the largest profiled in-use static (clipped at 0) of the networks placed on it, the fitted static_W for
+    device kinds no profiled set covers."""
+    H = float(spec["hyperperiod_ms"])
+    E, act, stat = model.get("energy_mJ", {}), model.get("active_W", {}), model.get("static_W", {})
+    nets = spec["networks"]
+    jobs = {}
+    kinds = set()
+    for v in rows:
+        tg = [machine_kind(m) for m in str(v["hardware_target"]).split("+")]
+        kinds.update(tg)
+        jn = str(v.get("job_name", ""))
+        net = next((n for n in names if jn == n or (jn.startswith(n) and jn[len(n):].isdigit())), None)
+        if net is None:
+            continue
+        J = jobs.setdefault((net, jn), {"busy": {}, "kind_ms": {}})
+        key = placement_key(v["hardware_target"])
+        J["busy"][key] = J["busy"].get(key, 0.0) + float(v["duration"])
+        for k in tg:
+            J["kind_ms"][k] = J["kind_ms"].get(k, 0.0) + float(v["duration"])
+    jobs_W, fallback, src, setstat = {}, [], {}, {}
+    for n, net in nets.items():
+        ident = _net_ident(n, net)
+        inst = int(net.get("num_instances") or 1)
+        mine = [J for (nn, _), J in jobs.items() if nn == n]
+        w, used = 0.0, set()
+        for J in mine:
+            key, width = max(J["busy"], key=J["busy"].get)
+            pe = _profile_entry(prof, ident, key, width)
+            if pe is not None:
+                w += float(pe["energy_mJ"]) / H
+                used.add(f"profiled {key} x{width}")
+                setstat[key] = max(setstat.get(key, 0.0), max(0.0, float(pe.get("static_W", 0.0))))
+            elif ident in E:
+                w += float(E[ident]) / H
+                used.add("fitted")
+            else:
+                w += sum(act.get(k, 0.0) * ms for k, ms in J["kind_ms"].items()) / H
+                used.add("active_W")
+        if not mine:                                        # no dispatch (should not happen): the fitted energy
+            w = inst * float(E.get(ident, 0.0)) / H
+            used.add("fitted")
+        if "active_W" in used:
+            fallback.append(n)
+        jobs_W[n], src[n] = w, sorted(used)
+    covered = {k for key in setstat for k in key.split("+")}
+    static = {key: round(v, 6) for key, v in sorted(setstat.items()) if v}
+    static.update({k: float(stat.get(k, 0.0)) for k in sorted(kinds - covered) if stat.get(k, 0.0)})
+    P = sum(jobs_W.values()) + sum(static.values())
+    return {"P_W": round(P, 4), "jobs_W": {k: round(v, 4) for k, v in jobs_W.items()},
+            "static_W": static, "fallback": fallback, "source": "profiled", "energy_source": src}
+
+
 def schedule_power(spec: dict, dispatches, model: dict | None = None) -> dict:
     """modelled power above idle (W) of a solved schedule: per-network energy x instances / H for networks with an
     energy, active_W x dispatch time for the rest, plus the static term of every device kind with a dispatch.
+    With profiled energies (hardware.power_profile, energy-profiling harness) the per-placement values are used
+    (_schedule_power_profiled); without them this is unchanged.
     Returns {"P_W", "jobs_W": {network: W}, "static_W": {kind: W}, "fallback": [networks timed by active_W]}."""
     model = model or resolve_model(spec)
+    prof = resolve_profile(spec)
+    if prof:
+        rows = list(dispatches.values()) if isinstance(dispatches, dict) else list(dispatches)
+        return _schedule_power_profiled(spec, rows, model, prof, sorted(spec["networks"], key=len, reverse=True))
     H = float(spec["hyperperiod_ms"])
     E, act, stat = model.get("energy_mJ", {}), model.get("active_W", {}), model.get("static_W", {})
     nets = spec["networks"]
@@ -176,12 +266,16 @@ def spec_power(spec: dict, model: dict | None = None):
     model = model or resolve_model(spec)
     H = float(spec["hyperperiod_ms"])
     E = model.get("energy_mJ", {})
+    prof = resolve_profile(spec)
     tot = 0.0
     for n, net in spec["networks"].items():
         ident = _net_ident(n, net)
-        if ident not in E:
+        cand = [float(E[ident])] if ident in E else []
+        if prof:                                            # profiled: the cheapest placement (still a lower bound)
+            cand += [float(e["energy_mJ"]) for byw in (prof.get(ident) or {}).values() for e in byw.values()]
+        if not cand:
             return None
-        tot += int(net.get("num_instances") or 1) * float(E[ident]) / H
+        tot += int(net.get("num_instances") or 1) * min(cand) / H
     return round(tot, 4)
 
 

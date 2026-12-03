@@ -89,6 +89,36 @@ def test_schedule_power_terms():
     assert pb.over_budget(1.75, 1.75) is False and pb.over_budget(1.7501, 1.75) is True
 
 
+def test_schedule_power_profiled():
+    """power-pareto: profiled per-placement energies (hardware.power_profile) replace the fitted ones where given; the
+    device set's static is the largest profiled in-use static on it; other kinds keep the fitted static; power_source
+    "fitted" ignores the profile; the pre-screen takes the cheapest placement"""
+    model = {"energy_mJ": {"stu": 5.0, "mpc": 37.0}, "active_W": {"htp": 8.0, "gpu": 2.0, "cpu_p": 1.0},
+             "static_W": {"htp": 0.5, "gpu": 0.2, "cpu_e": 0.3}}
+    prof = {"stu": {"htp": {"1": {"energy_mJ": 4.0, "static_W": 0.3}}},
+            "mpc": {"cpu_p+gpu": {"5": {"energy_mJ": 40.0, "static_W": 0.25}}, "gpu": {"1": {"energy_mJ": 20.0, "static_W": -0.01}}}}
+    S = {"hyperperiod_ms": 100.0, "hardware": {"power_profile": prof},
+         "networks": {"stu": {"num_instances": 5}, "mpc": {"num_instances": 5}, "map": {"num_instances": 1}}}
+    D = [{"job_name": f"stu{i}", "hardware_target": "HTP#0", "duration": 1.0} for i in range(5)]
+    D += [{"job_name": f"mpc{i}", "hardware_target": "GPU#0+CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3", "duration": 10.0} for i in range(3)]
+    D += [{"job_name": f"mpc{i}", "hardware_target": "GPU#0", "duration": 17.0} for i in range(3, 5)]
+    D += [{"job_name": "map", "hardware_target": "CPU_E#0", "duration": 2.0}]
+    p = pb.schedule_power(S, D, model)
+    assert p["source"] == "profiled"
+    assert p["jobs_W"]["stu"] == pytest.approx(5 * 4.0 / 100)
+    assert p["jobs_W"]["mpc"] == pytest.approx((3 * 40.0 + 2 * 20.0) / 100)          # per instance, its placement
+    assert p["jobs_W"]["map"] == pytest.approx(0.0)                                    # no energy, no active_W for cpu_e
+    assert p["static_W"] == {"htp": 0.3, "cpu_p+gpu": 0.25, "cpu_e": 0.3}             # gpu covered (its static clipped to 0)
+    assert p["P_W"] == pytest.approx(0.2 + 1.6 + 0.3 + 0.25 + 0.3)
+    assert pb.placement_key("GPU#0+CPU_P#0+CPU_P#1+CPU_P#2+CPU_P#3") == ("cpu_p+gpu", 5)
+    assert pb.spec_power(dict(S, networks={"stu": {"num_instances": 5}, "mpc": {"num_instances": 5}}), model) == pytest.approx(0.2 + 1.0)
+    F = dict(S, hardware={"power_profile": prof, "power_source": "fitted"})
+    q = pb.schedule_power(F, D, model)
+    assert "source" not in q and q["jobs_W"]["mpc"] == pytest.approx(5 * 37.0 / 100)
+    S0 = {k: v for k, v in S.items() if k != "hardware"}
+    assert pb.schedule_power(S0, D, model) == q                                        # no profile: the fitted path
+
+
 def test_hyperperiod_step():
     S = {"hyperperiod_ms": 100.0,
          "networks": {"stu": {"id": 0, "period": 20.0, "window_duration": 20.0, "num_instances": 5},
@@ -240,3 +270,33 @@ def test_budget_without_cap_and_infeasible(tmp):
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+def test_energy_profile_into_spec(tmp):
+    """power-pareto: a PROFILE "_energy" block reaches the spec as hardware.power_profile (device-set keys); without it
+    the device model and the spec are byte-identical to before"""
+    outs = {}
+    for tag, P in (("plain", PROFILE), ("energy", dict(PROFILE, _energy={"stu": {"H": {"1": {"energy_mJ": 4.4, "static_W": 0.7}}},
+                                                                      "nav": {"S": {"5": {"energy_mJ": 1.0, "static_W": 0.0}}}}))):
+        d = os.path.join(tmp, tag)
+        os.makedirs(d)
+        json.dump(P, open(os.path.join(d, "prof.json"), "w"))
+        subprocess.run([sys.executable, VQD, "gen", os.path.join(d, "prof.json"), "--out", os.path.join(d, "gen")], check=True,
+                       capture_output=True)
+        json.dump(_workload(), open(os.path.join(d, "wl.json"), "w"))
+        subprocess.run([sys.executable, VQD, "spec", os.path.join(d, "wl.json"), "--gen", os.path.join(d, "gen"), "--out",
+                        os.path.join(d, "spec.json")], check=True, capture_output=True)
+        outs[tag] = (json.load(open(os.path.join(d, "gen", "device_model.json"))), json.load(open(os.path.join(d, "spec.json"))))
+    dm, sp = outs["plain"]
+    assert "energy" not in dm and "power_profile" not in sp["hardware"]
+    dm, sp = outs["energy"]
+    assert sp["hardware"]["power_profile"] == {"stu": {"htp": {"1": {"energy_mJ": 4.4, "static_W": 0.7}}},
+                                               "nav": {"cpu_p+gpu": {"5": {"energy_mJ": 1.0, "static_W": 0.0}}}}
+    a, b = dict(outs["plain"][1]), dict(outs["energy"][1])
+    a["hardware"] = {k: v for k, v in a["hardware"].items() if k != "gen_root"}
+    b["hardware"] = {k: v for k, v in b["hardware"].items() if k not in ("power_profile",)}
+    for x in (a, b):
+        x["hardware"].pop("profile", None)
+        for n in x["networks"].values():
+            n.pop("dispatch_deps_path", None)
+    assert a == b                                                         # nothing else in the spec changes
