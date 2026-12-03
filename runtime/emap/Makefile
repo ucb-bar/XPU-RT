@@ -4,6 +4,8 @@
 #   make k3 CROSS=<riscv64-...-> -> build_k3/emap_bench_cpu: the CPU backend for the SpacemiT K3 (RVV 1.0, static,
 #                    -ffp-contract=off so the binning matches NEON's separate multiplies and adds; k3-rocky).
 #                    K3DEF=-DEMAP_SCALAR selects the scalar row_points instead of RVV.
+#   make serve    -> build/emap_serve (host); make k3serve CROSS=.. -> build_k3/emap_serve: tools/emap_serve.c, the map
+#                    server's board side (sims/loco_hybrid; k3-rocky env)
 # On the board: gcc + the vendor libOpenCL. Elsewhere: OCL=<prefix with include/CL and lib/libOpenCL> (e.g. pocl).
 CC ?= gcc
 CFLAGS ?= -O3 -Wall -Wno-unused-function
@@ -34,6 +36,9 @@ build/emap_bench: tools/emap_bench.c build/libemap.a
 cpu: build/emap_bench_cpu
 build/emap_bench_cpu: tools/emap_bench.c build/o/emap_common_nogpu.o build/o/emap_cpu.o
 	$(CC) $(CFLAGS) -DEMAP_NO_GPU -Isrc -o $@ $^ -fopenmp -lm
+serve: build/emap_serve
+build/emap_serve: tools/emap_serve.c build/o/emap_common_nogpu.o build/o/emap_cpu.o ../k3_place.h
+	$(CC) $(CFLAGS) -DEMAP_NO_GPU -Isrc -o $@ tools/emap_serve.c build/o/emap_common_nogpu.o build/o/emap_cpu.o -fopenmp -lm
 K3CC = $(CROSS)gcc
 K3VEC ?= -march=rv64gcv_zfh_zvfh -mabi=lp64d
 K3DEF ?=
@@ -45,6 +50,9 @@ build_k3/o/emap_common_nogpu.o: src/emap_common.c $(HDR)
 	mkdir -p build_k3/o && $(K3CC) $(K3F) -DEMAP_NO_GPU -Isrc -c $< -o $@
 build_k3/emap_bench_cpu: tools/emap_bench.c build_k3/o/emap_common_nogpu.o build_k3/o/emap_cpu.o
 	$(K3CC) $(K3F) -DEMAP_NO_GPU -Isrc -static -o $@ $^ -fopenmp -lm
+k3serve: build_k3/emap_serve
+build_k3/emap_serve: tools/emap_serve.c build_k3/o/emap_common_nogpu.o build_k3/o/emap_cpu.o ../k3_place.h
+	$(K3CC) $(K3F) -DEMAP_NO_GPU -Isrc -static -o $@ tools/emap_serve.c build_k3/o/emap_common_nogpu.o build_k3/o/emap_cpu.o -fopenmp -lm
 clean:
 	rm -rf build build_k3
-.PHONY: all cpu clean k3
+.PHONY: all cpu clean k3 serve k3serve
