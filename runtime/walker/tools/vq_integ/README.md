@@ -13,3 +13,8 @@ absolute, as run). Board work goes through the arbiter (/scratch2/sam/arbiter), 
 - `fdrun.sh`, `evrun.sh`, `s1run.sh`, `pwrun.sh`: one board run per arbiter job; `stage.sh`: the board build tree
 - `fd_report.py` (Kris's metrics.py format), `ev_phase.py`, `s1_report.py`, `pw_report.py`, `plot_gantt.py`
 Board-in-the-loop MPC: runtime/gpu_mpc/bil/.
+
+ModelBlaster for these builds: ucb-bar/ModelBlaster branch `ventuno-scenarios` (acb68f87), the VENTUNO Q kernels and
+harnesses merged from the same work (harness_k3ir layout). The zephyr-chipyard-sw submodule pin (e108f141) is
+unchanged, so point the walker at that checkout: `make -C runtime/walker arm MB=<ModelBlaster ventuno-scenarios>`.
+The board trees of this study were staged from plan-interpreter-layout copies (`stage.sh`).
