@@ -41,11 +41,12 @@ def per(hz):
     return {"period": p, "window_duration": p, "num_instances": int(round(H / p))}
 
 
-def nets_of(key, stu, dsuf):
+def nets_of(key, stu, dsuf, ssuf=""):
     """network set + frame edges of one step key = (stu_hz, nav_hz, rung, mpc | None, sup_hz | None)"""
     shz, nhz, rung, mpc, sup = key
     d, s = RUNGS[rung]
     d += dsuf
+    s = s + ssuf if s else s
     nets = {stu: per(shz), "map": per(10), "vad": per(10), d: per(nhz), "vipl": per(nhz)}
     edges = [(d, "vipl")]
     if s:
@@ -110,7 +111,7 @@ def keys_for(kind):
             itertools.product(STU_RATES, NAV_RATES, NAV_RUNGS, mpcs, sups)]
 
 
-def override(key0, key, stu, dsuf):
+def override(key0, key, stu, dsuf, ssuf=""):
     """util_cap ladder step: overrides of the as-written networks (rung = {"as": ...} / drop, rates = {"period": P})"""
     shz, nhz, rung, mpc, sup = key
     _, _, rung0, mpc0, _ = key0
@@ -123,7 +124,7 @@ def override(key0, key, stu, dsuf):
     ov[d0] = dep
     ov["vipl"] = {"period": P}
     if RUNGS[rung0][1]:
-        ov[RUNGS[rung0][1]] = None if RUNGS[rung][1] is None else {"period": P}
+        ov[RUNGS[rung0][1] + ssuf] = None if RUNGS[rung][1] is None else {"period": P}
     if sup:
         ov["sup"] = {"period": 1000.0 / sup}
     if mpc:
@@ -134,18 +135,18 @@ def override(key0, key, stu, dsuf):
     return ov
 
 
-def write(prof, out, kind, stu, dsuf):
+def write(prof, out, kind, stu, dsuf, ssuf=""):
     os.makedirs(out, exist_ok=True)
     keys = keys_for(kind)
     key0 = keys[0]
-    nets, edges = nets_of(key0, stu, dsuf)
+    nets, edges = nets_of(key0, stu, dsuf, ssuf)
     ok0, why0, u0 = bound(prof, nets, edges)
     lad, pruned, used = [], [], set(nets)
     for key in keys[1:]:
-        n2, e2 = nets_of(key, stu, dsuf)
+        n2, e2 = nets_of(key, stu, dsuf, ssuf)
         ok, why, u = bound(prof, n2, e2)
         if ok:
-            lad.append({"name": name_of(key), "networks": override(key0, key, stu, dsuf), "_key": list(key[:3]) +
+            lad.append({"name": name_of(key), "networks": override(key0, key, stu, dsuf, ssuf), "_key": list(key[:3]) +
                         [list(key[3]) if key[3] else None, key[4]], "_bound": why})
             used |= set(n2)
         else:
@@ -174,11 +175,12 @@ def main():
     ap.add_argument("outdir")
     ap.add_argument("--student", default="stu")
     ap.add_argument("--depth-suffix", default="")
+    ap.add_argument("--seg-suffix", default="", help="e.g. _i8: the opt-in int8 CLIPSeg@160 node clips_i8")
     ap.add_argument("--modes", default="E,V,G,O")
     a = ap.parse_args()
     prof = json.load(open(a.profile))
     for k in a.modes.split(","):
-        print(k, json.dumps(write(prof, f"{a.outdir}/{k}", k, a.student, a.depth_suffix)))
+        print(k, json.dumps(write(prof, f"{a.outdir}/{k}", k, a.student, a.depth_suffix, a.seg_suffix)))
 
 
 if __name__ == "__main__":
