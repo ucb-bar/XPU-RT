@@ -106,7 +106,12 @@ def planned_misses(dispatches, spec: dict) -> int:
         net = next((n for n in names if job.startswith(n) and job[len(n):].isdigit()), None)
         if net is None or not win.get(net):
             continue
-        rel = float(d.get("release_us", 0.0)) / 1000.0
+        if d.get("release_us") is not None:
+            rel = float(d["release_us"]) / 1000.0
+        else:      # k1-lightrung fix: postprocessing.py writes release_us for root dispatches only; a dispatch downstream of
+            # a frame edge (e.g. ViPlanner after depth) belongs to instance k released at k * period (+ start_time), not at 0
+            v = nets[net]
+            rel = float(v.get("start_time", 0.0) or 0.0) + int(job[len(net):]) * float(v.get("period") or 0.0)
         if float(d["start_time"]) + float(d["duration"]) > rel + win[net] + 1e-6:
             late.add(job)
     return len(late)
