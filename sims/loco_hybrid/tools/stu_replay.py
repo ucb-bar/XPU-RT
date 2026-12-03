@@ -7,7 +7,7 @@ from modelblaster.models import dlm_student as D
 
 z = np.load(sys.argv[1], allow_pickle=True)
 s, _ = D._parts(); ts = D.timesteps(); S = len(ts)
-ins = z["stu_in"]; jobs = z["jobs"]
+ins = [np.asarray(r, np.float32) for r in z["stu_in"]]; jobs = z["jobs"]
 outs = {}                                           # window k -> the board's final x of the job that started in it
 for k, js in zip(z["k"], jobs):
     for w, by, st, t0, t1, y in js:
