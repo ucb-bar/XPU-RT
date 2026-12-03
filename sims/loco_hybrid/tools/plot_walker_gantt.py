@@ -48,7 +48,7 @@ def main():
     ap.add_argument("--tables", required=True); ap.add_argument("--log", default=None); ap.add_argument("--csv", default=None)
     ap.add_argument("--trace", default=None); ap.add_argument("--out", required=True)
     ap.add_argument("--tick-ms", type=float, default=0.0, help="vertical line every TICK ms (e.g. 20: the walker's windows)")
-    ap.add_argument("--mpc-alt", action="store_true", help="MPC plans alternate blue / light blue by release tick (no overrun marking)")
+    ap.add_argument("--plain-mpc", action="store_true", help="MPC plans in one blue, no overrun marking")
     ap.add_argument("--stu-label", default=None, help="legend text of the student (default: the stairs 1b load)")
     ap.add_argument("--t0", type=float, default=0.0); ap.add_argument("--win", type=float, default=3.0)
     ap.add_argument("--title", default="XPU-RT walker mode tables on the K3, loco-hybrid (student + map + MPC)")
@@ -114,9 +114,8 @@ def main():
     for ax, B, name in ((axs[0], sched, "Scheduled (walker mode tables)"), (axs[1], exe, "Executed on the K3 (walker records)")):
         for k, b, en, cc, *dl in B:
             if en < lo or b > hi: continue
-            if a.mpc_alt and k == "mpc":
-                col = COL["mpc"] if int(round(dl[1] / 20.0)) % 2 == 0 else "#7fb8e6"
-                for c in cc: ax.barh(c, en - b, left=b - lo, height=0.84, color=col, edgecolor="white", linewidth=0.3)
+            if a.plain_mpc and k == "mpc":
+                for c in cc: ax.barh(c, en - b, left=b - lo, height=0.84, color=COL["mpc"], edgecolor="white", linewidth=0.3)
                 continue
             for c in cc:
                 if k == "mpc" and dl and dl[0] is not None and en > dl[0]:
@@ -147,8 +146,7 @@ def main():
                    f" [resp p50 {med(resp.get(n, [])):.1f} ms]" for n in ("stu", "map", "mpc") if n in nrel)
     fig.suptitle(f"{a.title}, {a.t0:.1f}-{a.t0 + a.win:.1f} s\ndeadline misses over the whole run (response > period): {ms}", x=0.01, ha="left", fontsize=13)
     hs = [Patch(color=COL[k], label=LAB[k]) for k in ("stu", "map", "mpc", "over")]
-    if a.mpc_alt:
-        hs = hs[:2] + [Patch(color=COL["mpc"], label=LAB["mpc"] + ", plans alternate"), Patch(color="#7fb8e6", label="  blue / light blue")]
+    if a.plain_mpc: hs = hs[:3]
     axs[0].legend(handles=hs,
                   loc="lower left", bbox_to_anchor=(0, 1.06), ncol=4, frameon=False, fontsize=10.5)
     fig.tight_layout(); fig.savefig(a.out, dpi=120); print("wrote", a.out, "|", ms)
