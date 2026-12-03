@@ -142,6 +142,7 @@ M = {"tag": TAG, "set": SET, "members": S["members"], "phases": out,
      "failed_total": dict(collections.Counter(r["node"] for r in recs if r["status"] == 4)),
      "walker_lines": [ln for ln in log.splitlines() if re.match(r"^(RESULT|EVENT|EVENTFAIL|POWER|HTPBUSY|GMPCSTAT|DEFER|SHED)", ln)][:60]}
 json.dump(M, open(f"{RUN}/{TAG}_metrics.json", "w"), indent=1)
+json.dump(recs, open(f"{RUN}/{TAG}_records.json", "w"))                 # for the Gantt (gantt_episode.py)
 for d in out:
     print(d["phase"], d["cfg"], "perc", d["perception_resp_ms"]["p50"], "sup", d["support_resp_ms"]["p50"], "stu p99", d["student_resp_ms"]["p99"],
           "mpc", d["mpc_plan_ms"]["p50"], "NPU", d["busy"]["NPU"], d["npu_100ms_max"], "miss", d["misses"], "shed", d["sheds"], "fail", d["failed"],

@@ -74,7 +74,8 @@ def sets():
 
 
 def write(name, run):
-    s = json.load(open(f"{V}/sets.json"))[name]
+    S_ = json.load(open(f"{V}/sets.json"))
+    s = S_[name] if name in S_ else json.load(open(f"{V}/stage/tabs/{name}/seq.json"))   # episode replays: mk_episode.py
     tag = f"{name}_r{run}"
     tb = ",".join(f"stage/tabs/{name}/{t}" for t in s["tables"])
     gets = " ".join([f"out/run/{tag}.log", f"out/run/{tag}.psamp.csv", f"out/run/{tag}.psamp.log"] +
