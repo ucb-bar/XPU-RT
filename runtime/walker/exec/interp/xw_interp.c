@@ -774,7 +774,17 @@ static void run_asr(mm_model *m, int kind)
     const int nt = T ? xw_team_size(T) : 1;
     int cpus[XW_MAXH], nc = 0;
     if (T) for (int w = 0; w < nt && nc < XW_MAXH; w++) { const int hh = xw_team_hart(T, w); if (hh >= 0) cpus[nc++] = g_pf.cpu_of_hart[hh]; }
-    if (xs_asr_run(m->sp, nt, nc ? cpus : NULL, nc)) { fprintf(stderr, "k3mm: %s whisper_full failed\n", m->name); _exit(5); }
+    /* vq-rt-gantt: the ASR is a long best-effort job (0.5 s on the A78C x4). Run at SCHED_FIFO (the walker's), its whisper.cpp
+     * threads kept four CPUs RT-busy for 0.5 s and the NPU proxy (FIFO, CPU 7) stalled 363 ms (RT runtime borrowed across
+     * CPUs, board run r14): the job drops to SCHED_OTHER for whisper_full (its threads inherit it) and restores the policy.
+     * XW_ASR_RT=1 keeps the walker's policy. */
+    struct sched_param sp0, sp1 = {0};
+    int pol0 = SCHED_OTHER;
+    const int demote = !getenv("XW_ASR_RT") && !pthread_getschedparam(pthread_self(), &pol0, &sp0) && pol0 != SCHED_OTHER;
+    if (demote) pthread_setschedparam(pthread_self(), SCHED_OTHER, &sp1);
+    const int rc = xs_asr_run(m->sp, nt, nc ? cpus : NULL, nc);
+    if (demote) pthread_setschedparam(pthread_self(), pol0, &sp0);
+    if (rc) { fprintf(stderr, "k3mm: %s whisper_full failed\n", m->name); _exit(5); }
 #endif
     (void)kind;
     m->nexec++;
