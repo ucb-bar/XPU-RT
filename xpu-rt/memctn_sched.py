@@ -100,10 +100,12 @@ class Ledger:
         self.M = mc.model
         self.items = []          # (start, end, Demand) sorted by start
         self.starts = []
+        self.maxd = 0.0          # longest committed interval: items starting before a - maxd end before a
 
     def _overlapping(self, a, b):
         k = bisect.bisect_left(self.starts, b)
-        return [it for it in self.items[:k] if it[1] > a + _EPS]
+        lo = bisect.bisect_left(self.starts, a - self.maxd - 1.0) if self.maxd > 0.0 else 0
+        return [it for it in self.items[lo:k] if it[1] > a + _EPS]
 
     def stretch(self, dem, start: float, d0: float, horizon_factor: float = 4.0) -> float:
         """Duration of a dispatch of isolated duration d0 started at `start`, progressing at 1 / s(t) through the
@@ -146,6 +148,7 @@ class Ledger:
         k = bisect.bisect_left(self.starts, start)
         self.starts.insert(k, start)
         self.items.insert(k, (start, end, dem))
+        self.maxd = max(self.maxd, end - start)
 
 
 # ------------------------------------------------------------------------------------------------ fluid re-timing
