@@ -151,6 +151,7 @@ typedef struct xw_table {
     _Atomic uint64_t *wmask;            /* walker slots waiting on entry e */
     _Atomic uint32_t *drop;             /* drop[job] = epoch + 1 */
     _Atomic uint32_t *wsent;            /* wsent[e] = epoch + 1 once publish() has sent its wakes (wake classification) */
+    _Atomic int64_t *wsent_ns;          /* the time publish() finished sending them */
     int64_t t0, H;
     xw_rec *rec[XW_MAXW];               /* per walker slot, preallocated: masters x epochs */
     int nrec[XW_MAXW], caprec[XW_MAXW];

@@ -52,6 +52,22 @@ void xw_os_zephyr_exit(int code)
 }
 static void fatal_exit(void) { xw_os_abort(1); }
 
+/* layout experiments only (the linker script puts .srodata / .sbss first in rodata / bss): move the models' weights /
+ * buffers by a chosen offset */
+#if CONFIG_XWFS_RODATA_PAD > 0
+__attribute__((used, section(".srodata.xwfs_pad"))) const char xwfs_rodata_pad[CONFIG_XWFS_RODATA_PAD] = {1};
+#endif
+#if CONFIG_XWFS_BSS_PAD > 0
+__attribute__((used, section(".sbss.xwfs_pad"))) char xwfs_bss_pad[CONFIG_XWFS_BSS_PAD];
+#endif
+#if CONFIG_XWFS_TEXT_PAD > 0
+/* plain .text input sections are linked before the per-function .text.* ones, so this lands before the models' code */
+#define XWFS_STR_(x) #x
+#define XWFS_STR(x) XWFS_STR_(x)
+__asm__(".pushsection .text\n.globl xwfs_text_pad\nxwfs_text_pad:\n.skip " XWFS_STR(CONFIG_XWFS_TEXT_PAD) "\n.popsection");
+extern const char xwfs_text_pad[];
+#endif
+
 /* ---- platform: quad hetero SatGem Q31 (harts 0, 1: Rocket + Gemmini, no V; harts 2, 3: Rocket + Saturn) --------- */
 static int fs_place(int hart)
 {
@@ -188,6 +204,19 @@ int main(void)
     printf("xpurt-runner: schedule=%s entries=%d kinds=2 on %s walker=canonical (XPU-RT runtime/walker, codegen "
            "executor)\n", xwfs_name, xwfs_nent, CONFIG_BOARD_TARGET);
     xwfs_init();
+#if CONFIG_XWFS_RODATA_PAD > 0 || CONFIG_XWFS_BSS_PAD > 0 || CONFIG_XWFS_TEXT_PAD > 0
+    printf("xw: layout experiment: text pad %d, rodata pad %d, bss pad %d bytes\n", CONFIG_XWFS_TEXT_PAD,
+           CONFIG_XWFS_RODATA_PAD, CONFIG_XWFS_BSS_PAD);
+#endif
+#if CONFIG_XWFS_TEXT_PAD > 0
+    printf("xw: text pad at %p\n", (const void *)xwfs_text_pad);
+#endif
+#if CONFIG_XWFS_RODATA_PAD > 0
+    (void)*(volatile const char *)xwfs_rodata_pad;
+#endif
+#if CONFIG_XWFS_BSS_PAD > 0
+    xwfs_bss_pad[0] = 1;
+#endif
     xw_platform pf;
     xw_platform_flat(&pf);
     pf.name = "chipyard_quad_hetero";
@@ -209,6 +238,7 @@ int main(void)
     cfg.grace_s = 100000.0;                 /* one-shot: no stop; the FireSim job timeout ends a hang */
     cfg.watch_poll_ns = 0;                  /* main blocks until the drain (the generated walker's pthread_join) */
     cfg.t0_lead_ns = 10000000;
+    cfg.spin_ns = CONFIG_XWFS_SPIN_NS;
     printf("xw: irq_guard=%d team_spin_only=%d fifo=%d warm=%d compact=%d spin_ns=%lld safety_ns=%lld "
            "gate_margin_ns=%lld sleep_slack_ns=%lld\n", xwfs_cg.irq_guard, cfg.team_spin_only, cfg.fifo,
            XWFS_HAVE_WARM, xwfs_compact, (long long)cfg.spin_ns, (long long)cfg.safety_ns,

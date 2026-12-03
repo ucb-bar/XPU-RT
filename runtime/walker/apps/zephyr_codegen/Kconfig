@@ -23,4 +23,20 @@ config XWFS_EAGER_OPV
 	bool "One OP-V at walker start on harts with misa.V, regardless of CONFIG_RISCV_V_DECOUPLED_LAZY"
 	default n
 
+config XWFS_SPIN_NS
+	int "Dependency / session spin before sleeping, ns (xw_config.spin_ns)"
+	default 20000
+
+config XWFS_RODATA_PAD
+	int "Bytes of padding at the start of rodata (.srodata; layout experiments: shifts the models' weights)"
+	default 0
+
+config XWFS_TEXT_PAD
+	int "Bytes of padding at the start of .text (layout experiments: shifts the models' code)"
+	default 0
+
+config XWFS_BSS_PAD
+	int "Bytes of padding at the start of bss (.sbss; layout experiments: shifts the models' buffers)"
+	default 0
+
 source "Kconfig.zephyr"

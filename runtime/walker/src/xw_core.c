@@ -138,7 +138,10 @@ typedef struct {
     /* lost_suspect split (C635): late = the publisher had stamped the entry but not yet sent its wakes when the
      * safety timeout fired (a delayed wake); sent = the wakes had been sent before the timeout and this walker still
      * slept through to the timeout (a lost wake at the OS layer) */
-    uint64_t lost_late, lost_sent;
+    uint64_t lost_late, lost_sent, lost_sent_edge;   /* sent: wakes sent >= safety / 2 before the timeout fired;
+                                                        sent_edge: within safety / 2 of it (the wake and the timeout
+                                                        crossed: a race at the timeout, not a lost wake) */
+    int64_t lost_sent_max_ns;                       /* longest time a sent wake went unanswered before the timeout */
     double cpu_ms;
 } xw_cnt;
 
@@ -381,6 +384,7 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
     T->wmask = xw_os_calloc((size_t)d->nent + 1, sizeof(uint64_t));
     T->drop = xw_os_calloc((size_t)d->njobs + 1, sizeof(uint32_t));
     T->wsent = xw_os_calloc((size_t)d->nent + 1, sizeof(uint32_t));
+    T->wsent_ns = xw_os_calloc((size_t)d->nent + 1, sizeof(int64_t));
     T->H = (int64_t)(d->hyper_ms * 1e6);
     return T;
 }
@@ -397,6 +401,7 @@ static void publish(xw_table *T, int e, uint32_t v)
         xw_os_wake32(&g_w[h].wword);
         tc->wakes++;
     }
+    atomic_store_explicit(&T->wsent_ns[e], xw_os_now_ns(), memory_order_relaxed);
     atomic_store_explicit(&T->wsent[e], v, memory_order_seq_cst);
 }
 
@@ -415,10 +420,15 @@ static void wait_done(xw_table *T, xw_walker *me, int e, uint32_t need)
             me->cnt.safety_to++;
             /* read wsent before done: wsent >= need implies done >= need, so "sent" is never over-counted */
             const uint32_t ws = atomic_load_explicit(&T->wsent[e], memory_order_seq_cst);
+            const int64_t wns = atomic_load_explicit(&T->wsent_ns[e], memory_order_relaxed), tto = xw_os_now_ns();
             if (atomic_load_explicit(&T->done[e], memory_order_seq_cst) >= need) {
                 me->cnt.lost_suspect++;
-                if (ws >= need) me->cnt.lost_sent++;
-                else me->cnt.lost_late++;
+                if (ws < need) me->cnt.lost_late++;
+                else if (ws == need && tto - wns >= G->safety_ns / 2) {
+                    me->cnt.lost_sent++;
+                    if (tto - wns > me->cnt.lost_sent_max_ns) me->cnt.lost_sent_max_ns = tto - wns;
+                } else
+                    me->cnt.lost_sent_edge++;
             }
         }
     }
@@ -751,9 +761,10 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                    (unsigned long long)c->forks, (unsigned long long)c->fork_sleeps, (unsigned long long)c->breaths,
                    c->cpu_ms);
             if (c->lost_suspect)
-                printf("MMWAKE hart=%d lane=%d lost_wake_suspects=%llu late=%llu sent=%llu\n", g_w[h].hart, g_w[h].lane,
-                       (unsigned long long)c->lost_suspect, (unsigned long long)c->lost_late,
-                       (unsigned long long)c->lost_sent);
+                printf("MMWAKE hart=%d lane=%d lost_wake_suspects=%llu late=%llu sent_edge=%llu sent=%llu "
+                       "sent_max_us=%lld\n", g_w[h].hart, g_w[h].lane, (unsigned long long)c->lost_suspect,
+                       (unsigned long long)c->lost_late, (unsigned long long)c->lost_sent_edge,
+                       (unsigned long long)c->lost_sent, (long long)(c->lost_sent_max_ns / 1000));
             memset(&g_w[h].cnt, 0, sizeof g_w[h].cnt);
         }
     }
