@@ -399,6 +399,7 @@ if VIPA:
     for i in range(N):
         if "speed" in arm_of[i]: FOL.vmax[i] = float(arm_of[i]["speed"])      # hard-smoke: per-arm nominal speed
         if "look" in arm_of[i]: FOL.look[i] = float(arm_of[i]["look"])         # loco-fast: per-arm follower look-ahead
+        if arm_of[i].get("pp"): FOL.pp[i] = True                                # netfid: curvature pure-pursuit follower
     VSPEC = {i: dict(dict(sem="gt", depth="gt", prompts="p1", dhw=[252, 448], hz=args.vip_hz), **arm_of[i].get("vip", {})) for i in VIP_IDX}
     VSEG, VDEP = {}, {}
     BRD = None
