@@ -709,7 +709,23 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
                     }
         run_item(T, me, ep, base, tix, it, 0);
     }
-    for (int q = 0; q < np; q++) run_item(T, me, ep, base, tix, &T->list[h][pend[q]], 1);   /* end of the list */
+    /* end of the list: a deferred entry runs if it can end before the table does; otherwise (or if its dependency is
+     * still not done) it is shed, so that the next epoch's entries are not held behind it */
+    for (int q = 0; q < np; q++) {
+        const xw_item *pi = &T->list[h][pend[q]];
+        const xw_entry_desc *pe = &D->ent[pi->entry];
+        const uint32_t v = (uint32_t)ep + 1;
+        if (atomic_load_explicit(&T->drop[pe->job], memory_order_acquire) != v && deps_done(T, ep, tix, pi->entry) &&
+            xw_os_now_ns() + T->e[pi->entry].dur_ns <= base + T->H) {
+            run_item(T, me, ep, base, tix, pi, 1);
+            continue;
+        }
+        const int64_t st = xw_os_now_ns();
+        const int first = atomic_load_explicit(&T->drop[pe->job], memory_order_acquire) != v;
+        atomic_store_explicit(&T->drop[pe->job], v, memory_order_release);
+        publish(T, pe->id, v);
+        record(T, me, pe->id, ep, st, xw_os_now_ns(), first ? 2 : 1);
+    }
 }
 
 static void walk(xw_table *T, xw_walker *me)

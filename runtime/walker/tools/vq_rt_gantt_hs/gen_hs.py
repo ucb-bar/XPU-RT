@@ -35,7 +35,7 @@ H = 200.0
 CAP, TOL = util_cap.DEFAULT_CAPS["htp"], util_cap.EPS     # Q566: 0.91 per device, held strictly
 SLACK = 1.05
 CALLS = 6
-OUT = f"{W}/tabs/rt"
+OUT = f"{W}/tabs/" + os.environ.get("RTDIR", "rt")      # RTDIR=rt_asr529 ASR_MS=528.648: the first-try plan (r1)
 os.makedirs(OUT, exist_ok=True)
 GR = json.load(open(f"{W}/tabs/groups.json"))
 PF = f"{W}/results/prof_hs.json"
@@ -48,11 +48,11 @@ else:  # fallback: hard-smoke h02 (g1 walker) + vq-rt-gantt p12
     PR = {"stu": IW["stu"], "da2": IW["da2"], "clip": IW["clip"], "vipl": IW["vipl"], "sup": [10.8],
           "clips": P12["clips"], "da2s": P12["da2s"], "q0": P12["q0"], "qh": P12["qh"]}
     PSRC = "FALLBACK profiles (hard-smoke h02 + vq-rt-gantt p12)"
-# ASR planned at 850 ms: whisper tiny.en took 778 ms on the A78C x4 under the high-rate NPU load (board run r1_pro; 529 ms
-# p50 / 550 ms p90 in vq-rt-gantt p12 with an idle NPU, 527 ms in its 10 Hz run). Planned shorter, the first parser call
-# (pred on the ASR) blocks the static NPU list until the ASR ends: r1_pro stalled the NPU ~250 ms (11 stale students shed).
-CPU_MS = {"map": 2.089, "vad": 1.555, "mpc": 10.28, "asr": 850.0}
-ASR_P50, ASR_P90 = CPU_MS["asr"], 850.0
+# ASR planned at 550 ms (ASR_MS): whisper tiny.en under the high-rate NPU load (R2 20 Hz frames) took 507-517 ms, the
+# process's first call 535 ms (board runs a04, 21 samples); one cold start took 778 ms (r1_pro, first ASR on the board in
+# hours). A late ASR no longer stalls the NPU list with the walker's --defer 1 (the parser call is set aside).
+CPU_MS = {"map": 2.089, "vad": 1.555, "mpc": 10.28, "asr": float(os.environ.get("ASR_MS", "550"))}
+ASR_P50, ASR_P90 = CPU_MS["asr"], max(CPU_MS["asr"], 549.9)
 for n in GR:
     assert len(GR[n]) == len(PR[n]), (n, len(GR[n]), len(PR[n]))
 

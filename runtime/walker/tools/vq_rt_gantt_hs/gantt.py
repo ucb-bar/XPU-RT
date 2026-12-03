@@ -13,7 +13,7 @@ from common import W  # noqa: E402
 RUN, ARM, TITLE, OUT = sys.argv[1:5]
 R = json.load(open(f"{RUN}/{ARM}_records.json"))
 M = json.load(open(f"{RUN}/{ARM}_metrics.json"))
-PLAN = json.load(open(f"{W}/tabs/rt/plan.json"))
+PLAN = json.load(open(f"{W}/tabs/{os.environ.get('RT', 'rt')}/plan.json"))
 # fixed categorical palette (dataviz reference instance, light), assigned by task in a fixed order (as vq-rt-gantt)
 PAL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 CAT = [("policy", "DiffuseLoco policy (NPU)"), ("depth", "Depth Anything V2 (252x448; hatched: R5 154x266)"),

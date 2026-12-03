@@ -13,8 +13,8 @@ import xw_table as xt  # noqa: E402
 from common import W  # noqa: E402
 
 RUN, ARM = sys.argv[1], sys.argv[2]
-SC = json.load(open(f"{W}/tabs/rt/scenario.json"))
-TABS = [xt.read_table(f"{W}/tabs/rt/{t}.table") for t in SC["tables"]]
+SC = json.load(open(f"{W}/tabs/{os.environ.get('RT', 'rt')}/scenario.json"))
+TABS = [xt.read_table(f"{W}/tabs/{os.environ.get('RT', 'rt')}/{t}.table") for t in SC["tables"]]
 base, mode = {}, {}
 for l in open(f"{RUN}/{ARM}.log"):
     m = re.match(r"MODEEP (\d+) mode=(\d+) base_ns=(\d+) latch_ns=(\d+)", l)
