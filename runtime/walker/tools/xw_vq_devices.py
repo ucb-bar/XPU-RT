@@ -194,7 +194,17 @@ def edges_and_order(ents, S):
         n = nets[e.node].get("num_instances") or 1
         e.preds.append((last[(e.node, e.inst - 1)], 0) if e.inst > 0 else (last[(e.node, n - 1)], 1))
         for ed in S.get("edges") or []:            # frame edge from -> to: instance k waits for instance k
-            if ed["to"] == e.node and (ed["from"], e.inst) in last:
+            lag = int(ed.get("lag", 0) or 0)       # k1-gran (opt-in): instance k waits for instance k - lag
+            if ed["to"] != e.node:
+                continue
+            if lag:
+                nf = nets[ed["from"]].get("num_instances") or 1
+                k = e.inst - lag
+                if k >= 0 and (ed["from"], k) in last:
+                    e.preds.append((last[(ed["from"], k)], 0))
+                elif k < 0 and (ed["from"], k + nf) in last:
+                    e.preds.append((last[(ed["from"], k + nf)], 1))
+            elif (ed["from"], e.inst) in last:
                 e.preds.append((last[(ed["from"], e.inst)], 0))
 
 

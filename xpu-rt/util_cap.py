@@ -100,13 +100,22 @@ def planned_misses(dispatches, spec: dict) -> int:
     win = {n: float(v.get("window_duration") or v.get("period") or 0) for n, v in nets.items()}
     names = sorted(win, key=len, reverse=True)
     late = set()
-    rows = dispatches.values() if isinstance(dispatches, dict) else dispatches
+    rows = list(dispatches.values() if isinstance(dispatches, dict) else dispatches)
+    # k1-gran fix: only a job's first dispatch carries release_us (interior groups of a multi-group job have None), and
+    # a job released by a frame edge (ViPlanner) carries none at all; reading None as 0 flagged such jobs released after
+    # t = 0 as late. The release is the earliest release_us among the job's dispatches, else instance x period.
+    jrel = {}
+    for d in rows:
+        if d.get("release_us") is not None:
+            j = str(d.get("job_name", ""))
+            jrel[j] = min(jrel.get(j, float("inf")), float(d["release_us"]) / 1000.0)
     for d in rows:
         job = str(d.get("job_name", ""))
         net = next((n for n in names if job.startswith(n) and job[len(n):].isdigit()), None)
         if net is None or not win.get(net):
             continue
-        rel = float(d.get("release_us", 0.0)) / 1000.0
+        per = float(nets[net].get("period") or 0.0)
+        rel = jrel[job] if job in jrel else (float(nets[net].get("start_time", 0.0) or 0.0) + int(job[len(net):]) * per)
         if float(d["start_time"]) + float(d["duration"]) > rel + win[net] + 1e-6:
             late.add(job)
     return len(late)

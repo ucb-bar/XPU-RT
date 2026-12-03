@@ -769,7 +769,14 @@ def create_workload_from_network_hierarchy(
         to_instances = periodic_network_to_instances.get(to_network, [to_network])
 
         if from_periodic and to_periodic:
-            if len(from_instances) == len(to_instances):
+            lag = int(edge.get('lag', 0) or 0)
+            if len(from_instances) == len(to_instances) and lag:
+                # k1-gran (opt-in edge 'lag': L): pipelined frames, instance i feeds instance i + L (the consumer of
+                # frame i runs in a later window). Consumers i < L take the previous hyperperiod's producers, which
+                # closed by the end of that hyperperiod, so they carry no edge inside this one.
+                for i in range(lag, len(to_instances)):
+                    expanded_edges.append({'from': from_instances[i - lag], 'to': to_instances[i]})
+            elif len(from_instances) == len(to_instances):
                 # Same rate: instance i feeds instance i, one tick to one tick.
                 for from_inst, to_inst in zip(from_instances, to_instances):
                     expanded_edges.append({'from': from_inst, 'to': to_inst})

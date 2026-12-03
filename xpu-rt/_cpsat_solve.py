@@ -251,6 +251,19 @@ def main(inp, outp):
             us.append(u)
         model.Add(sum(us) <= int(al["max"]))
 
+    # case-k1 K1-A5 [D]: the util_cap per-machine cap inside the solve (XPURT_CPSAT_UTILCAP="cap,hyperperiod_ms"): each
+    # machine's busy time over the hyperperiod <= cap x hyperperiod, a hard row over the combination literals, so the solver
+    # places work under the cap instead of the cap being a post-check on a makespan-optimal placement.
+    uc = os.environ.get("XPURT_CPSAT_UTILCAP")
+    if uc:
+        cap_, hms_ = (float(x) for x in uc.split(","))
+        lim_ = int(cap_ * hms_ * int(m.get("scale", 1000)))
+        for mi in range(n_machines):
+            terms = [dur[i][c] * combo_lit[i][c] for i in range(n) for c in range(n_combos)
+                     if combo_lit[i][c] is not None and dur[i][c] > 0 and mi in combo_machines[c]]
+            if terms:
+                model.Add(sum(terms) <= lim_)
+
     if "tail" in BOUNDS:
         # cmax is a max over target ends only, so an operation constrains it
         # only through a path to some target. tail[i] is the least work left on
