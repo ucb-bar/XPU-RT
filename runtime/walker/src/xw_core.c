@@ -721,6 +721,30 @@ static int deps_done(xw_table *T, int ep, int tix, int entry)
     return 1;
 }
 
+/* whisper-npu: event work whose same-epoch dependency on another list is not done waits for it here (holds the list, as
+ * without deferral) while it can still end before the next item of this lane is planned to start (the table end for the
+ * last item); then it is set aside as before. Set aside right away, such an entry runs only in a gap before a later
+ * non-team item's gate, and a lane whose later items are all team roles never offers one: the decode of the NPU-encoder
+ * ASR on A78C 3 (later items: split-MPC team roles) was carried until its event deadline (board l01). Returns 1 when the
+ * dependencies are done in time (run it now), 0 to set it aside. */
+static int defer_hold(xw_table *T, int ep, int64_t base, int tix, int h, int k)
+{
+    const xw_entry_desc *e = &T->d->ent[T->list[h][k].entry];
+    const xw_entry_rt *r = &T->e[T->list[h][k].entry];
+    if (!T->evt[e->node] || r->team >= 0) return 0;
+    int depwait = 0;
+    for (int p = 0; p < e->npred; p++)
+        if (e->eoff[p] == 0 && atomic_load_explicit(&T->done[e->pred[p]], memory_order_acquire) < (uint32_t)ep + 1) depwait = 1;
+    if (!depwait) return 0;                     /* the push case: set aside as before */
+    const int64_t nx = k + 1 < T->nlist[h] ? T->e[T->list[h][k + 1].entry].start_ns : T->H;
+    const int64_t latest = base + nx - r->dur_ns;
+    while (xw_os_now_ns() < latest) {
+        if (deps_done(T, ep, tix, T->list[h][k].entry)) return 1;
+        xw_os_sleep_ns(50000);
+    }
+    return deps_done(T, ep, tix, T->list[h][k].entry) && xw_os_now_ns() <= latest;
+}
+
 /* a set-aside entry that will not run: event work past its deadline fails (status 4), else it is shed (status 2);
  * later entries of a dropped job are skipped (status 1). No dependency wait. */
 static void drop_item(xw_table *T, xw_walker *me, int ep, const xw_item *it, int fail)
@@ -807,7 +831,7 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
             run_aside(T, me, ep, base, tix, pend, &np, gate, -1);
             run_aside(T, me, ep, base, tix, pend, &np, 0, T->e[it->entry].model);
         }
-        if (np < XW_MAXPEND && defer_wanted(T, ep, base, it)) {
+        if (np < XW_MAXPEND && defer_wanted(T, ep, base, it) && !defer_hold(T, ep, base, tix, h, k)) {
             pend[np++] = k;
             atomic_fetch_add_explicit(&T->ndefer, 1, memory_order_relaxed);
             continue;
