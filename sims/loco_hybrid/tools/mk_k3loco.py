@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""mk_k3loco.py OUTDIR [--only mpc] [--stu-units N] [--emap-ms 4] [--stu-ms 4.6]: the loco-hybrid K3 mode tables for the
+XPU-RT walker's mode run (k3-rocky), one MMTABLE per mode of the Isaac runner's v4 table (isaac_hybrid.py MODES_V4,
+mode index = its ORDER), and the walker models file. Written directly, not solved: M3's MPC is longer than its 20 ms
+period on the K3 (26 ms on 8 X100), which a CP-SAT solve rejects; it runs anyway and the trace records the overrun.
+
+  mode  name        student (A100 8-15)  map (emap, A100 15)  gmpc MPC (X100 0-7)           H
+  0     M0_blind    50 Hz                -                    -                             20 ms
+  1     M0_look     50 Hz                5 Hz                 -                             200 ms
+  2     M1_watch    50 Hz                10 Hz                N128 H25 D1, shadow, 10 Hz    100 ms
+  3     M2_mpc_lo   50 Hz                10 Hz                N256 H25 D2, 50 Hz            100 ms
+  4     M3_mpc_hi   50 Hz                10 Hz                N256 H25 D4, 50 Hz            100 ms
+
+Within a tick: the map update (when due) and the MPC plan start at the tick; the student starts at the tick and after
+that tick's map update (its pred). Every node's instance waits for its previous instance (in the next hyperperiod: the
+last instance of the one before, eoff 1). Deadlines = periods. Durations are the REPORT numbers (gates only use starts).
+--only mpc: the MPC node alone (for the gmpc form check); models: mpc1 / mpc2 / mpc3 gmpc ih (req/<cfg>.open.bin +
+.reqs.bin), map emap emap/frames_106x60.bin 101 0.04 6 (the runner's map: 4 m at 0.04, fill 6), stu ddpm (the ported
+stairs 1b fp16 student as load: stairs/pk_fp16, eval/win_2.bin sched_2.bin temb.bin)."""
+import argparse, os
+
+ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--only", default=None)
+ap.add_argument("--stu-units", type=int, default=None, help="unit count of the student ddpm model (k3ir mm --units)")
+ap.add_argument("--emap-ms", type=float, default=4.0); ap.add_argument("--stu-ms", type=float, default=4.6)
+ap.add_argument("--epochs", type=int, default=50)
+a = ap.parse_args()
+os.makedirs(a.out, exist_ok=True)
+X100, A100, MAPCPU = list(range(8)), list(range(8, 16)), [15]
+MPC_MS = {"mpc1": 1.9 * 26.0 / 14.6, "mpc2": 13.3, "mpc3": 26.0}   # K3 8 X100 (REPORT section 2; N128 D1 scaled)
+MPC_CFG = {"mpc1": "N128_H25_D1", "mpc2": "N256_H25_D2", "mpc3": "N256_H25_D4"}
+MODES = [("M0_blind", 20.0, None, None, None), ("M0_look", 200.0, 200.0, None, None),
+         ("M1_watch", 100.0, 100.0, "mpc1", 100.0), ("M2_mpc_lo", 100.0, 100.0, "mpc2", 20.0),
+         ("M3_mpc_hi", 100.0, 100.0, "mpc3", 20.0)]
+
+
+def table(H, pmap, mpc, pmpc):
+    nodes, ents = [], []              # nodes: (name, model, period); ents: dict
+    def node(name, model, P):
+        nodes.append((name, model, P)); return len(nodes) - 1
+    use_stu = a.only in (None, "stu")
+    use_map = pmap and a.only in (None, "map")
+    use_mpc = mpc and a.only in (None, "mpc")
+    nm = node("map", "map", pmap) if use_map else None
+    nc = node("mpc", mpc, pmpc) if use_mpc else None
+    ns = node("stu", "stu", 20.0) if use_stu else None
+    def add(n, inst, t, dur, P, cpus, units, preds):
+        ents.append(dict(node=n, inst=inst, start=t, dur=dur, P=P, cpus=cpus, units=units, preds=preds))
+        return len(ents) - 1
+    last = {}
+    for k in range(int(round(H / 20.0))):
+        t = 20.0 * k
+        mi = None
+        if use_map and abs(t / pmap - round(t / pmap)) < 1e-9:
+            i = int(round(t / pmap)); mi = add(nm, i, t, a.emap_ms, pmap, MAPCPU, 1, [])
+            last.setdefault("map", []).append(mi)
+        if use_mpc and abs(t / pmpc - round(t / pmpc)) < 1e-9:
+            i = int(round(t / pmpc)); last.setdefault("mpc", []).append(add(nc, i, t, MPC_MS[mpc], pmpc, X100, 1, []))
+        if use_stu:
+            last.setdefault("stu", []).append(add(ns, k, t, a.stu_ms, 20.0, A100, a.stu_units or 1, [(mi, 0)] if mi is not None else []))
+    for lst in last.values():                 # chain each node's instances, across the hyperperiod too
+        for j, e in enumerate(lst):
+            ents[e]["preds"].append((lst[j - 1], 0) if j else (lst[-1], 1))
+    lines = [f"MMTABLE 1\nhyper_ms {H:.6f} epochs {a.epochs} warm 0 dur_s 0.000\nnodes {len(nodes)}"]
+    lines += [f"node {n} {m} {P:.6f} {P:.6f}" for n, m, P in nodes]
+    lines.append(f"jobs {len(ents)} entries {len(ents)}")
+    for i, e in enumerate(ents):
+        pr = " ".join(f"{p} {o}" for p, o in e["preds"])
+        lines.append(f"e {i} {e['node']} {e['inst']} 0 {i} 0 {e['units']} {e['start']:.6f} {e['dur']:.6f} {e['dur']:.6f} "
+                     f"{e['start']:.6f} {e['start'] + e['P']:.6f} 1 {len(e['cpus'])} {' '.join(map(str, e['cpus']))} "
+                     f"{len(e['preds'])} {pr}".rstrip())
+    harts = sorted({c for e in ents for c in e["cpus"]})
+    lines.append(f"lists {len(harts)}")
+    for h in harts:
+        ids = sorted((i for i, e in enumerate(ents) if h in e["cpus"]), key=lambda i: (ents[i]["start"], i))
+        lines.append(f"l {h} {len(ids)} " + " ".join(map(str, ids)))
+    return "\n".join(lines) + "\n", len(ents)
+
+
+names = []
+for i, (name, H, pmap, mpc, pmpc) in enumerate(MODES):
+    if a.only == "mpc" and not mpc: continue
+    txt, n = table(H, pmap, mpc, pmpc)
+    p = os.path.join(a.out, f"m{i}_{name}.table"); open(p, "w").write(txt); names.append(p)
+    print(f"mode {i} {name}: H {H:.0f} ms, {n} entries -> {p}")
+models = [f"model {m} gmpc ih req/{c}.open.bin req/{c}.reqs.bin" for m, c in MPC_CFG.items()]
+if a.only != "mpc":
+    models += ["model map emap emap/frames_106x60.bin 101 0.04 6",
+               "model stu ddpm 1 1 stairs/pk_fp16 stairs/eval/win_2.bin stairs/eval/sched_2.bin stairs/eval/temb.bin"]
+open(os.path.join(a.out, "models.txt"), "w").write("# k3-rocky loco-hybrid walker models (paths relative to the run directory)\n" + "\n".join(models) + "\n")
+print("tables:", ",".join(names))

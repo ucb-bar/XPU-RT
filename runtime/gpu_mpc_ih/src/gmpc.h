@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 enum { GMPC_SRBD = 0, GMPC_FULL = 1 };
-enum { GMPC_GPU = 0, GMPC_CPU = 1 };
+enum { GMPC_GPU = 0, GMPC_CPU = 1, GMPC_SPLIT = 2 };     /* GMPC_SPLIT: not in this tree (open fails) */
 #define GMPC_NP 64          /* parameter vector length (indices GP_* in gmpc_model.h) */
 #define GMPC_NU 12
 #define GMPC_MAXHN 8
@@ -89,6 +89,13 @@ int gmpc_last_samples(gmpc *g, float *rew, float *Ys);
 gmpc *gmpc_gpu_open(const gmpc_cfg *c);
 gmpc *gmpc_cpu_open(const gmpc_cfg *c);
 int gmpc_gpu_probe(const gmpc_cfg *c);     /* debug: per-kernel private size / limits / time (gmpc_rt.c) */
+/* k3-rocky walker (the XPU-RT walker's gmpc form, from vq-integ): CPU backend with an external fork-join (the walker
+ * team): par(pctx, n, body, arg) calls body(arg, i0, i1) over a partition of [0, n) sample groups and returns when all
+ * parts are done (same groups, same arithmetic for any split). NULL restores the own workers. */
+typedef void (*gmpc_par_fn)(void *pctx, int n, void (*body)(void *arg, int i0, int i1), void *arg);
+void gmpc_cpu_set_par(gmpc *g, gmpc_par_fn par, void *pctx);
+void gmpc_prewake(gmpc *g);            /* no-op here (no split / idle-opt backend in this tree) */
+int gmpc_split_ng(const gmpc *g);      /* 0 here (no split backend) */
 
 #ifdef __cplusplus
 }

@@ -6,6 +6,8 @@
 #                    K3DEF=-DEMAP_SCALAR selects the scalar row_points instead of RVV.
 #   make serve    -> build/emap_serve (host); make k3serve CROSS=.. -> build_k3/emap_serve: tools/emap_serve.c, the map
 #                    server's board side (sims/loco_hybrid; k3-rocky env)
+#   make walker [CROSS=..] -> build/libemap_cpu.a (host) and, with CROSS, build_k3/libemap.a: the CPU backend for the
+#                    XPU-RT walker's emap form (runtime/walker make host / k3 EM=<this directory>)
 # On the board: gcc + the vendor libOpenCL. Elsewhere: OCL=<prefix with include/CL and lib/libOpenCL> (e.g. pocl).
 CC ?= gcc
 CFLAGS ?= -O3 -Wall -Wno-unused-function
@@ -53,6 +55,11 @@ build_k3/emap_bench_cpu: tools/emap_bench.c build_k3/o/emap_common_nogpu.o build
 k3serve: build_k3/emap_serve
 build_k3/emap_serve: tools/emap_serve.c build_k3/o/emap_common_nogpu.o build_k3/o/emap_cpu.o ../k3_place.h
 	$(K3CC) $(K3F) -DEMAP_NO_GPU -Isrc -static -o $@ tools/emap_serve.c build_k3/o/emap_common_nogpu.o build_k3/o/emap_cpu.o -fopenmp -lm
+build/libemap_cpu.a: build/o/emap_common_nogpu.o build/o/emap_cpu.o
+	ar rcs $@ $^
+build_k3/libemap.a: build_k3/o/emap_common_nogpu.o build_k3/o/emap_cpu.o
+	ar rcs $@ $^
+walker: build/libemap_cpu.a $(if $(CROSS),build_k3/libemap.a)
 clean:
 	rm -rf build build_k3
-.PHONY: all cpu clean k3 serve k3serve
+.PHONY: all cpu clean k3 serve k3serve walker
