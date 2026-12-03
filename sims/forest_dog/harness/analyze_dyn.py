@@ -17,7 +17,8 @@ with a 95 % trail-cluster bootstrap. NPU utilisation = modelled plan latency x p
 import collections, json, math, re, sys
 import numpy as np
 
-REF = "R0_h10"
+import os
+REF = os.environ.get("DYN_REF", "R0_h10")      # k1-validate: reference arm overridable (R2_h10 for the K1 nav arms)
 NPU = {"R0": 60.0, "R2": 35.0, "R5": 21.3, "G2": 12.8}
 
 
@@ -37,11 +38,11 @@ def load(files):
             if d.get("dyn") and d["dyn"].get("agents"):
                 agents[(d["trail_seed"], d["rep"], f)] = d["dyn"]["agents"]
         for d in recs:
-            m = re.match(r"([RG]\d)_h(\d+)_v([\d.]+)", d["arm"])
+            m = re.match(r"([RG]\d)_h([\d.]+?)_v([\d.]+)", d["arm"])
             if not m or not d.get("dyn"):
                 continue
             ag = agents.get((d["trail_seed"], d["rep"], f))
-            r, hz, v = m.group(1), int(m.group(2)), float(m.group(3))
+            r, hz, v = m.group(1), float(m.group(2)), float(m.group(3)); hz = int(hz) if hz == int(hz) else hz
             ms_ = float(((d.get("arm_spec") or {}).get("vip") or {}).get("npu_ms", NPU[r]))
             if abs(ms_ - NPU[r]) > 0.5:      # latency variant of the rung: its own cell
                 NPU[f"{r}L{int(round(ms_))}"] = ms_; r = f"{r}L{int(round(ms_))}"
@@ -166,7 +167,7 @@ def main():
                     f"{np.mean([e['halts'] for e in E]):.1f} | {np.mean([e['halt_s'] for e in E]):.1f} | {oc['fall']} | "
                     f"{oc['timeout'] + oc['late']} | {oc['obstacle']} | {np.median(ts) if ts else float('nan'):.1f} | "
                     f"{sum(e['success_all'] for e in E) / n:.2f} | {sum(sum(e['coll_un']) for e in E)}/{sum(len(e['coll_un']) for e in E)} |")
-        J["%s_h%d_v%.1f" % key] = dict(n=n, success=k_, ci=[lo, hi], util=util, diff=dtxt,
+        J["%s_h%g_v%.1f" % key] = dict(n=n, success=k_, ci=[lo, hi], util=util, diff=dtxt,
                                        eps=[{kk: vv for kk, vv in e.items() if kk not in ("agents", "cmd_log")} for e in E])
     # per-encounter collision vs timing (pcross / bcross: tau s; bstop: D m), pooled over speeds, per rung x rate
     enc_rows = ["| kind | timing bin | " + " | ".join(f"{r}@{hz}" for r, hz in sorted({(k[0], k[1]) for k in cells}, key=lambda x: (-NPU[x[0]] * x[1], x)))
