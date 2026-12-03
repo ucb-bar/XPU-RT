@@ -14,6 +14,7 @@ MBI=$([ -d "$MB/interp" ] && echo "$MB/interp" || echo "$MB/harness_k3ir")   # p
 mkdir -p "$WORK"
 make -C "$X" -s host ref xwsynth MB="$MB"
 python3 "$X/tests/host/test_shed.py" "$X/build/xwsynth_host" "$WORK/shed" | tail -1
+python3 "$X/tests/host/test_defer.py" "$X/build/xwsynth_host" "$WORK/defer" | tail -1
 ( cd "$MBI" && python3 tests_mm/test_walker_host.py "$X/build/xw_interp_host" "$WORK/walker_canon" | tail -1
   python3 tests_mm/test_walker_host.py "$X/build/legacy_ref_host" "$WORK/walker_ref" | tail -1 )
 if [ -n "$MODELS" ]; then

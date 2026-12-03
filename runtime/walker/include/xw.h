@@ -183,6 +183,7 @@ typedef struct xw_table {
     xw_rec *rec[XW_MAXW];               /* per walker slot, preallocated: masters x epochs */
     int nrec[XW_MAXW], caprec[XW_MAXW];
     int *ncls;                          /* per node: shed class (0 protected, >= 1 sheddable, higher first) */
+    _Atomic uint32_t ndefer;            /* vq-rt-gantt-hs: entries deferred past a not-ready cross-list dependency (--defer) */
     _Atomic uint32_t *nprot;            /* per node: jobs shed to protect a lower-class entry (a subset of the status 2
                                            records; the SHED report line) */
 } xw_table;
@@ -197,6 +198,11 @@ typedef struct xw_config {
                                            list past its latest start; a protected job (class 0) only once its
                                            deadline has passed. The plan interpreter defaults it on for --platform vq */
     const char *shed_classes;           /* "NODE:CLASS,..." overrides the executor's / default shed classes */
+    int defer;                          /* vq-rt-gantt-hs (with shed): a sheddable entry (class >= 1, not a team entry)
+                                           whose same-epoch dependency is not done when the walker reaches it is set
+                                           aside instead of holding the list; it runs once ready, in an idle gap that
+                                           ends before the next gated entry, or at the end of the list (DESIGN.md
+                                           "Deferral") */
     int team_dyn;                       /* dynamic fork split */
     int64_t spin_ns;                    /* dependency / session spin before sleeping (20 us) */
     int64_t team_spin_ns;               /* fork / join spin before sleeping (200 us) */

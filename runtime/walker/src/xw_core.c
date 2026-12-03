@@ -546,23 +546,18 @@ int xw_mode_trace(int g, int *mode, int64_t *base_ns, int64_t *latch_ns, int64_t
 
 /* one epoch of table T on walker me: gates at base + start; cross-epoch preds (eoff > 0) wait only if their epoch ran
  * this table (tix; -1 = not a mode run: always) */
-static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix)
-{
+static void run_item(xw_table *T, xw_walker *me, int ep, int64_t base, int tix, const xw_item *it, int deferred)
+{   /* deferred: the protect rule's latest start (prot) belongs to the entry's planned list position, which a deferred
+     * entry has left; it runs only in a gap that ends before the next gate instead (walk_epoch) */
     const xw_table_desc *D = T->d;
-    const int h = me->slot, n = T->nlist[h];
     const int64_t H = T->H;
     const int64_t margin = G->gate_margin_ns > xw_os_sleep_slack_ns() ? G->gate_margin_ns : xw_os_sleep_slack_ns();
     const uint32_t v = (uint32_t)ep + 1;
-    for (int k = 0; k < n; k++) {
-        const xw_item *it = &T->list[h][k];
+    {
         const xw_entry_desc *e = &D->ent[it->entry];
         const xw_entry_rt *r = &T->e[it->entry];
         xw_team *tm = r->team >= 0 ? &T->teams[r->team] : NULL;
         const uint32_t tok = (uint32_t)(ep + 1) * (uint32_t)D->nent + (uint32_t)e->id + 1u;
-        if (it->role == 1) {
-            team_serve(tm, it->wid, tok);
-            continue;
-        }
         if (tix >= 0 && ep > 0) {          /* mode run, first epoch after a switch: a model's jobs of the previous mode's
                                                table (epoch ep - 1) finish before this table runs the same model (one
                                                context / state per model; instance order across the switch) */
@@ -584,7 +579,7 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
         if (G->shed && H > 0 && e->root && T->ncls[e->node] > 0 &&
             atomic_load_explicit(&T->drop[e->job], memory_order_acquire) != v) {
             const int64_t now = xw_os_now_ns(), t = now > base + r->start_ns ? now : base + r->start_ns;
-            why = t + r->rem_ns > base + r->dl_ns ? 1 : (r->prot_ns != INT64_MAX && t + r->dur_ns > base + r->prot_ns ? 2 : 0);
+            why = t + r->rem_ns > base + r->dl_ns ? 1 : (!deferred && r->prot_ns != INT64_MAX && t + r->dur_ns > base + r->prot_ns ? 2 : 0);
         }
         if (e->root && H > 0 && !why && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
             const int64_t gate = base + r->start_ns;
@@ -614,7 +609,7 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
              * job (class 0) only once its deadline has passed (a stale output) */
             const int cls = T->ncls[e->node];
             if (!why) why = (cls > 0 ? st + r->rem_ns > base + r->dl_ns : st > base + r->dl_ns) ? 1
-                          : (cls > 0 && r->prot_ns != INT64_MAX && st + r->dur_ns > base + r->prot_ns ? 2 : 0);
+                          : (cls > 0 && !deferred && r->prot_ns != INT64_MAX && st + r->dur_ns > base + r->prot_ns ? 2 : 0);
             if (why) {
                 status = 2;
                 if (why == 2) atomic_fetch_add_explicit(&T->nprot[e->node], 1, memory_order_relaxed);
@@ -629,7 +624,7 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
             const int64_t en = xw_os_now_ns();
             publish(T, e->id, v);
             record(T, me, e->id, ep, st, en, status);
-            continue;
+            return;
         }
         if (tm && !opened) {
             team_open(tm, tok, 0);
@@ -646,6 +641,75 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
         publish(T, e->id, v);
         record(T, me, e->id, ep, st, en, 0);
     }
+}
+
+/* vq-rt-gantt-hs deferral (cfg->defer, with shed): is this entry's same-epoch dependency not done yet, so that a
+ * sheddable, non-team entry can be set aside instead of holding the list? (cross-epoch dependencies still block) */
+static int defer_wanted(xw_table *T, int ep, int tix, const xw_item *it)
+{
+    const xw_entry_desc *e = &T->d->ent[it->entry];
+    if (!G->defer || !G->shed || T->H <= 0 || T->e[it->entry].team >= 0 || T->ncls[e->node] < 1) return 0;
+    (void)tix;
+    for (int p = 0; p < e->npred; p++)
+        if (e->eoff[p] == 0 && atomic_load_explicit(&T->done[e->pred[p]], memory_order_acquire) < (uint32_t)ep + 1) return 1;
+    return 0;
+}
+
+static int deps_done(xw_table *T, int ep, int tix, int entry)
+{
+    const xw_entry_desc *e = &T->d->ent[entry];
+    for (int p = 0; p < e->npred; p++) {
+        const int ne = ep - e->eoff[p];
+        if (ne < 0 || (tix >= 0 && e->eoff[p] && atomic_load_explicit(&g_mode_of[ne], memory_order_acquire) != tix)) continue;
+        if (atomic_load_explicit(&T->done[e->pred[p]], memory_order_acquire) < (uint32_t)ne + 1) return 0;
+    }
+    return 1;
+}
+
+#define XW_MAXPEND 256
+static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix)
+{
+    const xw_table_desc *D = T->d;
+    const int h = me->slot, n = T->nlist[h];
+    int pend[XW_MAXPEND], np = 0;               /* deferred list positions, in list order */
+    for (int k = 0; k < n; k++) {
+        const xw_item *it = &T->list[h][k];
+        const xw_entry_desc *e = &D->ent[it->entry];
+        if (it->role == 1) {
+            const xw_entry_rt *r = &T->e[it->entry];
+            team_serve(&T->teams[r->team], it->wid, (uint32_t)(ep + 1) * (uint32_t)D->nent + (uint32_t)e->id + 1u);
+            continue;
+        }
+        if (np) {
+            /* ready deferred entries run in the idle time before this entry's gate, if they end before it */
+            const int64_t gate = e->root && T->H > 0 ? base + T->e[it->entry].start_ns : 0;
+            for (int q = 0; q < np;) {
+                const int pe = T->list[h][pend[q]].entry;
+                if (deps_done(T, ep, tix, pe) && xw_os_now_ns() + T->e[pe].dur_ns <= gate) {
+                    run_item(T, me, ep, base, tix, &T->list[h][pend[q]], 1);
+                    memmove(&pend[q], &pend[q + 1], sizeof(int) * (size_t)(--np - q));
+                    q = 0;
+                } else q++;
+            }
+        }
+        if (np < XW_MAXPEND && defer_wanted(T, ep, tix, it)) {
+            pend[np++] = k;
+            atomic_fetch_add_explicit(&T->ndefer, 1, memory_order_relaxed);
+            continue;
+        }
+        /* an entry that depends on a deferred one: the deferred entries before it run first (in order, blocking) */
+        for (int p = 0; p < e->npred && np; p++)
+            if (e->eoff[p] == 0)
+                for (int q = 0; q < np; q++)
+                    if (T->list[h][pend[q]].entry == e->pred[p]) {
+                        for (int x = 0; x <= q; x++) run_item(T, me, ep, base, tix, &T->list[h][pend[x]], 1);
+                        memmove(&pend[0], &pend[q + 1], sizeof(int) * (size_t)(np - q - 1));
+                        np -= q + 1;
+                        break;
+                    }
+        run_item(T, me, ep, base, tix, it, 0);
+    }
+    for (int q = 0; q < np; q++) run_item(T, me, ep, base, tix, &T->list[h][pend[q]], 1);   /* end of the list */
 }
 
 static void walk(xw_table *T, xw_walker *me)
@@ -791,6 +855,8 @@ static void shed_report(const xw_table *T, const xw_config *cfg)
                D->path, D->nodes[i].name, T->ncls[i], (unsigned long long)n[2], (unsigned long long)np,
                (unsigned long long)n[1], (unsigned long long)n[0]);
     }
+    if (cfg->defer)
+        printf("DEFER table=%s deferred_entries=%u\n", D->path, atomic_exchange_explicit(&((xw_table *)T)->ndefer, 0, memory_order_relaxed));
 }
 
 void xw_trace_print(const xw_table *T, int t)

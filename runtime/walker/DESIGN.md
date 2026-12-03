@@ -200,6 +200,19 @@ platforms keep the old default, off).
 - A table planned within the cap runs exactly as before unless reality falls behind the plan: the rules only fire on
   lateness.
 
+### 2.3b Deferral (vq-rt-gantt-hs, 2026-12-03; opt-in `--defer 1`, with shedding)
+
+A fixed-order list blocks on every entry's dependencies. When a sheddable entry (class >= 1, not a team entry) depends
+in the same epoch on an entry of another list that has not finished (the VENTUNO command table: the parser's first call
+waits on the ASR on the A78C; the ASR ran 778 ms against 529 ms planned and the NPU list stalled, shedding 11 protected
+students as stale), the walker sets it aside instead of waiting. Before each later entry of the list, a set-aside entry
+whose dependencies are done runs if its planned duration ends before that entry's gate (an idle gap); an entry that
+depends on a set-aside one first runs the set-aside entries before it, in order; the rest run at the end of the list.
+The protect rule (latest start of a later lower-class entry, computed for the planned list position) does not apply to
+a set-aside entry, which only runs in a gap that ends before the next gate; the deadline rule still does. A table whose
+dependencies are on time runs exactly as before. `DEFER table=... deferred_entries=N` follows the SHED lines.
+Host test: tests/host/test_defer.py.
+
 ### 2.4 Tables
 
 Text (Linux): MMTABLE 1/2/3, the legacy interpreter walker's format, unchanged:
