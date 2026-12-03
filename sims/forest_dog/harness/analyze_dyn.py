@@ -232,7 +232,7 @@ def main():
                 if vv != v:
                     continue
                 k_ = sum(e["success"] for e in E); n = len(E); lo, hi = wilson(k_, n); u = NPU[r] * hz / 1000.0
-                ax.errorbar([u], [k_ / n], yerr=[[k_ / n - lo], [hi - k_ / n]], fmt=mk[hz], color=col[r], ms=6, capsize=2,
+                ax.errorbar([u], [k_ / n], yerr=[[k_ / n - lo], [hi - k_ / n]], fmt=mk[hz], color=col.get(r, col[r[:2]]), ms=6, capsize=2,
                             label=f"{r} @ {hz} Hz")
             ax.set_title(f"v = {v} m/s", fontsize=9); ax.set_xlabel("NPU utilisation (plan latency x rate)")
             ax.set_xlim(0, 1.25); ax.axvline(0.91, color="k", lw=0.8, ls="--"); ax.grid(alpha=0.3)
