@@ -75,12 +75,17 @@ def main():
     ap.add_argument("--solver", default="cpsat"); ap.add_argument("--time-limit", type=int, default=600)
     ap.add_argument("--py", default="/scratch2/dima/k3_rt/venv/bin/python", help="python with the XPU-RT scheduler deps (ortools)")
     ap.add_argument("--mpc-dl-periods", type=float, default=2.0)
+    ap.add_argument("--mpc-x8-ms", type=float, default=None, help="the MPC's time on 8 X100 cores (default: the port bench, REPORT 2 A2), "
+                    "e.g. the walker's measured plan time")
     ap.add_argument("--mpc-window-periods", type=float, default=1.0, help="the MPC's deadline in the solve, in periods (1 = deadline = period, as VQ)")
     a = ap.parse_args()
     k3_devices()
     M = MODES[a.mode]; O = os.path.abspath(a.out); os.makedirs(O, exist_ok=True)
     name = f"k3loco_{a.mode}"
     P = {n: (M.get("prof") or {}).get(n, PROF[n]) for n in M["nets"]}; P["_src"] = PROF["_src"]
+    if a.mpc_x8_ms is not None:
+        P["mpc"] = json.loads(json.dumps(P["mpc"])); P["mpc"]["X"]["8"] = [a.mpc_x8_ms]
+        P["_src"] += f"; mpc on 8 X100 set to {a.mpc_x8_ms} ms (--mpc-x8-ms)"
     json.dump(P, open(f"{O}/{name}.prof.json", "w"), indent=1); json.dump(GROUPS, open(f"{O}/{name}.groups.json", "w"), indent=1)
     shutil.rmtree(f"{O}/gen", ignore_errors=True); gen(P, f"{O}/gen")
     wl = {"_comment": f"k3-rocky loco-hybrid {a.mode} (MODES_V4) on the K3, deadlines = periods", "hyperperiod_ms": M["H"],
