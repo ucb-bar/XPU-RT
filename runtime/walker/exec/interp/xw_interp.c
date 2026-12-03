@@ -259,6 +259,8 @@ static const uint8_t *in_rec(mm_model *m, size_t rb)
     const long nrec = (long)(m->insz / (int64_t)rb);
     return m->in + (size_t)(m->injob++ % nrec) * rb;
 }
+/* k3-rocky periodic serve: a live-input job (gmpc / emap / ddpm on an f32 wire) waits here for its window's grant */
+static void (*g_live_wait)(void);
 /* the glue of the interpreter's drivers (cmd_run / ddpm_job / chunk_job), same arithmetic */
 static void run_glue(mm_model *m, int id, int s)
 {
@@ -311,6 +313,11 @@ static void run_glue(mm_model *m, int id, int s)
         break;
     }
     case GL_DD_INIT:
+        if (m->type == MT_DDPM && m->wlive) {          /* k3-rocky serve: the latest record the host staged, copied into
+                                                           the job's own buffer (a later window may restage wlive) */
+            if (g_live_wait) g_live_wait();
+            if (m->wlive_set) memcpy(m->win, m->wlive, (m->nc + m->n + (size_t)m->steps * m->n) * 4);
+        }
         memcpy(m->type == MT_QDDPM ? (void *)m->qc : G->t[G->inputs[2]].data, m->win, m->nc * 4);
         memcpy(m->x, m->win + m->nc, m->n * 4);
         break;
@@ -739,7 +746,6 @@ static void gm_ih_plan(mm_model *m, const char *rec, float *nodes, float *u0)
 #endif
 /* k3-rocky periodic serve: a live-input job waits until the window holding its virtual start was granted (its inputs
  * staged); an entry can pass its gate in window k, wait on its predecessor and start in k + 1 (set by the serve) */
-static void (*g_live_wait)(void);
 static void run_gmpc(mm_model *m)
 {
 #ifdef XK_GMPC
@@ -2344,6 +2350,7 @@ static void serve_load(const char *path)
             if (m->type == MT_DDPM) {                /* one record: cond nc + x_init n + noise steps x n; out x (n) */
                 if ((int64_t)(m->nc + m->n + (size_t)m->steps * m->n) != v->win_n)
                     xws_die("serve: a ddpm wire input must be cond + x_init + steps x noise elements:", m->name);
+                if (v->f32 && !m->wlive) m->wlive = calloc((size_t)v->win_n, 4);   /* k3-rocky: live student (f32 wire) */
                 gout += (int64_t)m->n;
                 continue;
             }

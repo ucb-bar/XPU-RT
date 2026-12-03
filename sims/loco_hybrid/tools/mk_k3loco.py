@@ -18,13 +18,18 @@ without an unbounded backlog; the Gantt counts misses against the period itself.
 last instance of the one before, eoff 1). Deadlines = periods. Durations are the REPORT numbers (gates only use starts).
 --only mpc: the MPC node alone (for the gmpc form check); models: mpc1 / mpc2 / mpc3 gmpc ih (req/<cfg>.open.bin +
 .reqs.bin), map emap emap/frames_106x60.bin 101 0.04 6 (the runner's map: 4 m at 0.04, fill 6), stu ddpm (the ported
-stairs 1b fp16 student as load: stairs/pk_fp16, eval/win_2.bin sched_2.bin temb.bin)."""
+stairs 1b fp16 student as load: stairs/pk_fp16, eval/win_2.bin sched_2.bin temb.bin; with --stu ft3 the ft_T3 port,
+ft3/pk_fp16 or pk_int8, as the wire model `stu`)."""
 import argparse, os
 
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--only", default=None)
-ap.add_argument("--stu-units", type=int, default=None, help="unit count of the student ddpm model (k3ir mm --units)")
+ap.add_argument("--stu-units", type=int, default=373, help="unit count of the student ddpm model (MMMODEL stu units=; 373 for both the stairs 1b and ft_T3 ports: 2 steps of the same graph). Fewer runs a partial job")
 ap.add_argument("--emap-ms", type=float, default=3.1); ap.add_argument("--stu-ms", type=float, default=4.6)
 ap.add_argument("--epochs", type=int, default=50)
+ap.add_argument("--stu", default="stairs", choices=["stairs", "ft3"],
+                help="stairs: the ported stairs 1b student as load (recorded inputs); ft3: the runner's ft_T3 student (ft3/pk_PREC) as "
+                     "a live f32 wire model: the host sends cond | x_T | noise per tick and applies the board's chunk")
+ap.add_argument("--stu-prec", default="fp16", choices=["fp16", "int8"])
 ap.add_argument("--mpc-dl-periods", type=float, default=2.0, help="MPC entry deadline (the walker's --shed drop point) in periods")
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
@@ -91,11 +96,14 @@ for i, (name, H, pmap, mpc, pmpc) in enumerate(MODES):
     print(f"mode {i} {name}: H {H:.0f} ms, {n} entries -> {p}")
 models = [f"model {m} gmpc ih req/{c}.open.bin req/{c}.reqs.bin" for m, c in MPC_CFG.items()]
 if a.only != "mpc":
+    sd = "stairs" if a.stu == "stairs" else "ft3"
     models += ["model map emap emap/frames_106x60.bin 101 0.04 6",
-               "model stu ddpm 1 1 stairs/pk_fp16 stairs/eval/win_2.bin stairs/eval/sched_2.bin stairs/eval/temb.bin"]
+               f"model stu ddpm 1 1 {sd}/pk_{a.stu_prec} {sd}/eval/win_2.bin {sd}/eval/sched_2.bin {sd}/eval/temb.bin"]
 K, P = 6, 61 * 61                                     # hnode 5, patch 61 x 61; emap 106 x 60, n 101
 spec = [f"serve mpc in 1 req:1x{37 + P + 8 + K * 12} out 1 y:1x{K * 12 + 12} models mpc1,mpc2,mpc3 f32 any",
         f"serve map in 1 frame:1x{16 + 106 * 60} out 1 m:1x{2 * 101 * 101 + 5} models map f32"]
+if a.stu == "ft3" and a.only != "mpc":                 # cond 8 x 45 | x_T 16 x 12 | noise 2 x 16 x 12 -> final x 16 x 12 (normalised)
+    spec.append(f"serve stu in 1 rec:1x{8 * 45 + 192 + 2 * 192} out 1 x:1x192 models stu f32")
 open(os.path.join(a.out, "serve_spec.txt"), "w").write("# k3-rocky loco walker serve spec (--serve-periodic with the mode tables)\n" + "\n".join(spec) + "\n")
 open(os.path.join(a.out, "models.txt"), "w").write("# k3-rocky loco-hybrid walker models (paths relative to the run directory)\n" + "\n".join(models) + "\n")
 print("tables:", ",".join(names))
