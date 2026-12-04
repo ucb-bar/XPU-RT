@@ -226,6 +226,96 @@ def load_networks_config(json_path: str) -> tuple[dict, dict]:
 
     return networks_data, cfg
 
+
+def pin_periodic_networks(workload, periodic_net_ids, verbose=True):
+    """XPURT_HINT_PINNED: choose one core per periodic network for a pinned hint.
+
+    Each periodic network goes, whole, to the single-machine combination that the
+    non-periodic work wants least (`greedy_scheduler._nonperiodic_lane_demand`,
+    summed per machine), among the machines where its per-instance chain still
+    fits its window and its utilisation fits beside the periodic networks already
+    placed there (heaviest network first). That is the micro-ROS placement rule
+    stated as a hint: periodic work stays off the lanes the makespan needs.
+
+    Returns {op_index: allowed_combination_index} for the windowed ops of every
+    network that found a core; a network with no feasible core is left free.
+    """
+    import re
+    from greedy_scheduler import _nonperiodic_lane_demand
+    combos = workload.get_machine_combinations()
+    machines = list(workload.machines)
+    single = {c[0]: ci for ci, c in enumerate(combos) if len(c) == 1}
+    demand_c = _nonperiodic_lane_demand(workload, combos)
+    demand_m = {m: 0.0 for m in machines}
+    for ci, c in enumerate(combos):
+        for m in c:
+            demand_m[m] = demand_m.get(m, 0.0) + demand_c[ci]
+    # windowed ops per periodic network, grouped by instance (job)
+    pat = {nid: re.compile(re.escape(nid) + r"\d+$") for nid in periodic_net_ids}
+    by_net: dict = {}
+    for i, op in enumerate(workload.operations):
+        if op.max_end_t is None:
+            continue
+        jn = workload.job_names[op.job_id] if op.job_id is not None and op.job_id < len(workload.job_names) else ""
+        nid = next((n for n, r in pat.items() if isinstance(jn, str) and r.match(jn)), None)
+        if nid is None:
+            continue
+        by_net.setdefault(nid, {}).setdefault(op.job_id, []).append(i)
+    util_m = {m: 0.0 for m in machines}
+    stats = []
+    for nid, jobs in by_net.items():
+        period = None
+        cost = {}
+        for m, ci in single.items():
+            # chain cost of one instance on this machine (sum: ops of one instance run serially on one core)
+            tot, ok = 0.0, True
+            first = next(iter(jobs.values()))
+            for i in first:
+                d = float(workload.operations[i].processing_times[ci])
+                if not (d >= 0 and d < 1e5):
+                    ok = False; break
+                tot += d
+            if ok:
+                cost[m] = tot
+        ops0 = workload.operations[next(iter(jobs.values()))[0]]
+        win = float(ops0.max_end_t) - float(ops0.min_start_t or 0.0)
+        stats.append((max(cost.values()) if cost else 0.0, nid, jobs, cost, win))
+    pin = {}
+    for _, nid, jobs, cost, win in sorted(stats, key=lambda x: -x[0]):
+        # utilisation of this network on machine m = chain cost / window (window == period here)
+        cands = [m for m in cost if cost[m] <= win + 1e-9 and util_m[m] + cost[m] / max(win, 1e-12) <= 1.0]
+        if not cands:
+            if verbose:
+                print(f"  pinned hint: {nid} has no core that fits its window; left free", flush=True)
+            continue
+        m = min(cands, key=lambda m: (demand_m.get(m, 0.0), util_m[m], cost[m], m))
+        util_m[m] += cost[m] / max(win, 1e-12)
+        ci = single[m]
+        for idxs in jobs.values():
+            for i in idxs:
+                pin[i] = ci
+        if verbose:
+            print(f"  pinned hint: {nid} ({len(jobs)} instances) -> {m} (non-periodic demand "
+                  f"{demand_m.get(m, 0.0):.1f} ms, chain {cost[m]:.4f} ms / window {win:.4f} ms)", flush=True)
+    return pin
+
+
+def run_pinned(workload, pin, picker):
+    """Run `picker` with the windowed ops in `pin` restricted to their pinned
+    combination (the others priced at 1e6 ms), restoring the workload after.
+    The returned (t, alpha) is a valid schedule of the unpinned workload: it
+    only uses combinations whose durations are unchanged."""
+    saved = {}
+    try:
+        for i, ci in pin.items():
+            op = workload.operations[i]
+            saved[i] = op.processing_times
+            op.processing_times = [p if c == ci else 1e6 for c, p in enumerate(saved[i])]
+        return picker(workload)
+    finally:
+        for i, pt in saved.items():
+            workload.operations[i].processing_times = pt
+
 def schedule_iree_networks(
     networks_json_path: str = None,
     solver: str = "milp",
@@ -883,6 +973,41 @@ def schedule_iree_networks(
                         c = _DC(w); cands = []
                         _pk = (greedy_schedule, greedy_periodic_schedule, greedy_reserved_schedule,
                                decomposed_schedule, heft_schedule, heft_edf_schedule)
+                        # XPURT_HINT_PINNED=1 (opt-in; unset = unchanged): one more candidate set,
+                        # each periodic network pinned whole to one core (pin_periodic_networks),
+                        # then the pickers in XPURT_HINT_PINNED_PICKERS (default heft,heft_edf); run
+                        # before the free pickers so a deadline cannot starve it.
+                        if os.environ.get("XPURT_HINT_PINNED") == "1":
+                            _pin = pin_periodic_networks(w, periodic_net_ids)
+                            _pp = {"heft": heft_schedule, "heft_edf": heft_edf_schedule,
+                                   "greedy_reserved": greedy_reserved_schedule,
+                                   "greedy_periodic": greedy_periodic_schedule,
+                                   "greedy": greedy_schedule, "decomposed": decomposed_schedule}
+                            for _nm in os.environ.get("XPURT_HINT_PINNED_PICKERS", "heft,heft_edf").split(","):
+                                _nm = _nm.strip()
+                                if not _pin or _nm not in _pp:
+                                    continue
+                                _left = (_dl * _dl_share - _elapsed()) if _dl else None
+                                if _left is not None and _left <= 1.0:
+                                    print(f"  warm-best: hint budget spent, skipping pinned {_nm}", flush=True)
+                                    continue
+                                if _left is not None:
+                                    def _ring(*_a):
+                                        raise _PickerBudget()
+                                    _sig.signal(_sig.SIGALRM, _ring); _sig.alarm(max(1, int(_left)))
+                                try:
+                                    t_, al_ = run_pinned(w, _pin, _pp[_nm])
+                                    o, ms, _ = _ev(c, t_, al_, True)
+                                    cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_)))
+                                    print(f"  warm-best: pinned {_nm} objective={o:.4f} misses={ms} "
+                                          f"(elapsed {_elapsed():.0f} s)", flush=True)
+                                except _PickerBudget:
+                                    print(f"  warm-best: pinned {_nm} stopped at the hint budget", flush=True)
+                                except Exception as _e:
+                                    print(f"  warm-best: pinned {_nm} failed: {_e}", flush=True)
+                                finally:
+                                    if _left is not None:
+                                        _sig.alarm(0)
                         if _dl:
                             # Under a deadline, cheapest first (the decoder pickers are ~10x
                             # faster than the greedy loop at 75k ops); ranking is unchanged
