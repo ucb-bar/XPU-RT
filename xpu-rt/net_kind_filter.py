@@ -4,7 +4,8 @@
 
 e.g. "ctrl:cpu_e/4" or "student:cpu_e/2,4". H9p-l: "@<cores>" (core indices within the kind, e.g.
 "seg:cpu_p/1@2" or "ctrl:cpu_p/2@0,1") also pins the core group: only the group of exactly those cores is kept (team
-pinning). For each named network, every option
+pinning). H9p-m: "<net>:!<kind>@<cores>" EXCLUDES every core group of that kind containing any of those cores
+(e.g. "seg:!cpu_p@0,1"); a network with only exclusion entries keeps every other option. For each named network, every option
 (core group) of its dispatches whose kind is not <kind>, or whose width is not
 in <widths> (when given), is priced out (codegen_contract.PRICED_OUT_MS) before
 solving, the same way XPURT_SHARD_ONLY_NETS and the codegen contract remove
@@ -31,6 +32,17 @@ def parse(text: str | None) -> dict[str, list[tuple]]:
         if ":" not in part:
             raise SystemExit(f"{ENV}: entry {part!r} is not <net>:<kind>[/<widths>]")
         net, rest = (s.strip() for s in part.split(":", 1))
+        if rest.startswith("!"):                     # H9p-m exclusion: !<kind>@<cores>
+            kind, at, cs = rest[1:].partition("@")
+            kind = kind.strip().lower()
+            try:
+                cores = frozenset(int(c) for c in cs.split(",") if c.strip())
+            except ValueError:
+                raise SystemExit(f"{ENV}: cores in {part!r} must be integers")
+            if not net or not kind or not at or not cores:
+                raise SystemExit(f"{ENV}: exclusion entry {part!r} is not <net>:!<kind>@<cores>")
+            out.setdefault(net, []).append(("!", kind, cores))
+            continue
         rest, at, cs = rest.partition("@")
         kind, _, ws = rest.partition("/")
         kind = kind.strip().lower()
@@ -81,8 +93,12 @@ def allowed_combos(spec, combos) -> list[int]:
     for k, c in enumerate(combos):
         kind = machine_type_prefix(c[0]).lower()
         idx = frozenset(int(m.split("#")[1]) for m in c if "#" in m)
-        if any(e[0] == kind and (e[1] is None or len(c) in e[1]) and (len(e) < 3 or idx == e[2]) for e in spec):
-            keep.append(k)
+        pos = [e for e in spec if e[0] != "!"]
+        if pos and not any(e[0] == kind and (e[1] is None or len(c) in e[1]) and (len(e) < 3 or idx == e[2]) for e in pos):
+            continue
+        if any(e[0] == "!" and e[1] == kind and idx & e[2] for e in spec):   # H9p-m exclusions
+            continue
+        keep.append(k)
     return keep
 
 
