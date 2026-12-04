@@ -148,6 +148,8 @@ class Model:
     def margin_of(self, net):
         """the checker's end margin for this network (pair_factors.check: the student needs stu_margin before its
         window end); 0 without a factor table"""
+        if self.table and net.startswith("sup"):          # k1-optab t9: support planned early, see pair_factors.check
+            return float(os.environ.get("XPURT_PAIR_SUP_MARGIN_MS", "0"))
         return self.stu_margin if (self.table and net.startswith("stu")) else 0.0
 
     def release(self, net, k):

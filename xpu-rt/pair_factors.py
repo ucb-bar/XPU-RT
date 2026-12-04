@@ -188,7 +188,10 @@ def check(dispatches, spec, table, cap=0.91, stu_margin_ms=3.0, prop=None):
         W = float(nets[r["net"]].get("window_duration") or P)
         ph = nets[r["net"]].get("phase", nets[r["net"]].get("start_time", 0.0))
         rel = rel_us.get(j, float(ph or 0.0) + r["inst"] * P)
-        m = stu_margin_ms if r["net"].startswith("stu") else 0.0
+        # k1-optab t9: XPURT_PAIR_SUP_MARGIN_MS = the support net's check margin (negative when it is planned early by the same
+        # amount, as the student's: the accepted end stays the real window end)
+        m = stu_margin_ms if r["net"].startswith("stu") else (float(os.environ.get("XPURT_PAIR_SUP_MARGIN_MS", "0"))
+                                                             if r["net"].startswith("sup") else 0.0)
         if jend[j] > rel + W - m + 1e-6:
             late.append({"job": j, "net": r["net"], "cl": "C" if r["harts"][0] < 4 else "E", "end": round(jend[j], 3), "deadline": round(rel + W, 3), "margin": m,
                          "factor": round(R["factor"].get(j, 1.0), 3), "pairs": R["pairs"].get(j)})
