@@ -40,7 +40,8 @@ def _hart(m):
 
 
 def _net_of(job, names):
-    return next((n for n in names if job.startswith(n) and job[len(n):].isdigit()), None)
+    # a one-shot (aperiodic H14 outer) job is named by its network alone (e.g. "det"): it is that network's instance 0
+    return next((n for n in names if job.startswith(n) and (job[len(n):].isdigit() or job == n)), None)
 
 
 def factor(table, victim, same, other, key="factor"):
