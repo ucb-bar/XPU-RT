@@ -37,6 +37,7 @@ Configuration (environment):
   XPURT_HEUR_INTERLEAVE set: the SUBW-subsolver portfolio interleaved on one thread (deterministic)
   XPURT_HEUR_REPAIR     co-run repair: best pair-late structures re-timed per round (default 4; 0 = off)
   XPURT_HEUR_REPAIR_ROUNDS  repair rounds (default 2)
+  XPURT_HEUR_PORTFOLIO  JSON list of subsolve settings tried per structure (see settings())
   XPURT_HEUR_SATP       JSON dict of extra CP-SAT parameters for the subsolves (e.g. {"search_branching": 5})
 """
 from __future__ import annotations
@@ -76,7 +77,21 @@ class Model:
         self.capH = P.cap * P.H
         self.harts = [frozenset(A._hart(m) for m in cb) for cb in c.combos]
         self.width = [len(h) for h in self.harts]
-        self.clu = ["C" if max(h) < 4 else "E" if min(h) >= 4 else "X" for h in self.harts]
+        self.NH = P.n_harts
+        # clusters from the data: the widest teams that are not the all-hart team, made disjoint (K1: 0123 | 4567;
+        # K3 device model: X100 0-7 | A100 8-15); a team inside one cluster is that cluster's, else cross-cluster "X"
+        allh = frozenset(range(self.NH))
+        wide = sorted({h for h in self.harts if h != allh}, key=lambda h: (-len(h), sorted(h)))
+        self.clusters = []
+        for h in wide:
+            if not any(h & c_ for c_ in self.clusters):
+                self.clusters.append(h)
+        for x in range(self.NH):                      # a hart in no team of its own cluster: its own cluster
+            if not any(x in c_ for c_ in self.clusters):
+                self.clusters.append(frozenset([x]))
+        self.cl_of = {x: i for i, c_ in enumerate(self.clusters) for x in c_}
+        self.clu = [self.cl_of[min(h)] if len({self.cl_of[x] for x in h}) == 1 else "X" for h in self.harts]
+        self.csize = max(len(c_) for c_ in self.clusters)
         self.table = table
         self.stu_margin = float(_env("XPURT_PAIR_STU_MARGIN_MS", "3")) if table else 0.0
         self.nets = collections.OrderedDict()
@@ -92,9 +107,12 @@ class Model:
             singles = [dur[k] for k in ok if self.width[k] == 1]
             if n >= FEW and singles and min(singles) <= FILL_FRAC * W:
                 kind = "filler"
-            elif n >= FEW:
+            elif n >= FEW and any(self.clu[k] != "X" and self.width[k] < len(self.clusters[self.clu[k]])
+                                  and dur[k] <= W + 1e-9 for k in ok):
                 kind = "fast"
             else:
+                # few instances, or a periodic network that needs a whole cluster (or more) to fit its window: its
+                # instances are blocks on the timeline (rule R1)
                 kind = "long"
             self.nets[net] = {"insts": dict(insts), "ng": len(ops), "dur": dur, "period": per, "W": W, "n": n,
                               "kind": kind, "margin": self.margin_of(net)}
@@ -149,8 +167,8 @@ def bounds(M):
             out.append(f"{net}: no team fits its window ({min(d['dur'].values()):.1f} > {d['W']:g} ms)")
             continue
         tot += d["n"] * min(fits)
-    if tot > 8 * M.capH + 1e-6:
-        out.append(f"window-aware hart time {tot:.0f} ms > 8 x cap x H = {8 * M.capH:.0f} ms")
+    if tot > M.NH * M.capH + 1e-6:
+        out.append(f"window-aware hart time {tot:.0f} ms > {M.NH} x cap x H = {M.NH * M.capH:.0f} ms")
     return out
 
 
@@ -158,12 +176,12 @@ def bounds(M):
 class Timeline:
     """per-hart busy intervals of long jobs and migrated fast instances (fast home teams are reserved separately)"""
 
-    def __init__(self, H):
-        self.H = H
-        self.busy = {h: [] for h in range(8)}          # sorted (s, e, tag)
+    def __init__(self, H, NH=8):
+        self.H, self.NH = H, NH
+        self.busy = {h: [] for h in range(NH)}         # sorted (s, e, tag)
 
     def copy(self):
-        t = Timeline(self.H)
+        t = Timeline(self.H, self.NH)
         t.busy = {h: list(v) for h, v in self.busy.items()}
         return t
 
@@ -208,7 +226,7 @@ class Search:
         M, d = self.M, self.M.nets[net]
         out = []
         for k, du in d["dur"].items():
-            if M.clu[k] == "X" or M.width[k] > 3:
+            if M.clu[k] == "X" or M.width[k] >= len(M.clusters[M.clu[k]]):     # never a whole cluster
                 continue
             if du * M.nets[net].get("f_alone", 1.0) > d["W"] - d["margin"] + 1e-9:
                 continue
@@ -232,7 +250,7 @@ class Search:
 
     def long_options(self, net):
         M, d = self.M, self.M.nets[net]
-        out = [k for k, du in d["dur"].items() if M.clu[k] != "X" and M.width[k] <= 4 and du <= d["W"] + 1e-9]
+        out = [k for k, du in d["dur"].items() if M.clu[k] != "X" and du <= d["W"] + 1e-9]     # at most one cluster
         # cheapest hart time first (narrow dedicated runs, rule R1), then speed
         return sorted(out, key=lambda k: (d["dur"][k] * M.width[k], d["dur"][k], M.tname(k)))
 
@@ -289,7 +307,7 @@ class Search:
                 break
             fast = {f: {"home": h, "mig": mg} for f, (h, mg) in zip(M.fast, cb)}
             before = len(self.leaves)
-            self._dfs(0, fast, Timeline(M.H), {}, {}, per + before)
+            self._dfs(0, fast, Timeline(M.H, M.NH), {}, {}, per + before)
         return self.leaves
 
     def _place_block(self, tl, fast, hit, harts, mig_h, s0, du, hi):
@@ -356,7 +374,11 @@ class Search:
         for fr, lag in M.preds.get(net, []):
             if fr in M.nets and M.nets[fr]["kind"] == "long" and k - lag >= 0 and (fr, k - lag) in place:
                 s0 = max(s0, place[(fr, k - lag)][2])
-        for T in self.long_options(net):
+        opts = self.long_options(net)
+        prev = [place[(net, kk)][0] for kk in range(k - 1, -1, -1) if (net, kk) in place][:1]
+        if prev:                                    # rule R5: an instance first tries its network's previous team
+            opts = prev + [T for T in opts if T != prev[0]]
+        for T in opts:
             du = d["dur"][T]
             harts = M.harts[T]
             hi = dl - self.slack * d["W"]
@@ -464,7 +486,7 @@ def finish(M, fast, tl, place, disp):
             for h in M.harts[T]:
                 load[h] += d["dur"][T]
         over[f] = (T, ks)
-    if any(load[h] > capH + 1e-6 for h in range(8)):
+    if any(load[h] > capH + 1e-6 for h in range(M.NH)):
         return None
     # co-run factors (only with a table): fast instances at release, long jobs at their block
     worst = {}
@@ -480,7 +502,7 @@ def finish(M, fast, tl, place, disp):
                 spans.append((f, r, r + d["dur"][T], M.harts[T]))
 
         def corun(net, s, e, harts):
-            cl = set(range(4)) if min(harts) < 4 else set(range(4, 8))
+            cl = set(M.clusters[M.cl_of[min(harts)]])
             same, other = set(), set()
             for n2, a, b, h2 in spans:
                 if n2 == net or h2 & harts:
@@ -510,7 +532,7 @@ def finish(M, fast, tl, place, disp):
     fill = alloc_fillers(M, tl, place, finst, load)
     if fill is None:
         return None
-    maxload = max(load[h] for h in range(8)) / H
+    maxload = max(load[h] for h in range(M.NH)) / H
     incons = sum(1 for n in M.long if len({M.tname(T) for (n2, _), (T, _, _) in place.items() if n2 == n}) > 1)
     tot = sum(load.values())
     nmig = sum(len(v) for v in disp.values())
@@ -672,7 +694,19 @@ def to_proposal(M, leaf):
 _BASE = {}
 
 
-def _payload(P, allowed, window, det):
+def settings(det=None):
+    """the subsolve setting list: XPURT_HEUR_PORTFOLIO (JSON list of {"det", "subw", "interleave", "satp"}; a structure
+    passes when any setting's table passes, the first passing setting in list order is kept) or the single setting of
+    XPURT_HEUR_DET / _SUBW / _INTERLEAVE / _SATP"""
+    pf = _env("XPURT_HEUR_PORTFOLIO")
+    if pf:
+        return json.loads(pf)
+    return [{"det": float(det if det is not None else _env("XPURT_HEUR_DET", "5")),
+             "subw": int(_env("XPURT_HEUR_SUBW", "1")), "interleave": bool(_env("XPURT_HEUR_INTERLEAVE")),
+             "satp": json.loads(_env("XPURT_HEUR_SATP")) if _env("XPURT_HEUR_SATP") else None}]
+
+
+def _payload(P, allowed, window, st):
     from cpsat_scheduler import build_payload
     key = id(P)
     if key not in _BASE:
@@ -680,16 +714,17 @@ def _payload(P, allowed, window, det):
         _BASE.clear()
         _BASE[key] = m
     m = dict(_BASE[key])
+    det = float(st.get("det", 5))
     m.update(allowed=allowed, window=window, H=int(round(P.H * SCALE)),
              job_last=[J["ops"][-1] for J in P.jobs.values()],
              cap_us=int(P.cap * P.H * SCALE) if any(len(a) > 1 for a in allowed) else None,
-             workers=int(_env("XPURT_HEUR_SUBW", "1")), random_seed=0, det_time=float(det),
-             time_limit=float(det) * 6 + 30)
-    if _env("XPURT_HEUR_INTERLEAVE"):
-        # the multi-subsolver portfolio interleaved deterministically on one thread (XPURT_HEUR_SUBW subsolvers)
+             workers=int(st.get("subw", 1)), random_seed=0, det_time=det, time_limit=det * 6 + 30)
+    if st.get("interleave"):
+        # deterministic multi-subsolver search: `subw` subsolvers interleaved in fixed batches (CP-SAT
+        # interleave_search; it uses up to `subw` threads, the result does not depend on their timing)
         m["interleave"] = True
-    if _env("XPURT_HEUR_SATP"):
-        m["sat_params"] = json.loads(_env("XPURT_HEUR_SATP"))
+    if st.get("satp"):
+        m["sat_params"] = st["satp"]
     return m
 
 
@@ -701,47 +736,66 @@ def _run_sub(args):
 
 
 def evaluate(P, props, det, batch, stop_on_ok=True, log=None):
-    """subsolve + check a list of proposals in fixed-order batches; -> list of result dicts (in order)"""
+    """subsolve + check a list of proposals in fixed-order batches, each proposal under every subsolve setting of
+    settings(); -> list of result dicts (in proposal order; per proposal the first passing setting, else the lowest
+    score). `batch` = subsolves run at once."""
     from cpsat_scheduler import cpsat_available
     py = cpsat_available()
+    S = settings(det)
+    per = max(1, batch // len(S))
     res = []
     with tempfile.TemporaryDirectory() as td:
-        for b0 in range(0, len(props), batch):
-            chunk = props[b0:b0 + batch]
+        for b0 in range(0, len(props), per):
+            chunk = props[b0:b0 + per]
             jobs = []
             for j, prop in enumerate(chunk):
                 allowed, window, errs, warns = A.validate(P, prop)
-                r = {"idx": b0 + j, "prop": prop, "errs": errs, "warns": warns}
+                r = {"idx": b0 + j, "prop": prop, "errs": errs, "warns": warns, "subs": []}
                 res.append(r)
                 if errs:
                     if log:
                         log(f"  heur cand {b0 + j}: invalid ({'; '.join(errs)[:200]})")
                     continue
-                a, o = os.path.join(td, f"m{b0 + j}.json"), os.path.join(td, f"s{b0 + j}.json")
-                json.dump(_payload(P, allowed, window, det), open(a, "w"))
-                jobs.append((r, (py, a, o)))
-            with concurrent.futures.ThreadPoolExecutor(max_workers=batch) as ex:
-                outs = list(ex.map(_run_sub, [x for _, x in jobs]))
-            for (r, (_, a, o)), (rc, wall) in zip(jobs, outs):
-                r["sub_wall"] = round(wall, 2)
+                for si, st in enumerate(S):
+                    a, o = os.path.join(td, f"m{b0 + j}_{si}.json"), os.path.join(td, f"s{b0 + j}_{si}.json")
+                    json.dump(_payload(P, allowed, window, st), open(a, "w"))
+                    jobs.append((r, si, (py, a, o)))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, batch)) as ex:
+                outs = list(ex.map(_run_sub, [x for _, _, x in jobs]))
+            for (r, si, (_, a, o)), (rc, wall) in zip(jobs, outs):
+                q = {"setting": si, "wall": round(wall, 2)}
+                r["subs"].append(q)
                 if rc != 0 or not os.path.exists(o):
-                    r["errs"] = [f"subsolve rc={rc}"]
+                    q["err"] = f"subsolve rc={rc}"
                     if log:
-                        log(f"  heur cand {r['idx']}: subsolve failed rc={rc}")
+                        log(f"  heur cand {r['idx']}/s{si}: subsolve failed rc={rc}")
                     continue
                 sub = json.load(open(o))
-                r["sub_status"] = sub["status"]
+                q["status"] = sub["status"]
                 if sub.get("start") is None:
                     if log:
-                        log(f"  heur cand {r['idx']}: {sub['status']} {wall:.1f}s (no schedule)")
+                        log(f"  heur cand {r['idx']}/s{si}: {sub['status']} {wall:.1f}s (no schedule)")
                     continue
                 t = np.asarray(sub["start"], dtype=float) / SCALE
                 chk = A.check(P, t, sub["combo"])
-                r.update(t=t, combo=list(sub["combo"]), chk=chk, score=chk["score"], ok=chk["ok"])
+                q.update(t=t, combo=list(sub["combo"]), chk=chk, score=chk["score"], ok=chk["ok"])
                 if log:
-                    log(f"  heur cand {r['idx']}: {sub['status']} {wall:.1f}s score={chk['score']:.1f} "
+                    log(f"  heur cand {r['idx']}/s{si}: {sub['status']} {wall:.1f}s score={chk['score']:.1f} "
                         f"max_util={chk['max_util']:.3f} ok={chk['ok']}"
                         + (f" pair_late={chk['pair']['n_late']}" if 'pair' in chk else ""))
+            for r in res[len(res) - len(chunk):]:
+                got = [q for q in r["subs"] if q.get("chk")]
+                r["sub_wall"] = round(sum(q["wall"] for q in r["subs"]), 2)
+                r["sub_status"] = "/".join(str(q.get("status")) for q in r["subs"])
+                if not got:
+                    if not r["errs"] and r["subs"] and all(q.get("err") for q in r["subs"]):
+                        r["errs"] = [r["subs"][0]["err"]]
+                    continue
+                q = next((q for q in got if q["ok"]), None) or min(got, key=lambda q: (q["score"], q["setting"]))
+                r.update(t=q["t"], combo=q["combo"], chk=q["chk"], score=q["score"], ok=q["ok"], setting=q["setting"])
+                for q in r["subs"]:
+                    for k in ("t", "combo", "chk"):
+                        q.pop(k, None)
             if stop_on_ok and any(r.get("ok") for r in res):
                 break
     return res
@@ -825,7 +879,7 @@ def heur_solve(P, step_name=""):
     rec["n_eval"] = len(res)
     rec["evals"] = [{"idx": r["idx"], "status": r.get("sub_status"), "ok": r.get("ok"), "score": r.get("score"),
                      "max_util": (r.get("chk") or {}).get("max_util"), "errs": r["errs"][:3],
-                     "wall": r.get("sub_wall"), "notes": r["prop"]["notes"][:300]} for r in res]
+                     "wall": r.get("sub_wall"), "setting": r.get("setting"), "subs": r.get("subs"), "notes": r["prop"]["notes"][:300]} for r in res]
     good = [r for r in res if r.get("ok")]
     scored = [r for r in res if r.get("chk")]
     best = None

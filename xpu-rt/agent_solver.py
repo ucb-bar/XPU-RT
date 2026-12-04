@@ -91,13 +91,33 @@ def _sha(s):
 
 
 # ------------------------------------------------------------------------------------------------ problem
+# machine numbering: every machine kind of the spec's hardware.machines gets a block of consecutive numbers, cpu_p
+# first, then cpu_e, then the other kinds in the spec's order (K1 4 + 4: CPU_P#i -> i, CPU_E#i -> 4 + i, unchanged;
+# K3 device model 8 + 8; accelerator kinds such as htp / gpu follow). Set by Problem().
+_NP, _NH = 4, 8
+_OFF = {"CPU_P": 0, "CPU_E": 4}
+
+
+def _set_machines(mach):
+    global _NP, _NH, _OFF
+    kinds = sorted(mach, key=lambda k: (k.lower() != "cpu_p", k.lower() != "cpu_e", list(mach).index(k)))
+    off, o = {}, 0
+    for k in kinds:
+        off[k.upper()] = o
+        o += int(mach[k])
+    _OFF, _NH = off, o
+    _NP = off.get("CPU_E", int(mach.get("cpu_p", 4)))
+
+
 def _hart(m):
     k, i = str(m).split("#")
-    return int(i) + (0 if k == "CPU_P" else 4)
+    return int(i) + _OFF.get(k.upper(), _NP)
 
 
 def _team_name(combo):
-    return "".join(str(h) for h in sorted(_hart(m) for m in combo))
+    hs = sorted(_hart(m) for m in combo)
+    # more than 10 harts: '.'-separated names ("8.9.10.11"), single digits concatenated otherwise ("0123")
+    return (".".join if _NH > 10 else "".join)(str(h) for h in hs)
 
 
 class Problem:
@@ -107,6 +127,8 @@ class Problem:
         from schedule_decoder import DecoderContext
         self.w, self.spec = workload, spec
         self.ctx = c = DecoderContext(workload)
+        _set_machines((spec.get("hardware") or {}).get("machines") or {"cpu_p": 4, "cpu_e": 4})
+        self.n_harts = _NH
         self.H = float(spec["hyperperiod_ms"])
         caps = ((spec.get("hardware") or {}).get("util_cap")) or {}
         self.cap = float(_env("XPURT_AGENT_CAP", max(caps.values()) if isinstance(caps, dict) and caps else 0.91))
@@ -189,8 +211,8 @@ class Problem:
         ht = 0.0
         for jn, J in self.jobs.items():
             ht += sum(min(c.dur[i, k] * len(c.combos[k]) for k in self.usable[i]) for i in J["ops"])
-        L.append(f"HART-TIME LOWER BOUND: cheapest-team hart-time {ht:.0f} ms of {8 * self.cap * self.H:.0f} ms "
-                 f"under the cap on 8 harts ({ht / (8 * self.H):.3f} of 8 x H).")
+        L.append(f"HART-TIME LOWER BOUND: cheapest-team hart-time {ht:.0f} ms of {_NH * self.cap * self.H:.0f} ms "
+                 f"under the cap on {_NH} harts ({ht / (_NH * self.H):.3f} of {_NH} x H).")
         pf = _pair_table()
         if pf:
             L.append("MEASURED CO-RUN FACTORS (p95 board / planned; victim | co-runner on the same cluster; informative, "
@@ -475,7 +497,7 @@ def check(P, t, combo):
             p = end.get((ed["from"], k - lag))
             if p is None or s < p[1] - EPS:
                 viol.append(f"edge {ed['from']}{k - lag} -> {n}{k}: starts {s:.2f} before the producer ends")
-    util = {h: sum(e - s for s, e, _ in busy.get(h, [])) / P.H for h in range(8)}
+    util = {h: sum(e - s for s, e, _ in busy.get(h, [])) / P.H for h in range(_NH)}
     over = {h: (u - P.cap) * P.H for h, u in util.items() if u > P.cap + 1e-9}
     nm = util_cap.planned_misses(D, P.spec)
     out = {"ok": not viol and not late and not over and nm == 0, "violations": viol, "late": late,
@@ -508,7 +530,7 @@ def gantt_text(P, t, combo, min_ms=15.0, gap_ms=60.0):
         for m in c.combos[k]:
             rows[_hart(m)].append((float(t[i]), float(t[i] + c.dur[i, k]), i, P.teams[k]))
     L = []
-    for h in range(8):
+    for h in range(_NH):
         R = sorted(rows.get(h, []))
         segs, small = [], collections.Counter()
         for s, e, i, tm in R:
