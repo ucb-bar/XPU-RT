@@ -13,6 +13,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 int (*xw_nunits_fn)(int model);   /* (suite-ports) set by the executor: units of a model (table U1 -1) */
 
 #ifndef XW_TLS
@@ -674,8 +675,334 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
     }
 }
 
+/* ---- slip-ahead (hw-suite H26 (c) xsa; opt-in XW_SLIP_AHEAD=1, off by default: walk_epoch above is the default path) ----
+ * A hard periodic entry (node period < hyper_ms) whose gate (base + start) has passed and whose preds are done may run on a
+ * lane before the non-periodic items that precede it in that lane's list and have not started (no preemption: decisions
+ * only at item boundaries). A lane's candidate is its first not-run periodic item P with only non-periodic, not-started
+ * items before it. A team entry starts when all its lanes are at a boundary: P commits (under one lock) when every other
+ * lane of P is idle at a boundary with candidate P; a lane keeps holding while each other lane of P is either that or busy
+ * inside an item, and otherwise continues in order (an idle lane with another candidate may need the held items).
+ * In-order starts mark the entry started under the same lock, so a commit and a team open cannot race; a lane whose
+ * range before P holds a started item serves that item first. Pred / session / gate waits poll (XW_SLIP_POLL_US, 50 us)
+ * with the slip check in between. Every out-of-order run is logged (XWSLIP lines after the RESULT line). Not with
+ * shedding, mode runs or inline single-walker builds. */
+typedef struct { int32_t ep, entry, skipped, nskip; int64_t t; } xw_slip;
+typedef struct {
+    uint8_t *per;                       /* per node: hard periodic */
+    _Atomic uint32_t *started;          /* per entry: epoch + 1 once its master started it or a slip committed it */
+    uint8_t *ran[XW_MAXW];              /* per walker slot: list items run in the current epoch (written under g_sa_lk) */
+    xw_slip *slip[XW_MAXW];
+    int nslip[XW_MAXW], capslip[XW_MAXW];
+} xw_sa_tab;
+static int g_sa;                        /* slip-ahead on (XW_SLIP_AHEAD) */
+static int64_t g_sa_poll_ns = 50000;
+static xw_sa_tab *g_sat;                /* per table index */
+static _Atomic uint32_t g_sa_lk;       /* 0 free, 1 held, 2 held + waiters (futex: FIFO walkers may share a CPU) */
+/* per walker slot, written under g_sa_lk */
+static const xw_table *g_sa_tab[XW_MAXW];   /* table of the slot's current epoch */
+static uint32_t g_sa_ev[XW_MAXW];       /* epoch + 1 of the slot's current epoch */
+static int g_sa_k[XW_MAXW];             /* first not-run item of that epoch */
+static int g_sa_busy[XW_MAXW];          /* inside an item */
+
+static void sa_lock(void)
+{
+    uint32_t c = 0;
+    for (int i = 0; i < 64; i++) {
+        c = 0;
+        if (atomic_compare_exchange_strong_explicit(&g_sa_lk, &c, 1, memory_order_acquire, memory_order_relaxed)) return;
+        xw_os_relax();
+    }
+    if (c != 2) c = atomic_exchange_explicit(&g_sa_lk, 2, memory_order_acquire);
+    while (c != 0) {
+        xw_os_wait32(&g_sa_lk, 2, 1000000);
+        c = atomic_exchange_explicit(&g_sa_lk, 2, memory_order_acquire);
+    }
+}
+static void sa_unlock(void)
+{
+    if (atomic_fetch_sub_explicit(&g_sa_lk, 1, memory_order_release) != 1) {
+        atomic_store_explicit(&g_sa_lk, 0, memory_order_release);
+        xw_os_wake32(&g_sa_lk);
+    }
+}
+static int sa_slot(const xw_table_desc *D, const xw_entry_desc *e, int c)
+{
+    return D->nodes[e->node].lane ? XW_LANE0 + e->cpus[c] : e->cpus[c];
+}
+static XW_TLS uint64_t t_sa_wk;          /* walker slots to wake once the lock is released */
+static void sa_wake(int s) { t_sa_wk |= 1ull << s; }
+static void sa_unlock_wake(void)
+{
+    uint64_t m = t_sa_wk;
+    t_sa_wk = 0;
+    sa_unlock();
+    while (m) {
+        const int s = __builtin_ctzll(m);
+        m &= m - 1;
+        atomic_fetch_add_explicit(&g_w[s].wword, 1, memory_order_seq_cst);
+        xw_os_wake32(&g_w[s].wword);
+    }
+}
+static int sa_preds_done(const xw_table *T, const xw_entry_desc *e, int ep)
+{
+    for (int p = 0; p < e->npred; p++) {
+        const int ne = ep - e->eoff[p];
+        if (ne >= 0 && atomic_load_explicit(&T->done[e->pred[p]], memory_order_acquire) < (uint32_t)ne + 1) return 0;
+    }
+    return 1;
+}
+/* first not-run periodic item j >= k of lane h with only non-periodic, not-started items before it in [k, j); -1 */
+static int sa_cand(const xw_table *T, const xw_sa_tab *S, int h, int k, const uint8_t *ran, uint32_t v)
+{
+    const xw_table_desc *D = T->d;
+    for (int j = k; j < T->nlist[h]; j++) {
+        if (ran[j]) continue;
+        const int e = T->list[h][j].entry;
+        if (S->per[D->ent[e].node]) return j;
+        if (atomic_load_explicit(&S->started[e], memory_order_acquire) == v) return -1;
+    }
+    return -1;
+}
+enum { SA_NONE, SA_HOLD, SA_RUN };
+/* under g_sa_lk */
+static int sa_eval(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int64_t base, int k, const uint8_t *ran, int *jout)
+{
+    const xw_table_desc *D = T->d;
+    const int h = me->slot;
+    const uint32_t v = (uint32_t)ep + 1;
+    const int j = atomic_load_explicit(&g_stop, memory_order_relaxed) ? -1 : sa_cand(T, S, h, k, ran, v);
+    if (j < 0) return SA_NONE;
+    const xw_item *it = &T->list[h][j];
+    const xw_entry_desc *e = &D->ent[it->entry];
+    if (atomic_load_explicit(&S->started[e->id], memory_order_acquire) == v) { *jout = j; return SA_RUN; }
+    if (!sa_preds_done(T, e, ep) || (e->root && T->H > 0 && xw_os_now_ns() < base + T->e[e->id].start_ns)) return SA_NONE;
+    if (j == k && it->role == 0) return SA_NONE;   /* in order: the master starts its next item as soon as it is ready */
+    int all = 1, hold = 1;
+    for (int c = 0; c < e->ncpu; c++) {
+        const int s = sa_slot(D, e, c);
+        if (s == h) continue;
+        if (g_sa_busy[s]) { all = 0; continue; }
+        if (g_sa_tab[s] == T && g_sa_ev[s] == v) {
+            const int js = sa_cand(T, S, s, g_sa_k[s], S->ran[s], v);
+            if (js >= 0 && T->list[s][js].entry == e->id) continue;
+        }
+        all = hold = 0;
+    }
+    if (all) {
+        atomic_store_explicit(&S->started[e->id], v, memory_order_release);
+        for (int c = 0; c < e->ncpu; c++) {
+            const int s = sa_slot(D, e, c);
+            if (s != h) sa_wake(s);
+        }
+        *jout = j;
+        return SA_RUN;
+    }
+    if (hold) return SA_HOLD;
+#ifdef XW_SA_DEBUG
+    fprintf(stderr, "SADBG ep %d lane %d k %d P %d withdraw:", ep, h, k, e->id);
+    for (int c = 0; c < e->ncpu; c++) { const int s = sa_slot(D, e, c); fprintf(stderr, " [%d b%d ev%u k%d]", s, g_sa_busy[s], g_sa_ev[s], g_sa_k[s]); }
+    fprintf(stderr, "\n");
+#endif
+    return SA_NONE;
+}
+/* the master's dispatch of one item (walk_epoch's body after the gate, without shedding) */
+static void sa_master(xw_table *T, xw_walker *me, int k, int ep, int64_t st)
+{
+    const xw_table_desc *D = T->d;
+    const xw_item *it = &T->list[me->slot][k];
+    const xw_entry_desc *e = &D->ent[it->entry];
+    const xw_entry_rt *r = &T->e[it->entry];
+    xw_team *tm = r->team >= 0 ? &T->teams[r->team] : NULL;
+    const uint32_t v = (uint32_t)ep + 1;
+    const uint32_t tok = (uint32_t)(ep + 1) * (uint32_t)D->nent + (uint32_t)e->id + 1u;
+    int status = 0;
+    if (atomic_load_explicit(&g_stop, memory_order_relaxed)) status = 3;
+    else if (atomic_load_explicit(&T->drop[e->job], memory_order_acquire) == v) status = 1;
+    if (status) {
+        if (tm) team_open(tm, tok, 1);
+        const int64_t en = xw_os_now_ns();
+        publish(T, e->id, v);
+        record(T, me, e->id, ep, st, en, status);
+        return;
+    }
+    if (tm) {
+        team_open(tm, tok, 0);
+        t_team = tm;
+    }
+    const xw_call call = {r->model, r->kind, r->impl, e->u0, e->u1, e->id, e->node, e->inst, e->group,
+                          e->job, ep, tm ? tm : &me->solo};
+    g_ex->run(g_ex->ctx, &call);
+    if (tm) {
+        t_team = &me->solo;
+        team_close(tm, tok);
+    }
+    const int64_t en = xw_os_now_ns();
+    publish(T, e->id, v);
+    record(T, me, e->id, ep, st, en, 0);
+}
+static void sa_poll_wait(xw_table *T, xw_walker *me, int pe, int ep, int64_t until)
+{   /* sleep on the walker's wait word until woken, `until` or the poll period; pe >= 0: register for that entry's done */
+    const int64_t now = xw_os_now_ns();
+    int64_t to = g_sa_poll_ns;
+    if (until > 0 && until - now < to) to = until - now;
+    if (to <= 0) return;
+    const uint32_t w = atomic_load_explicit(&me->wword, memory_order_seq_cst);
+    if (pe >= 0) {
+        atomic_fetch_or_explicit(&T->wmask[pe], 1ull << me->slot, memory_order_seq_cst);
+        if (atomic_load_explicit(&T->done[pe], memory_order_seq_cst) < (uint32_t)ep + 1) { fx_wait(&me->wword, w, to); me->cnt.futex_waits++; }
+        atomic_fetch_and_explicit(&T->wmask[pe], ~(1ull << me->slot), memory_order_seq_cst);
+    } else {
+        fx_wait(&me->wword, w, to);
+        me->cnt.futex_waits++;
+    }
+}
+static void walk_epoch_sa(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int64_t base)
+{
+    const xw_table_desc *D = T->d;
+    const int h = me->slot, n = T->nlist[h];
+    const int64_t H = T->H;
+    const int64_t margin = G->gate_margin_ns > xw_os_sleep_slack_ns() ? G->gate_margin_ns : xw_os_sleep_slack_ns();
+    const uint32_t v = (uint32_t)ep + 1;
+    uint8_t *ran = S->ran[h];
+    int k = 0;
+    sa_lock();
+    if (n) memset(ran, 0, (size_t)n);
+    g_sa_tab[h] = T; g_sa_ev[h] = v; g_sa_k[h] = 0;
+    sa_unlock();
+    for (;;) {
+        if (k >= n) break;
+        const xw_item *ik = &T->list[h][k];
+        const xw_entry_desc *ek = &D->ent[ik->entry];
+        const xw_entry_rt *rk = &T->e[ik->entry];
+        const int64_t gate = ek->root && H > 0 ? base + rk->start_ns : 0;
+        int j = -1, prewoke = 0;
+        const int64_t t_spin = xw_os_now_ns();
+        for (;;) {
+            sa_lock();
+            int act = sa_eval(T, S, me, ep, base, k, ran, &j);
+            if (act == SA_NONE) {
+                const int64_t now = xw_os_now_ns();
+                if (ik->role == 0) {
+                    if (sa_preds_done(T, ek, ep) && (!gate || now >= gate || atomic_load_explicit(&g_stop, memory_order_relaxed))) {
+                        atomic_store_explicit(&S->started[ek->id], v, memory_order_release);
+                        for (int c = 1; c < ek->ncpu; c++) sa_wake(sa_slot(D, ek, c));
+                        j = k;
+                        act = SA_RUN;
+                    }
+                } else if (atomic_load_explicit(&S->started[ek->id], memory_order_acquire) == v) {
+                    j = k;
+                    act = SA_RUN;
+                }
+            }
+            if (act == SA_RUN) g_sa_busy[h] = 1;
+            sa_unlock_wake();
+            if (act == SA_RUN) break;
+            /* wait: the spin phase first, then poll; the last gate margin of an in-order root master is spun */
+            const int64_t now = xw_os_now_ns();
+            if (act == SA_NONE && ik->role == 0 && sa_preds_done(T, ek, ep) && gate && now < gate) {
+                const xw_team *tm = rk->team >= 0 ? &T->teams[rk->team] : NULL;
+                (void)tm;
+                if (!prewoke && g_ex->release_wait && g_pf->accel[rk->kind] && now < gate - margin) {
+                    prewoke = 1;
+                    g_ex->release_wait(g_ex->ctx, rk->model, rk->kind, gate);
+                    continue;
+                }
+                if (now >= gate - margin) {
+                    while (xw_os_now_ns() < gate && !atomic_load_explicit(&g_stop, memory_order_relaxed)) xw_os_relax();
+                    continue;
+                }
+                sa_poll_wait(T, me, -1, ep, gate - margin);
+                continue;
+            }
+            if (now - t_spin < G->spin_ns) { xw_os_relax(); continue; }
+            int pe = -1;
+            if (ik->role == 0)
+                for (int p = 0; p < ek->npred && pe < 0; p++) {
+                    const int ne = ep - ek->eoff[p];
+                    if (ne >= 0 && atomic_load_explicit(&T->done[ek->pred[p]], memory_order_acquire) < (uint32_t)ne + 1 && ne == ep)
+                        pe = ek->pred[p];
+                }
+            sa_poll_wait(T, me, pe, ep, 0);
+        }
+        /* run item j (j == k: in order; j > k: slipped ahead of the not-run items in [k, j)) */
+        const xw_item *it = &T->list[h][j];
+        const int64_t st = xw_os_now_ns();
+        if (j != k && S->nslip[h] < S->capslip[h]) {
+            int ns = 0;
+            for (int q = k; q < j; q++) ns += !ran[q];
+            S->slip[h][S->nslip[h]++] = (xw_slip){ep, it->entry, ik->entry, ns, st};
+        }
+        if (it->role == 1) {
+            const xw_entry_desc *e = &D->ent[it->entry];
+            const uint32_t tok = (uint32_t)(ep + 1) * (uint32_t)D->nent + (uint32_t)e->id + 1u;
+            team_serve(&T->teams[T->e[it->entry].team], it->wid, tok);
+        } else {
+            if (j == k && gate && !prewoke) {
+                /* in-order gated team entry: the executor's team prewake (gmpc split) is not used in slip mode */
+            }
+            sa_master(T, me, j, ep, st);
+        }
+        sa_lock();
+        ran[j] = 1;
+        while (k < n && ran[k]) k++;
+        g_sa_k[h] = k;
+        g_sa_busy[h] = 0;
+        sa_unlock();
+    }
+}
+static int sa_tab_index(const xw_table *T)
+{
+    for (int t = 0; t < g_ntab; t++)
+        if (g_tabs[t] == T) return t;
+    return -1;
+}
+static void sa_setup(xw_table **tabs, int ntab, const xw_config *cfg)
+{
+    g_sat = xw_os_calloc((size_t)ntab + 1, sizeof *g_sat);
+    for (int t = 0; t < ntab; t++) {
+        xw_table *T = tabs[t];
+        const xw_table_desc *D = T->d;
+        xw_sa_tab *S = &g_sat[t];
+        S->per = xw_os_calloc((size_t)D->nnodes + 1, 1);
+        int np = 0;
+        for (int i = 0; i < D->nnodes; i++) {
+            S->per[i] = D->hyper_ms > 0 && D->nodes[i].period_ms > 0 && D->nodes[i].period_ms < D->hyper_ms;
+            np += S->per[i];
+        }
+        S->started = xw_os_calloc((size_t)D->nent + 1, sizeof(uint32_t));
+        for (int sl = 0; sl < XW_MAXW; sl++) {
+            S->ran[sl] = xw_os_calloc((size_t)T->nlist[sl] + 1, 1);
+            S->capslip[sl] = T->nlist[sl] * (D->epochs > 0 ? D->epochs : 1);
+            S->slip[sl] = xw_os_calloc((size_t)S->capslip[sl] + 1, sizeof(xw_slip));
+        }
+        printf("SLIPAHEAD table=%s on periodic_nodes=%d poll_us=%lld\n", D->path, np, (long long)(g_sa_poll_ns / 1000));
+    }
+    for (int s = 0; s < XW_MAXW; s++) { g_sa_tab[s] = NULL; g_sa_ev[s] = 0; g_sa_k[s] = 0; g_sa_busy[s] = 0; }
+    (void)cfg;
+}
+static void sa_report(const xw_table *T, int t)
+{
+    const xw_table_desc *D = T->d;
+    const xw_sa_tab *S = &g_sat[t];
+    long tot = 0;
+    for (int h = 0; h < XW_MAXW; h++)
+        for (int i = 0; i < S->nslip[h]; i++) {
+            const xw_slip *x = &S->slip[h][i];
+            const xw_entry_desc *e = &D->ent[x->entry], *q = &D->ent[x->skipped];
+            printf("XWSLIP %d,%d,%d,%d,%s,%d,%d,%s,%d,%lld,%lld\n", t, h, x->ep, x->entry, D->nodes[e->node].name, e->inst,
+                   x->skipped, D->nodes[q->node].name, x->nskip, (long long)x->t, (long long)T->t0);
+            tot++;
+        }
+    printf("SLIPSUM table=%s lane_slips=%ld\n", D->path, tot);
+}
+
 static void walk(xw_table *T, xw_walker *me)
 {
+    if (g_sa) {
+        xw_sa_tab *S = &g_sat[sa_tab_index(T)];
+        for (int ep = 0; ep < T->d->epochs; ep++) walk_epoch_sa(T, S, me, ep, T->t0 + (int64_t)ep * T->H);
+        return;
+    }
     for (int ep = 0; ep < T->d->epochs; ep++) walk_epoch(T, me, ep, T->t0 + (int64_t)ep * T->H, -1);
 }
 
@@ -858,6 +1185,18 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                 g_nwalkers);
         return 2;
     }
+    g_sa = 0;
+#ifndef __ZEPHYR__
+    if (getenv("XW_SLIP_AHEAD") && atoi(getenv("XW_SLIP_AHEAD")) > 0) {   /* hw-suite H26 (c): opt-in slip-ahead */
+        if (cfg->shed || cfg->mode_epochs > 0 || cfg->inline_single)
+            fprintf(stderr, "%s: XW_SLIP_AHEAD ignored (shedding, mode run or inline walker)\n", cfg->tag);
+        else {
+            g_sa = 1;
+            if (getenv("XW_SLIP_POLL_US") && atoi(getenv("XW_SLIP_POLL_US")) > 0) g_sa_poll_ns = 1000LL * atoi(getenv("XW_SLIP_POLL_US"));
+            sa_setup(tabs, ntab, cfg);
+        }
+    }
+#endif
     atomic_store(&g_stop, 0);
     atomic_store(&g_fin, 0);
     atomic_store(&g_t0_word, 0);
@@ -1073,6 +1412,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                (unsigned long long)nrun, (unsigned long long)nskip, (unsigned long long)ndrop,
                (unsigned long long)nstop, stopped, cfg->shed, cfg->fifo);
         shed_report(T, cfg);
+        if (g_sa) sa_report(T, t);
         if (ex->table_report) ex->table_report(ex->ctx);
         for (int h = 0; h < XW_MAXW; h++) {
             if (!g_used[h]) continue;
