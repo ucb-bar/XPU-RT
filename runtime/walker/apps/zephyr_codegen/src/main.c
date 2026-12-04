@@ -98,6 +98,38 @@ static int64_t *st_us, *en_us;
 static const xw_table *g_wd_tab;
 extern volatile unsigned long fsu_diag[4][4] __attribute__((weak));   /* fs-su diagnostic marks, if linked */
 static struct k_timer g_wd;
+#ifdef CONFIG_XWFS_WATCHDOG_IPI_DUMP
+/* fs-su C1050: at the watchdog, every other hart is sent a machine-software IPI; the (patched) Zephyr IPI handler calls
+ * z_fsu_ipi_diag with the interrupted mepc / mstatus / mcause. A hart that does not answer has interrupts masked. */
+#include <zephyr/kernel_structs.h>
+static volatile unsigned long g_ipi_pc[4][4];   /* mepc, mstatus, mcause, count */
+void z_fsu_ipi_diag(unsigned long mepc, unsigned long mstatus, unsigned long mcause)
+{
+    unsigned long h; __asm__ volatile("csrr %0, mhartid" : "=r"(h));
+    h &= 3; g_ipi_pc[h][0] = mepc; g_ipi_pc[h][1] = mstatus; g_ipi_pc[h][2] = mcause; g_ipi_pc[h][3]++;
+}
+static void wd_ipi_dump(void)
+{
+    unsigned long me; __asm__ volatile("csrr %0, mhartid" : "=r"(me));
+    for (unsigned int i = 0; i < arch_num_cpus(); i++) {
+        struct k_thread *th = _kernel.cpus[i].current;
+        const char *nm = th ? k_thread_name_get(th) : NULL;
+        printk("XWWD cpu=%u hartid=%lu nested=%u current=%p name=%s prio=%d state=0x%x idle=%d callee_ra=0x%lx callee_sp=0x%lx\n", i,
+               (unsigned long)_kernel.cpus[i].arch.hartid, (unsigned)_kernel.cpus[i].nested, (void *)th, nm ? nm : "-",
+               th ? th->base.prio : 0, th ? th->base.thread_state : 0, th ? (th->base.prio == K_IDLE_PRIO) : -1,
+               th ? (unsigned long)th->callee_saved.ra : 0, th ? (unsigned long)th->callee_saved.sp : 0);
+    }
+    unsigned long before[4];
+    for (int h = 0; h < 4; h++) before[h] = g_ipi_pc[h][3];
+    volatile uint32_t *msip = (volatile uint32_t *)DT_REG_ADDR(DT_NODELABEL(clint));
+    for (int h = 0; h < 4; h++) if ((unsigned long)h != me) msip[h] = 1;
+    unsigned long c0, c; __asm__ volatile("rdcycle %0" : "=r"(c0));
+    do { __asm__ volatile("rdcycle %0" : "=r"(c)); } while (c - c0 < 20000000UL);   /* ~20 ms */
+    for (int h = 0; h < 4; h++)
+        printk("XWWD ipi hart=%d%s answered=%d mepc=0x%lx mstatus=0x%lx mcause=0x%lx\n", h, (unsigned long)h == me ? " (self)" : "",
+               g_ipi_pc[h][3] != before[h], g_ipi_pc[h][0], g_ipi_pc[h][1], g_ipi_pc[h][2]);
+}
+#endif
 static void wd_fire(struct k_timer *t)
 {
     (void)t;
@@ -117,6 +149,9 @@ static void wd_fire(struct k_timer *t)
             printk("XWWD fsu hart=%d mark=%lu at_cycle=%lu (now %lu, %lu ago) marks=%lu job=%lu\n", h, fsu_diag[h][0],
                    fsu_diag[h][1], now, now - fsu_diag[h][1], fsu_diag[h][2], fsu_diag[h][3]);
     }
+#ifdef CONFIG_XWFS_WATCHDOG_IPI_DUMP
+    wd_ipi_dump();
+#endif
     xw_os_zephyr_exit(3);
 }
 #endif

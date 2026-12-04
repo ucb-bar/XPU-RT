@@ -42,6 +42,13 @@ config XWFS_WATCHDOG_MS
 	int "Diagnostic watchdog: print walker progress and exit after this many ms (0 = off)"
 	default 0
 
+config XWFS_WATCHDOG_IPI_DUMP
+	bool "fs-su C1050: at the watchdog, dump per-CPU current thread and each hart's IPI-sampled mepc"
+	depends on XWFS_WATCHDOG_MS > 0
+	default n
+	help
+	  Diagnostic only. Needs the Zephyr tree with the weak z_fsu_ipi_diag hook (fs-su-vfix bc442360e1e).
+
 config XWFS_RODATA_PAD
 	int "Bytes of padding at the start of rodata (.srodata; layout experiments: shifts the models' weights)"
 	default 0
