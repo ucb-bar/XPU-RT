@@ -135,4 +135,4 @@ class LRSeg:
         x = F.interpolate(rgb.permute(0, 3, 1, 2).float() / 255.0, size=self.hw, mode="bilinear", align_corners=False)
         c = self.m(x).argmax(1)
         c = F.interpolate(c[:, None].float(), size=(H, W), mode="nearest")[:, 0].long()
-        return self.lut[c]
+        return self.lut[c].to(torch.uint8)      # uint8 like vip_rungs.ClipSegLR

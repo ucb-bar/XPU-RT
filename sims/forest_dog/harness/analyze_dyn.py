@@ -38,12 +38,13 @@ def load(files):
             if d.get("dyn") and d["dyn"].get("agents"):
                 agents[(d["trail_seed"], d["rep"], f)] = d["dyn"]["agents"]
         for d in recs:
-            m = re.match(r"([RG]\d)_h([\d.]+?)_v([\d.]+)", d["arm"])
+            m = re.match(r"([RG]\d|K1[a-z])_h([\d.]+?)_v([\d.]+)", d["arm"])      # k1-lightrung: K1a / K1b rungs
             if not m or not d.get("dyn"):
                 continue
             ag = agents.get((d["trail_seed"], d["rep"], f))
             r, hz, v = m.group(1), float(m.group(2)), float(m.group(3)); hz = int(hz) if hz == int(hz) else hz
-            ms_ = float(((d.get("arm_spec") or {}).get("vip") or {}).get("npu_ms", NPU[r]))
+            ms_ = float(((d.get("arm_spec") or {}).get("vip") or {}).get("npu_ms", NPU.get(r, 0.0)))
+            NPU.setdefault(r, ms_)
             if abs(ms_ - NPU[r]) > 0.5:      # latency variant of the rung: its own cell
                 NPU[f"{r}L{int(round(ms_))}"] = ms_; r = f"{r}L{int(round(ms_))}"
             enc = d["dyn"]["enc"]

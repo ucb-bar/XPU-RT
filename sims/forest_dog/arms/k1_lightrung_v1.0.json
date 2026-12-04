@@ -1,6 +1,6 @@
 [
  {
-  "name": "R2_h10",
+  "name": "R2_h10_v1.0",
   "plan": "vip",
   "persons": "none",
   "dog": {
@@ -31,7 +31,7 @@
   }
  },
  {
-  "name": "R5_h0.5_K1",
+  "name": "R5_h0.5_v1.0",
   "plan": "vip",
   "persons": "none",
   "dog": {
@@ -62,7 +62,7 @@
   }
  },
  {
-  "name": "K1a_h5",
+  "name": "K1a_h5_v1.0",
   "plan": "vip",
   "persons": "none",
   "dog": {
@@ -92,7 +92,7 @@
   }
  },
  {
-  "name": "K1b_h1",
+  "name": "K1b_h1_v1.0",
   "plan": "vip",
   "persons": "none",
   "dog": {
