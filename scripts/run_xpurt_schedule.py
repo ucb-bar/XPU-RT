@@ -303,7 +303,7 @@ def schedule_iree_networks(
     """
     _SOLVERS = ("milp", "milp_native", "greedy", "greedy_periodic",
                 "greedy_reserved", "decomposed", "heft", "heft_edf", "pso",
-                "sa", "cpsat", "auto")
+                "sa", "cpsat", "agent", "agent+cpsat", "auto")
     if solver not in _SOLVERS:
         raise ValueError(f"solver must be one of {_SOLVERS}, got {solver!r}")
     solver_used = solver
@@ -891,7 +891,7 @@ def schedule_iree_networks(
                         _w, time_limit=_tl, warm_start=ws,
                         restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic,
                         verbose=effective_solver_verbosity > 0)
-            elif candidate.split(":")[0] == "cpsat":
+            elif candidate.split(":")[0] in ("cpsat", "agent+cpsat"):
                 from cpsat_scheduler import cpsat_schedule
                 _cp = functools.partial(
                     cpsat_schedule, time_limit=cfg["cpsat_time_limit"],
@@ -983,6 +983,18 @@ def schedule_iree_networks(
                         return _cp(_w, warm_start=_seed(_w))
                 else:
                     _greedy_fn = _cp
+                if candidate.split(":")[0] == "agent+cpsat":
+                    # Opt-in (2026-12-04): the agent's best checker-passing table is CP-SAT's hint, so the final
+                    # solve can only improve on it; where the agent finds none, this candidate is plain `cpsat`.
+                    import agent_solver
+                    _greedy_fn = agent_solver.make_solver(
+                        "agent+cpsat", spec=networks_data, spec_path=networks_json_path,
+                        cpsat_fn=_cp, fallback_fn=_greedy_fn)
+            elif candidate.split(":")[0] == "agent":
+                # Opt-in (2026-12-04): structure proposals from a Claude Code session, timed by a structure-fixed
+                # CP-SAT subsolve and checked here (xpu-rt/agent_solver.py).
+                import agent_solver
+                _greedy_fn = agent_solver.make_solver("agent", spec=networks_data, spec_path=networks_json_path)
             else:
                 _greedy_fn = greedy_schedule
 
@@ -1587,7 +1599,7 @@ if __name__ == "__main__":
         default="milp",
         choices=["milp", "milp_native", "greedy", "greedy_periodic",
                  "greedy_reserved", "decomposed", "heft", "heft_edf", "pso",
-                 "sa", "cpsat", "auto"],
+                 "sa", "cpsat", "agent", "agent+cpsat", "auto"],
         help="Scheduling algorithm. 'milp' (default) is the global cvxpy/mosek "
              "solver. 'greedy' is a list-scheduling heuristic with iterative "
              "periodic-instance refinement — fast, no external solver needed, "
@@ -1614,6 +1626,18 @@ if __name__ == "__main__":
              "beat its own best candidate, it just identifies which one that "
              "is without you having to guess.",
     )
+    parser.add_argument("--agent-model", default=None,
+                        help="(agent / agent+cpsat) Claude Code model alias; default opus (XPURT_AGENT_MODEL).")
+    parser.add_argument("--agent-max-usd", type=float, default=None,
+                        help="(agent / agent+cpsat) hard $ budget for this solve; default 5 (XPURT_AGENT_MAX_USD).")
+    parser.add_argument("--agent-rounds", type=int, default=None,
+                        help="(agent / agent+cpsat) proposal rounds per ladder step; default 6 (XPURT_AGENT_ROUNDS).")
+    parser.add_argument("--agent-patience", type=int, default=None,
+                        help="(agent / agent+cpsat) stop a step after K rounds without improvement; default 2.")
+    parser.add_argument("--agent-prompt", default=None,
+                        help="(agent / agent+cpsat) prompt template file, kept outside the repo (XPURT_AGENT_PROMPT).")
+    parser.add_argument("--agent-runs", default=None,
+                        help="(agent / agent+cpsat) directory for transcripts / cache / records (XPURT_AGENT_RUNS).")
     parser.add_argument(
         "--seed-solver",
         type=str,
@@ -1805,6 +1829,11 @@ if __name__ == "__main__":
               "scheduler.fidelity_ladder or exits 3 (infeasible)."),
     )
     args = parser.parse_args()
+    for _flag, _var in (("agent_model", "XPURT_AGENT_MODEL"), ("agent_max_usd", "XPURT_AGENT_MAX_USD"),
+                        ("agent_rounds", "XPURT_AGENT_ROUNDS"), ("agent_patience", "XPURT_AGENT_PATIENCE"),
+                        ("agent_prompt", "XPURT_AGENT_PROMPT"), ("agent_runs", "XPURT_AGENT_RUNS")):
+        if getattr(args, _flag) is not None:
+            os.environ[_var] = str(getattr(args, _flag))
     if args.release_overrun_margin:
         os.environ["XPURT_RELEASE_OVERRUN_MARGIN"] = str(args.release_overrun_margin)
         print(f"  release_overrun_margin: {args.release_overrun_margin}")
