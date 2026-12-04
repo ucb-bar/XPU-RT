@@ -39,6 +39,7 @@ _SCALE = 1000
 # into the return value. Without it a time-limited FEASIBLE answer at a 4x
 # optimality gap is indistinguishable from a proven OPTIMAL one.
 LAST_SOLVE: dict = {}
+LAST_PHASES: dict = {}   # k1-gran: network -> chosen release phase (ms) under XPURT_CPSAT_PHASE
 
 # Milliseconds -> integer microseconds, rounded outwards. The epsilon absorbs
 # binary-representation noise so an exact 3.0 ms does not become 3001 us.
@@ -101,11 +102,20 @@ def _integerize(ctx, t, alpha, dur_int) -> tuple[list[int], list[int]] | None:
         for mm in ctx.combos[c]:
             floor = max(floor, machine_free.get(mm, 0))
         starts[i], ends[i] = floor, floor + d
-        if np.isfinite(ctx.max_end[i]) and ends[i] > _floor(ctx.max_end[i]):
+        if np.isfinite(ctx.max_end[i]) and ends[i] > _floor(ctx.max_end[i]) + _phase_slack():
+            if os.environ.get("XPURT_HINT_DEBUG"):
+                print(f"  cpsat hint replay: {getattr(ctx.ops[i], 'operation_name', i)} ends {ends[i] / _SCALE:.3f} > "
+                      f"window end {ctx.max_end[i]:.3f} (hint start {float(t[i]):.3f}, combo {ctx.combos[c]})", flush=True)
             return None
         for mm in ctx.combos[c]:
             machine_free[mm] = max(machine_free.get(mm, 0), ends[i])
     return starts, ends
+
+
+def _phase_slack():
+    """k1-gran: with XPURT_CPSAT_PHASE a hint may sit up to the phase maximum past an op's unshifted window"""
+    ph = os.environ.get("XPURT_CPSAT_PHASE")
+    return int(round(float(ph.split(":")[0]) * _SCALE)) if ph else 0
 
 
 def build_payload(ctx, time_limit: float = 60.0,
@@ -190,6 +200,41 @@ def build_payload(ctx, time_limit: float = 60.0,
         model["arena_limit"] = {"max": int(mx), "combos": hcombos, "groups": [g for g in groups.values() if g]}
         if verbose:
             print(f"  cpsat: arena limit {pref} <= {mx} of {[n_ for n_ in nets if groups[n_]]} ({len(hcombos)} combos)")
+    # k1-gran (Dima 2026-12-04, solver step 3), opt-in: XPURT_CPSAT_PHASE="MAX_MS:GRID_MS[:net1,net2]" -- a release
+    # offset per periodic network (0..MAX on a GRID grid) as a decision variable: every instance's window
+    # [k P + phi, k P + phi + W] (end also <= the hyperperiod). Default: every network with >= 2 instances.
+    _ph = os.environ.get("XPURT_CPSAT_PHASE")
+    if _ph:
+        parts = _ph.split(":")
+        pmax, pgrid = float(parts[0]), float(parts[1])
+        want = set(x for x in parts[2].split(",") if x) if len(parts) > 2 and parts[2] else None
+        names = list(getattr(ctx, "job_names", None) or getattr(getattr(ctx, "workload", None), "job_names", None) or [])
+        # network of a job = the longest listed name that the job name extends by digits only (network names may end
+        # in digits: stu_dg5, mpc_n64); without a list, every job name minus its trailing instance number is offered
+        # only when unambiguous (the list form is the reliable one)
+        cand = sorted(want, key=len, reverse=True) if want else None
+        net_of = {}
+        for i, op in enumerate(ctx.ops):
+            jid = getattr(op, "job_id", None)
+            job = names[jid] if (jid is not None and 0 <= jid < len(names)) else ""
+            if cand is not None:
+                net_of[i] = next((x for x in cand if job.startswith(x) and job[len(x):].isdigit()), "")
+            else:
+                net_of[i] = job.rstrip("0123456789")
+        cnt = {}
+        for i, nn in net_of.items():
+            if ctx.periodic[i]:
+                cnt.setdefault(nn, set()).add(getattr(ctx.ops[i], "job_id", None))
+        nets_ph = sorted(nn for nn, js in cnt.items() if len(js) >= 2 and (want is None or nn in want))
+        gid = {nn: g for g, nn in enumerate(nets_ph)}
+        model["phase_group"] = [gid.get(net_of[i], -1) if ctx.periodic[i] else -1 for i in range(ctx.n)]
+        model["phase_names"] = nets_ph
+        model["phase_max"] = int(round(pmax * _SCALE))
+        model["phase_grid"] = max(1, int(round(pgrid * _SCALE)))
+        hyper = os.environ.get("XPURT_CPSAT_PHASE_HYPER")
+        model["phase_hmax"] = int(round(float(hyper) * _SCALE)) if hyper else -1
+        if verbose:
+            print(f"  cpsat: release phases 0..{pmax} ms / {pgrid} ms for {nets_ph}")
     if warm_start is not None:
         ws_t, ws_alpha = warm_start
         # A hint has to be *complete and self-consistent* to be usable: CP-SAT
@@ -299,6 +344,20 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
         raise RuntimeError(f"cpsat returned {sol['status']} with no solution")
 
     t = np.array(sol["start"], dtype=float) / _SCALE
+    if sol.get("phases"):            # k1-gran release phases: the chosen offsets move the ops' release / deadline
+        LAST_PHASES.clear()
+        LAST_PHASES.update({k: v / _SCALE for k, v in sol["phases"].items()})
+        for i, op in enumerate(ctx.ops):
+            nn = (sol.get("phase_of") or [None] * ctx.n)[i]
+            if nn is None:
+                continue
+            ph = sol["phases"][nn] / _SCALE
+            if getattr(op, "min_start_t", None) is not None:
+                op.min_start_t = float(op.min_start_t) + ph
+            if getattr(op, "max_end_t", None) is not None and np.isfinite(op.max_end_t):
+                op.max_end_t = float(op.max_end_t) + ph
+        if verbose:
+            print(f"  cpsat: chosen release phases (ms) {dict(LAST_PHASES)}")
     alpha = np.zeros((ctx.n, ctx.n_combos))
     for i, c in enumerate(sol["combo"]):
         alpha[i, int(c)] = 1.0

@@ -129,6 +129,15 @@ def main(inp, outp):
 
     model = cp_model.CpModel()
     start, end, combo_lit, dur_var = [], [], [], []
+    phase_group = m.get("phase_group")
+    phase_var = []
+    if phase_group:
+        grid, pmax = int(m["phase_grid"]), int(m["phase_max"])
+        for g, nn in enumerate(m["phase_names"]):
+            k = model.NewIntVar(0, pmax // grid, f"phk{g}")
+            pv = model.NewIntVar(0, pmax, f"ph{g}")
+            model.Add(pv == grid * k)
+            phase_var.append(pv)
     for i in range(n):
         # head[i] >= min_start[i] by construction; it folds in the precedence
         # chain so the domain starts where the operation actually could.
@@ -165,7 +174,14 @@ def main(inp, outp):
             if terms:
                 model.Add(d == sum(terms))
         model.Add(e == s + d)
-        if max_end[i] >= 0:
+        pgi = phase_group[i] if phase_group else -1
+        if pgi >= 0:                    # k1-gran release phase: window shifted by the network's phase
+            model.Add(s >= min_start[i] + phase_var[pgi])
+            if max_end[i] >= 0:
+                model.Add(e <= hi + phase_var[pgi])
+                if m.get("phase_hmax", -1) >= 0:
+                    model.Add(e <= m["phase_hmax"])
+        elif max_end[i] >= 0:
             model.Add(e <= hi)
         start.append(s); end.append(e); dur_var.append(d); combo_lit.append(lits)
 
@@ -374,7 +390,7 @@ def main(inp, outp):
                 continue
             if s_i < min_start[i] or e_i > horizon:
                 continue
-            if max_end[i] >= 0 and e_i > max_end[i]:
+            if max_end[i] >= 0 and e_i > max_end[i] + (m.get("phase_max", 0) if phase_group and phase_group[i] >= 0 else 0):
                 continue
             model.AddHint(start[i], s_i)
             model.AddHint(dur_var[i], d_i)
@@ -388,6 +404,15 @@ def main(inp, outp):
         # adopted as a solution — it is only advice for the search. That one
         # missing variable was the difference between the hint being used and
         # being thrown away.
+        if phase_group and hd and he:
+            for g in range(len(phase_var)):
+                need = 0
+                for i in range(n):
+                    if phase_group[i] == g and max_end[i] >= 0 and he[i] is not None:
+                        need = max(need, he[i] - max_end[i])
+                grid = int(m["phase_grid"])
+                v = min(int(m["phase_max"]), -(-max(0, need) // grid) * grid)
+                model.AddHint(phase_var[g], v)
         if hinted == n:
             model.AddHint(cmax, max(he[i] for i in targets))
         print(f"cpsat hint: {hinted}/{n} operations hinted"
@@ -414,7 +439,8 @@ def main(inp, outp):
     def _snapshot(sv):
         return {"start": [sv.Value(x) for x in start], "end": [sv.Value(x) for x in end],
                 "dur": [sv.Value(x) for x in dur_var], "cmax": sv.Value(cmax),
-                "lits": [[(None if b is None else sv.Value(b)) for b in row] for row in combo_lit]}
+                "lits": [[(None if b is None else sv.Value(b)) for b in row] for row in combo_lit],
+                "phases": [sv.Value(v) for v in phase_var]}
 
     def _rehint(snap, extra=()):
         model.ClearHints()
@@ -489,6 +515,9 @@ def main(inp, outp):
     out["wall"] = wall
     out["stages"] = stages
     out["n_slack_sinks"] = len(sinks)
+    if snap is not None and phase_group:
+        out["phases"] = {nn: int(snap["phases"][g]) for g, nn in enumerate(m["phase_names"])}
+        out["phase_of"] = [m["phase_names"][g] if g >= 0 else None for g in phase_group]
     if snap is not None:
         out["start"] = snap["start"]
         out["combo"] = [next(c for c in range(n_combos) if snap["lits"][i][c])

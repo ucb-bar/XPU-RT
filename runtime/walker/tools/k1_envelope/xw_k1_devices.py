@@ -90,6 +90,9 @@ def spec(W, genroot, out, cap, a8=True, six=False):
     if a8 and any("A8" in v for v in dm.values()):   # an 8-wide team across both clusters
         S["hardware"]["combined_devices"] = [ALL8]
     if WIDTHS3:                                       # k1-gran: 3-hart teams per cluster where some network offers them
+        if os.environ.get("K1_TEAMS3_ALL"):          # k1-gran opt-in: every 3-of-4 subset (the hand tables use {0,1,3})
+            for k_, pre in (("C", "CPU_P#"), ("E", "CPU_E#")):
+                TEAMS3[k_] = [[f"{pre}{h}" for h in range(4) if h != x] for x in (3, 0, 2, 1)]
         for k, teams in TEAMS3.items():
             if any(f"{k}3" in v for v in dm.values()):
                 S["hardware"].setdefault("combined_devices", []).extend(teams)
