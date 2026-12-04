@@ -8,9 +8,11 @@ DA-V2 fp32 252x448 metric depth, YOLOv8n@320 corridor gate, Go1 diffusion studen
   A2  A1 + world-frame blend (tau 1.0 s) + B-spline  A3  A2 + MPPI refinement on the projected CLIPSeg grid
   B1  X-NavDP Go2, gradient-free prefix inpainting   B2  X-NavDP Go2, no consistency guidance
   B3  B1 + CLIPSeg trail-cost re-ranking             C1  OmniVLA-edge, 2-D pose goal       C2  MBRA point goal (ONNX)
-Plan delay (modelled NPU ms, as forest-dyn-aware): 35 ms (perception chain + ViPlanner) for A arms; B arms 100 ms
-(DA-V2 + an X-NavDP inpainting pass, ~96 GMAC fp16 on the HTP: survey estimate, not measured); C arms 35 ms
-(RGB-only planners below ViPlanner's MACs; the chain's DA-V2 / CLIPSeg still run for the safety layer's ranging).
+Plan delay (modelled NPU ms, as forest-dyn-aware): 35 ms (perception chain + ViPlanner) for A arms. B arms: the measured
+VENTUNO HTP plan of the planner-port X-NavDP graphs (fp16, block-diagonal self-attention: 115.1 ms = rgb 8.1 + dep 8.0
++ fuse 5.7 + 10 steps x 8.47 + critic 8.6) in place of ViPlanner's 4.2 ms: 35 - 4.2 + 115.1 = 146 ms, at the 5 Hz the
+NPU allows (period 200 ms > 146 ms). C1: OmniVLA-edge measured 12.9 ms (enc 10.1 + head 2.7): 35 - 4.2 + 12.9 = 44 ms,
+10 Hz (the model sees frames 0.3 s apart). C2 (MBRA, not ported): 35 ms.
 """
 import argparse, json
 VIP = dict(sem="clipseg_lr", depth="dav2_fp32", dhw=[252, 448], seg_size=160, prompts="p4", npu_ms=35.0, dscale="ground", yolo_ms=0.565, hz=10)
@@ -27,13 +29,14 @@ LP = {
     "C1": dict(planner="omni", follow=FOLLOW),
     "C2": dict(planner="mbra", follow=FOLLOW),
 }
-NPU = {"B": 100.0}
+NPU = {"B": 146.0, "C1": 44.0}
+HZ = {"B": 5}
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--speed", type=float, default=1.0)
 ap.add_argument("--arms", default=",".join(LP)); ap.add_argument("--follow", default=None, help="override follower for every lp arm")
 a = ap.parse_args()
 out = []
 for k in a.arms.split(","):
-    v = dict(VIP, npu_ms=NPU.get(k[0], 35.0))
+    v = dict(VIP, npu_ms=NPU.get(k, NPU.get(k[0], 35.0)), hz=HZ.get(k[0], 10))
     arm = dict(name=f"{k}_v{a.speed:.1f}", plan="vip", persons="none", dog=dict(loco="student"), speed=a.speed, vip=v, safety=dict(SAFETY))
     if LP[k] is not None:
         arm["lp"] = dict(LP[k], **({"follow": a.follow} if a.follow else {}))
