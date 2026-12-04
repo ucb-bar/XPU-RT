@@ -965,9 +965,24 @@ static void sa_setup(xw_table **tabs, int ntab, const xw_config *cfg)
         xw_sa_tab *S = &g_sat[t];
         S->per = xw_os_calloc((size_t)D->nnodes + 1, 1);
         int np = 0;
+        /* hard periodic nodes: period < hyper_ms, or exactly the nodes named in XW_SLIP_NODES ("ctrl,vad", if set) */
+        const char *nl = getenv("XW_SLIP_NODES");
+        char names[256] = "";
         for (int i = 0; i < D->nnodes; i++) {
-            S->per[i] = D->hyper_ms > 0 && D->nodes[i].period_ms > 0 && D->nodes[i].period_ms < D->hyper_ms;
+            if (nl && *nl) {
+                const size_t ln = strlen(D->nodes[i].name);
+                for (const char *q = nl; *q;) {
+                    const char *end = strchr(q, ',');
+                    if (!end) end = q + strlen(q);
+                    if ((size_t)(end - q) == ln && !strncmp(q, D->nodes[i].name, ln)) S->per[i] = 1;
+                    q = *end ? end + 1 : end;
+                }
+            } else S->per[i] = D->hyper_ms > 0 && D->nodes[i].period_ms > 0 && D->nodes[i].period_ms < D->hyper_ms;
             np += S->per[i];
+            if (S->per[i] && strlen(names) + strlen(D->nodes[i].name) + 2 < sizeof names) {
+                if (*names) strcat(names, ",");
+                strcat(names, D->nodes[i].name);
+            }
         }
         S->started = xw_os_calloc((size_t)D->nent + 1, sizeof(uint32_t));
         for (int sl = 0; sl < XW_MAXW; sl++) {
@@ -975,7 +990,8 @@ static void sa_setup(xw_table **tabs, int ntab, const xw_config *cfg)
             S->capslip[sl] = T->nlist[sl] * (D->epochs > 0 ? D->epochs : 1);
             S->slip[sl] = xw_os_calloc((size_t)S->capslip[sl] + 1, sizeof(xw_slip));
         }
-        printf("SLIPAHEAD table=%s on periodic_nodes=%d poll_us=%lld\n", D->path, np, (long long)(g_sa_poll_ns / 1000));
+        printf("SLIPAHEAD table=%s on periodic_nodes=%d (%s%s) poll_us=%lld\n", D->path, np, names, nl && *nl ? "; XW_SLIP_NODES" : "",
+               (long long)(g_sa_poll_ns / 1000));
     }
     for (int s = 0; s < XW_MAXW; s++) { g_sa_tab[s] = NULL; g_sa_ev[s] = 0; g_sa_k[s] = 0; g_sa_busy[s] = 0; }
     (void)cfg;
