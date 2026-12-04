@@ -3,6 +3,10 @@
 #   make ref        -> build/libgmpc_ref{64,32}.so (scalar references for scripts/, host only)
 #   make cpu        -> build/gmpc_bench_cpu (CPU backend only, no OpenCL)
 # On the board: gcc + the vendor libOpenCL. On the host: OCL=<prefix with include/CL and lib/libOpenCL> (e.g. pocl).
+# src/gmpc_gen.h (the straight-line model blocks, ~1 MB) is generated, not committed: the first build runs the tracer
+# (tools/gen/trace.cc, a C++17 compiler, ~3 s) and regenerates it when gmpc_model.h / gmpc_idx.h / go1_params.h change.
+# Where the board has no C++ compiler, run `make src/gmpc_gen.h` on the host before copying the tree (the vq-integ
+# stage.sh does).
 CC ?= gcc
 CFLAGS ?= -O3 -Wall -Wno-unused-function
 ARCH := $(shell uname -m)
@@ -18,7 +22,10 @@ all: build/gmpc_bench build/libgmpc.a
 build/%_h.h: src/%.h
 	mkdir -p build && { echo 'static const char $*_h_src[] ='; \
 	  awk '{ gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); print "\"" $$0 "\\n\"" }' $<; echo ';'; } > $@
-# the straight-line model blocks (committed; regenerate with `make gen` after editing gmpc_model.h)
+# the straight-line model blocks (generated; `make gen` forces a regeneration)
+# (on the sources, not on build/trace, so a pre-generated header newer than them builds without a C++ compiler)
+src/gmpc_gen.h: tools/gen/trace.cc tools/gen/trace_sym.hpp src/gmpc_model.h src/gmpc_idx.h src/go1_params.h
+	$(MAKE) build/trace && build/trace > $@.tmp && mv $@.tmp $@
 gen: build/trace
 	build/trace > src/gmpc_gen.h
 build/trace: tools/gen/trace.cc tools/gen/trace_sym.hpp src/gmpc_model.h src/gmpc_idx.h src/go1_params.h
