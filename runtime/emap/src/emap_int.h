@@ -23,4 +23,6 @@ void emap_common_free(emap *m);
 void emap_scroll(emap *m, const emap_pose *p, int *dx, int *dy);
 emap *emap_cpu_open(const emap_cfg *c);
 emap *emap_gpu_open(const emap_cfg *c);
+int emap_vis_row(const emap *m, const float *P, const float *dep, int v, int g, int dx, int dy, const float *ho,
+                 const float *vo, const unsigned char *hitm, int *pen, int *npen);
 #endif
