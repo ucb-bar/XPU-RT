@@ -34,6 +34,15 @@ MPC3 = {"X": {"1": [183.0], "2": [93.0], "4": [48.0], "8": [26.0]}, "A": {"1": [
 MODES = {"M2": dict(table="m3_M2_mpc_lo.table", H=100.0, nets={"stu": 20.0, "map": 100.0, "mpc": 20.0}, model={"mpc": "mpc2"}),
          "M3": dict(table="m4_M3_mpc_hi.table", H=100.0, nets={"stu": 20.0, "map": 100.0, "mpc": 20.0}, model={"mpc": "mpc3"}, prof={"mpc": MPC3})}
 GROUPS["mpc3"] = {"groups": [[0, 1]]}
+# Depth Anything V2 Metric-Outdoor-Small. Default: the 280x378 mixed int8 / fp16 plan (Dima's k3_fp16 da2 mixed, md5
+# e20be8a0) with its 12 op groups and profile (--da2-prof / --da2-groups: profile.json / groups.json of mm_tools; the
+# defaults are XPU-RT data/k3_mmkopt, k3-kernopt2 kernels). The K3 forest's 252x448 fp16 port: forestdog_data/k3/mm/p2.
+DA2_PROF = f"{XPU}/data/k3_mmkopt/profile_iso.json"; DA2_GROUPS = f"{XPU}/data/k3_mmkopt/groups.json"
+def _da2():
+    p = json.load(open(DA2_PROF))["profile"]["da2"]
+    return {k: {w: p[k][w] for w in ("1", "2", "4", "8")} for k in ("X", "A")}, json.load(open(DA2_GROUPS))["da2"]["groups"]
+MODES["M2D"] = dict(table="m3_M2_mpc_lo.table", H=500.0, nets={"stu": 20.0, "map": 500.0, "mpc": 20.0, "da2": 500.0}, model={"mpc": "mpc2"},
+                    da2=True)
 
 
 def k3_devices():
@@ -49,24 +58,27 @@ def k3_devices():
 
 
 def gen(P, out):
-    """the profile tree (xw_vq_devices.gen with the K3 widths 1..8)"""
+    """the profile tree (xw_vq_devices.gen with the K3 widths 1..8): one dispatch per op group, a chain"""
     for node, byk in P.items():
         if node.startswith("_"): continue
+        nG = max(len(v) for d in byk.values() for v in d.values())
         d = f"{out}/vmfb/{node}/{TARGET}/xrt/{node}.int8"; os.makedirs(d, exist_ok=True)
-        json.dump({"dot_file": "", "dispatches": {"dispatch_0": {"id": 0, "ordinal": 1, "total": 1, "dependencies": []}}},
-                  open(f"{d}/{node}.int8_dispatch_graph.json", "w"), indent=1)
+        disp = {f"dispatch_{g}": {"id": g, "ordinal": 1, "total": 1, "dependencies": [f"dispatch_{g - 1}"] if g else []}
+                for g in range(nG)}
+        json.dump({"dot_file": "", "dispatches": disp}, open(f"{d}/{node}.int8_dispatch_graph.json", "w"), indent=1)
         for kind, K in KINDS.items():
             for w in range(1, 9):
                 ms = byk.get(kind, {}).get(str(w)) if w in K["widths"] else None
-                t = ms[0] if ms else V.SENTINEL_MS
+                ms = ms if ms and len(ms) == nG else [V.SENTINEL_MS] * nG
                 topo = "topo_" + "_".join(str(i) for i in range(w))
                 pd = f"{out}/profile/{K['hw']}/{TARGET}/{node}/{node}.int8/{node}_{TARGET}_{K['hw']}_{node}.int8/{topo}"
                 os.makedirs(pd, exist_ok=True)
                 with open(f"{pd}/results.csv", "w") as f:
                     f.write("dispatch_id,module_name,vmfb_path,mlir_path,mean_time,mean_unit,mean_time_ns,returncode,"
                             "log_path,source,op,shape,cycles,cycles_n,cycles_cv_pct,implementation\n")
-                    f.write(f"0,{node}$dispatch_0_{K['hw']}_walker_group,,,{t:.6f},ms,{t * 1e6:.1f},0,,k3,"
-                            f"walker_group,node={node} group=0,0,3,0,xw_interp\n")
+                    for g, t in enumerate(ms):
+                        f.write(f"{g},{node}$dispatch_{g}_{K['hw']}_walker_group,,,{t:.6f},ms,{t * 1e6:.1f},0,,k3,"
+                                f"walker_group,node={node} group={g},0,3,0,xw_interp\n")
 
 
 def main():
@@ -77,11 +89,21 @@ def main():
     ap.add_argument("--mpc-dl-periods", type=float, default=2.0)
     ap.add_argument("--mpc-x8-ms", type=float, default=None, help="the MPC's time on 8 X100 cores (default: the port bench, REPORT 2 A2), "
                     "e.g. the walker's measured plan time")
+    ap.add_argument("--da2-period", type=float, default=None, help="M2D: the depth model's period (ms; default 500 = 2 Hz)")
+    ap.add_argument("--da2-prof", default=None); ap.add_argument("--da2-groups", default=None)
+    ap.add_argument("--mix-kinds", action="store_true", help="let one job's op groups run on different core kinds (X100 / A100)")
     ap.add_argument("--mpc-window-periods", type=float, default=1.0, help="the MPC's deadline in the solve, in periods (1 = deadline = period, as VQ)")
     a = ap.parse_args()
     k3_devices()
     M = MODES[a.mode]; O = os.path.abspath(a.out); os.makedirs(O, exist_ok=True)
     name = f"k3loco_{a.mode}"
+    global DA2_PROF, DA2_GROUPS
+    DA2_PROF, DA2_GROUPS = a.da2_prof or DA2_PROF, a.da2_groups or DA2_GROUPS
+    if M.get("da2") and a.da2_period:
+        M = dict(M, nets=dict(M["nets"], da2=a.da2_period, map=a.da2_period), H=float(max(a.da2_period, M["H"])))
+    if M.get("da2"):
+        PROF["da2"], g = _da2(); GROUPS["da2"] = {"groups": g}
+        PROF["_src"] += f"; da2 {DA2_PROF} ({len(g)} op groups, {DA2_GROUPS})"
     P = {n: (M.get("prof") or {}).get(n, PROF[n]) for n in M["nets"]}; P["_src"] = PROF["_src"]
     if a.mpc_x8_ms is not None:
         P["mpc"] = json.loads(json.dumps(P["mpc"])); P["mpc"]["X"]["8"] = [a.mpc_x8_ms]
@@ -91,7 +113,7 @@ def main():
     wl = {"_comment": f"k3-rocky loco-hybrid {a.mode} (MODES_V4) on the K3, deadlines = periods", "hyperperiod_ms": M["H"],
           "scheduler": {"random_seed": 42, "solver_verbosity": 1, "time_limit": a.time_limit, "cpsat_time_limit": float(a.time_limit),
                         "use_profiled": True, "prune_periodic": False, "restrict_makespan_to_nonperiodic": False,
-                        "machine_combination_mode": "shard", "enable_impls": False, "enforce_same_processor_combinations": True},
+                        "machine_combination_mode": "shard", "enable_impls": False, "enforce_same_processor_combinations": not a.mix_kinds},
           "networks": {n: {"id": i, "period": p, "window_duration": p * (a.mpc_window_periods if n == "mpc" else 1.0)}
                        for i, (n, p) in enumerate(M["nets"].items())}, "edges": []}
     json.dump(wl, open(f"{O}/{name}.wl.json", "w"), indent=1)

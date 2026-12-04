@@ -14,6 +14,8 @@ FILES="$(cd $RD && ls $D/* req/*.open.bin req/*.reqs.bin) emap/frames_106x60.bin
 if grep -q " ft3/" $RD/$WALKER_MODELS; then    # mk_k3loco --stu ft3: the ft_T3 port as the live wire student
   P=$(grep -o "ft3/pk_[a-z0-9]*" $RD/$WALKER_MODELS | head -1)
   FILES="$FILES $P.plan $P.wblob $P.cblob ft3/eval/win_2.bin ft3/eval/sched_2.bin ft3/eval/temb.bin"; fi
+if grep -q " da2m/" $RD/$WALKER_MODELS; then   # --depth_model da2: Depth Anything V2 280x378 mixed (Dima's k3_fp16 plan)
+  FILES="$FILES da2m/pk.plan da2m/pk.wblob da2m/pk.cblob da2m/in1.bin"; fi
 chmod -R a+rX $RD/$D $H $(dirname $K3BIN) 2>/dev/null || true
 mkdir -p $RD/jobs; J=$RD/jobs/${WALKER_TAG}_$(date +%Y%m%d_%H%M%S).sh
 { echo '#!/bin/bash'

@@ -2567,7 +2567,9 @@ static int g_pv_npart, g_pv_hart_part[XW_MAXH];
 static int g_pv_on[PV_MAXP], g_pv_running[PV_MAXP], g_pv_blocked[PV_MAXP], g_pv_end;
 static int64_t g_pv_vbase[PV_MAXP], g_pv_wbase[PV_MAXP], g_pv_vfrozen[PV_MAXP], g_pv_wend;
 static __thread int t_pv_counted, t_pv_part;
-typedef struct { int e, ep; int64_t st, en; int16_t status; const xw_table *T; float *out; int outn; } pv_rec;
+typedef struct { int e, ep; int64_t st, en, wst, wen; int16_t status; const xw_table *T; float *out; int outn; } pv_rec;
+static __thread int64_t t_pv_wst;           /* k3-rocky: wall clock at the entry's gate pass (K3MMTRACE wst / wen) */
+static int64_t g_pv_w0;                     /* wall clock of the first window's grant */
 /* k3-rocky: a wire model's output is copied when its entry completes (the next job of the model may start, and
  * overwrite the model's buffers, before the window's reply is built) */
 static int g_pv_wire_of[MM_MAXM], g_pv_wire_ready;
@@ -2634,6 +2636,7 @@ static int hk_pv_gate(void *c, const xw_table *T, int e, int ep, int64_t at_v)
         if (g_pv_on[q] && v < g_pv_wend && (at_v < 0 || v >= at_v)) {
             g_pv_running[q]++;
             t_pv_counted = 1;
+            t_pv_wst = xw_os_now_ns();
             pthread_mutex_unlock(&g_pv_mu);
             return 1;
         }
@@ -2674,7 +2677,7 @@ static void hk_pv_done(void *c, const xw_table *T, int e, int ep, int64_t st, in
         g_pv_caprec = g_pv_caprec ? 2 * g_pv_caprec : 1024;
         g_pv_rec = realloc(g_pv_rec, sizeof(pv_rec) * (size_t)g_pv_caprec);
     }
-    g_pv_rec[g_pv_nrec++] = (pv_rec){e, ep, st, en, (int16_t)status, T, out, outn};
+    g_pv_rec[g_pv_nrec++] = (pv_rec){e, ep, st, en, t_pv_wst - g_pv_w0, xw_os_now_ns() - g_pv_w0, (int16_t)status, T, out, outn};
     if (g_pv_running[q] == g_pv_blocked[q]) pthread_cond_broadcast(&g_pv_cv);
     pthread_mutex_unlock(&g_pv_mu);
 }
@@ -2809,6 +2812,7 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
         g_pv_wend = (int64_t)(k + 1) * W;
         g_pv_wgranted = g_pv_wend;
         const int64_t wnow = xw_os_now_ns();
+        if (!g_pv_w0) g_pv_w0 = wnow;
         for (int q = 0; q < g_pv_npart; q++)
             if (!g_pv_on[q]) {
                 g_pv_vbase[q] = g_pv_vfrozen[q] > (int64_t)k * W ? g_pv_vfrozen[q] : (int64_t)k * W;
@@ -2844,8 +2848,9 @@ static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
                 char cl[256];
                 int n = 0;
                 for (int cc = 0; cc < ed->ncpu; cc++) n += snprintf(cl + n, sizeof cl - n, "%s%d", cc ? "," : "", ed->cpus[cc]);
-                fprintf(stderr, "K3MMTRACE win=%u ep=%d node=%s group=%d st_ms=%.3f en_ms=%.3f cpus=%s tab=%d entry=%d status=%d\n", k,
-                        x->ep, D->nodes[ed->node].name, ed->group, x->st / 1e6, x->en / 1e6, cl, ti, x->e, x->status);
+                fprintf(stderr, "K3MMTRACE win=%u ep=%d node=%s group=%d st_ms=%.3f en_ms=%.3f cpus=%s tab=%d entry=%d status=%d wst_ms=%.3f wen_ms=%.3f\n", k,
+                        x->ep, D->nodes[ed->node].name, ed->group, x->st / 1e6, x->en / 1e6, cl, ti, x->e, x->status,
+                        x->wst / 1e6, x->wen / 1e6);
             }
             if (x->e == jfirst[ti][ed->job]) jst[ti][ed->job] = x->st;
             if (x->e != jlast[ti][ed->job]) { free(x->out); continue; }
