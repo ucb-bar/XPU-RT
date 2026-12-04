@@ -40,7 +40,8 @@ def _hart(m):
 
 
 def _net_of(job, names):
-    return next((n for n in names if job.startswith(n) and job[len(n):].isdigit()), None)
+    # k1-optab t9: a one-shot (aperiodic) network's job name is the network name itself (no instance number)
+    return next((n for n in names if job == n or (job.startswith(n) and job[len(n):].isdigit())), None)
 
 
 def factor(table, victim, same, other, key="factor"):
@@ -66,7 +67,7 @@ def retime(dispatches, spec, table, iters=8, key="factor"):
         job = str(d["job_name"])
         n = _net_of(job, names)
         g = int(str(k).rsplit("_dispatch_", 1)[1]) if "_dispatch_" in str(k) else int(d.get("id", 0))
-        rows.append({"key": k, "job": job, "net": n, "inst": int(job[len(n):]) if n else 0, "g": g,
+        rows.append({"key": k, "job": job, "net": n, "inst": int(job[len(n):]) if (n and job[len(n):]) else 0, "g": g,
                      "harts": [_hart(m) for m in str(d["hardware_target"]).split("+")],
                      "s0": float(d["start_time"]), "d0": float(d["duration"]),
                      "rel_us": d.get("release_us")})
@@ -92,7 +93,7 @@ def retime(dispatches, spec, table, iters=8, key="factor"):
                 t = max(t, jend[r["job"]])
             if r["g"] == 0 and r["net"]:
                 for (pn, lag) in preds.get(r["net"], []):
-                    pe = jend.get(f"{pn}{r['inst'] - lag}")
+                    pe = jend.get(pn if (pn in nets and not nets[pn].get("period")) else f"{pn}{r['inst'] - lag}")
                     if pe is not None and r["inst"] - lag >= 0:
                         t = max(t, pe)
             d = r["d0"] * fac[r["job"]]
