@@ -839,7 +839,40 @@ def schedule_iree_networks(
                                 cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_)))
                             except Exception:
                                 continue
+                        # hw-suite H14 (6) junk-table guard re-solve, opt-in: XPURT_CPSAT_HINTS=a.json,b.json -- external
+                        # schedules in the XPU-RT output format (e.g. the heur solver's window-feasible table of the same
+                        # spec) join the seed set (port of the k1-gran opt-in of the agent / heur trees, 1a138b42); ops a
+                        # hint does not cover take the best constructive picker's placement. XPURT_CPSAT_HINTS_FIRST=1 ranks
+                        # a hint file first when it has no missed window (the re-solve starts from it). Unset = unchanged.
+                        for _hp in [x for x in os.environ.get("XPURT_CPSAT_HINTS", "").split(",") if x]:
+                            try:
+                                _H = json.load(open(_hp))["dispatches"]
+                                _cmap = {"+".join(sorted(cb)): ci for ci, cb in enumerate(c.combos)}
+                                _base = min(cands, key=lambda x: x[0])[1] if cands else None
+                                _t = np.array(_base[0], dtype=float) if _base else np.zeros(c.n)
+                                _al = np.array(_base[1], dtype=float) if _base else np.zeros((c.n, c.n_combos))
+                                _hit = 0
+                                for _i, _op in enumerate(c.ops):
+                                    _d = _H.get(getattr(_op, "operation_name", None) or "")
+                                    if _d is None:
+                                        continue
+                                    _ci = _cmap.get("+".join(sorted(str(_d["hardware_target"]).split("+"))))
+                                    if _ci is None or not np.isfinite(c.dur[_i][_ci]):
+                                        continue
+                                    _t[_i] = float(_d["start_time"])
+                                    _al[_i] = 0.0
+                                    _al[_i][_ci] = 1.0
+                                    _hit += 1
+                                o, ms, _ = _ev(c, _t, _al, True)
+                                print(f"  cpsat warm-best hint file {os.path.basename(_hp)}: {_hit}/{c.n} ops placed from it, "
+                                      f"missed_windows={ms} objective_makespan={o}", flush=True)
+                                _key = (-1, 0, o) if (os.environ.get("XPURT_CPSAT_HINTS_FIRST") and ms == 0) else (1 if ms > 0 else 0, ms, o)
+                                cands.append((_key, (_t, _al)))
+                            except Exception as _x:
+                                print(f"  cpsat warm-best hint file {_hp}: failed ({_x})", flush=True)
                         cands.sort(key=lambda x: x[0])
+                        if os.environ.get("XPURT_CPSAT_HINTS"):
+                            print(f"  cpsat warm-best hint key = {cands[0][0] if cands else None}", flush=True)
                         return cands[0][1] if cands else None
 
                     def _greedy_fn(_w, _cp=_cp):
