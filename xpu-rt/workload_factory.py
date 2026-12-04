@@ -103,6 +103,12 @@ def build_machine_combinations(
         cores = [f"{machine_type}#{i}" for i in range(count)]
         if mode == "shard" and (shard_kinds is None or machine_type in shard_kinds):
             combinations.extend(aligned_core_blocks(cores))
+            # hw-suite H9 (a), opt-in: XPURT_SHARD_EXTRA_WIDTHS=3[,..] adds every contiguous window of those widths
+            # (4 cores, width 3: [#0,#1,#2] and [#1,#2,#3]). CP-SAT and the list schedulers keep one interval per core,
+            # so groups that share a core are serialised as for aligned blocks. Default unset: unchanged.
+            for w in sorted({int(x) for x in os.environ.get("XPURT_SHARD_EXTRA_WIDTHS", "").split(",") if x.strip()}):
+                if 1 < w < len(cores) and w & (w - 1):
+                    combinations.extend(list(cores[i:i + w]) for i in range(len(cores) - w + 1))
         elif mode == "shard":
             combinations.extend([c] for c in cores)
         elif mode == "singletons":
@@ -769,7 +775,14 @@ def create_workload_from_network_hierarchy(
         to_instances = periodic_network_to_instances.get(to_network, [to_network])
 
         if from_periodic and to_periodic:
-            if len(from_instances) == len(to_instances):
+            lag = int(edge.get('lag', 0) or 0)
+            if len(from_instances) == len(to_instances) and lag:
+                # k1-gran (opt-in edge 'lag': L): pipelined frames, instance i feeds instance i + L (the consumer of
+                # frame i runs in a later window). Consumers i < L take the previous hyperperiod's producers, which
+                # closed by the end of that hyperperiod, so they carry no edge inside this one.
+                for i in range(lag, len(to_instances)):
+                    expanded_edges.append({'from': from_instances[i - lag], 'to': to_instances[i]})
+            elif len(from_instances) == len(to_instances):
                 # Same rate: instance i feeds instance i, one tick to one tick.
                 for from_inst, to_inst in zip(from_instances, to_instances):
                     expanded_edges.append({'from': from_inst, 'to': to_inst})
