@@ -1118,6 +1118,16 @@ for k in range(S - 1):
     for i, c3 in fsn_cmd.items():
         vf[i] = c3[0]; vlat[i] = c3[1]; om_tot[i] = c3[2]
     # ---- netfid amendment 9: schedule-walk envs (one env per call; inputs at job start, outputs at job end)
+    if VIPA and VWALK and t >= 0.3 - 0.0101:
+        if abs(t / 0.01 - round(t / 0.01)) < 1e-6:      # 10 ms snapshot grid (camera frame = latest 20 Hz render, robot pose)
+            _rgbw = camera_rgb(); _Kw = uenv.scene["fpv_camera"].data.intrinsic_matrices[0].cpu().numpy()
+            for i in VWALK:
+                if done[i]: continue
+                r_ = _rgbw[i:i + 1].to(ndev)
+                if r_.dtype != torch.uint8: r_ = (r_.float() * (255.0 if r_.float().max() <= 1.5 else 1.0)).clamp(0, 255).to(torch.uint8)
+                cq1 = q[i:i + 1].to(ndev).float(); cp1 = p[i:i + 1].to(ndev).float() + _qa(cq1, torch.tensor([_cp], device=ndev, dtype=torch.float32))
+                S_ = VWALK[i].setdefault("snaps", {}); S_[round(t, 4)] = dict(rgb=r_.clone(), cq=cq1, cp=cp1, p=p[i:i + 1].clone(), K=_Kw)
+                for x_ in sorted(S_)[:-3]: del S_[x_]
     if VIPA and VWALK and t >= 0.3:
         for i in VWALK:
             if done[i]: continue
@@ -1125,14 +1135,15 @@ for k in range(S - 1):
             if "nw" not in W_:
                 class _CB:
                     def __init__(s_, i): s_.i = i
-                    def _frame(s_):
-                        cam_ = uenv.scene["fpv_camera"]; i = s_.i
-                        rgb_ = camera_rgb()[i:i + 1].to(ndev)
-                        if rgb_.dtype != torch.uint8: rgb_ = (rgb_.float() * (255.0 if rgb_.float().max() <= 1.5 else 1.0)).clamp(0, 255).to(torch.uint8)
-                        cq1 = q[i:i + 1].to(ndev).float(); cp1 = p[i:i + 1].to(ndev).float() + _qa(cq1, torch.tensor([_cp], device=ndev, dtype=torch.float32))
-                        return rgb_, cq1, cp1, cam_.data.intrinsic_matrices[0].cpu().numpy()
+                    def _snap(s_, ts):      # the 10 ms-grid snapshot at or before the planned start
+                        S_ = VWALK[s_.i]["snaps"]; tk_ = max([x_ for x_ in S_ if x_ <= ts + 1e-9], default=min(S_))
+                        W_ = VWALK[s_.i]; W_.setdefault("shift_ms", [])
+                        if len(W_["shift_ms"]) < 3000: W_["shift_ms"].append(round(1e3 * (ts - tk_), 2))
+                        return S_[tk_]
+                    def _frame(s_, ts):
+                        sn_ = s_._snap(ts); return sn_["rgb"], sn_["cq"], sn_["cp"], sn_["K"]
                     def depth_start(s_, ts):
-                        i = s_.i; rgb_, cq1, cp1, K_ = s_._frame(); t0_ = _vt()
+                        i = s_.i; rgb_, cq1, cp1, K_ = s_._frame(ts); t0_ = _vt()
                         D_ = VDEP[VSPEC[i]["dep_key"]](rgb_)[0]
                         VIPLOG[i]["ms"]["dep"] += 1e3 * (_vt() - t0_)
                         return dict(D=D_, cq=cq1, cp=cp1, t=t, K=K_)
@@ -1144,14 +1155,14 @@ for k in range(S - 1):
                         if len(VIPLOG[i].setdefault("dscale", [])) < 3000: VIPLOG[i]["dscale"].append(round(_sc, 4))
                         return dict(d_, D=d_["D"] * _sc, scaled=True)
                     def seg_start(s_, ts):
-                        i = s_.i; rgb_, _, _, _ = s_._frame(); t0_ = _vt()
+                        i = s_.i; rgb_, _, _, _ = s_._frame(ts); t0_ = _vt()
                         C_ = VSEG[VSPEC[i]["sem_key"]](rgb_)[0]
                         VIPLOG[i]["ms"]["seg"] += 1e3 * (_vt() - t0_)
                         return dict(C=C_, t=t)
                     def yolo_start(s_, ts):
                         i = s_.i
                         if GATE is None or i not in GATE.spec: return None
-                        rgb_, _, _, K_ = s_._frame(); sp1 = GATE.spec[i]
+                        rgb_, _, _, K_ = s_._frame(ts); sp1 = GATE.spec[i]
                         return dict(rgb=rgb_, boxes=GATE.dets[sp1["det"]](rgb_, sp1["conf"]), t=t, K=K_)
                     def yolo_end(s_, o_, dav_, ts):
                         i = s_.i
@@ -1165,7 +1176,7 @@ for k in range(S - 1):
                         D1 = dav_["D"][None]
                         C1 = sav_["C"][None] if sav_ is not None else torch.zeros_like(D1, dtype=torch.long)
                         S1 = _PAL[C1.long()].permute(0, 3, 1, 2)
-                        sp1, _ = progress(p[i:i + 1, :2])      # goal from the robot's pose now, in the depth frame's camera pose
+                        sp1, _ = progress(s_._snap(ts)["p"][:, :2])      # goal from the robot's pose at the planner start snapshot, in the depth frame's camera pose
                         g1 = point_at(sp1 + GOAL_ARM[i:i + 1].to(sp1.device)).to(ndev)
                         gd1 = torch.cat([g1, cp1[:, 2:3]], -1) - cp1; gd1[:, 2] = 0.0
                         gc1 = _qa(_qi(cq1), gd1)
@@ -1194,7 +1205,8 @@ for k in range(S - 1):
                         i = s_.i; vip_path[i] = o_["pw"]; L_ = VIPLOG[i]
                         for k_, v_ in (("walk_age_dep_ms", t - o_["t_dep"]), ("walk_lat_plan_ms", t - o_["t"])) + ((("walk_age_sem_ms", t - o_["t_sem"]),) if o_["t_sem"] is not None else ()):
                             if len(L_.setdefault(k_, [])) < 3000: L_[k_].append(round(1e3 * v_, 1))
-                W_["nw"] = NWK.NavWalk(RWK.RoseWalk(W_["mw"], W_["t0"]), _CB(i), W_["has_post"], W_["needs_seg"])
+                W_["nw"] = NWK.NavWalk(RWK.RoseWalk(W_["mw"], t), _CB(i), W_["has_post"], W_["needs_seg"]); W_["t_anchor"] = t
+                W_["nw"].step(t - 1e-9, t); continue      # first window (t0 - eps, t0] includes the t0 starts
             W_["nw"].step(t - dt, t)
     # ---- ViPlanner arms: perception + planner at VSPEC hz (zero delay), path follower at 50 Hz
     if VIPA and t >= 0.3:
@@ -1607,7 +1619,7 @@ with open(args.out, "a") as fo:
                                  hfov_deg=math.degrees(HFOV), fm=FMCFG if bool(M_FMIMG[i] | M_E2E[i]) else None,
                                  fm_dz=fm_diag[i]["dz"], fm_pdet=fm_diag[i]["pdet"],
                                  e2e=E2E[i].log if i in E2E else None, env=i,
-                                 vip=(dict(VIPLOG[i], walk=(dict(VWALK[i]["nw"].log, yolo_age_ms=VWALK[i].get("yolo_age_ms", [])) if i in VWALK and "nw" in VWALK[i] else None), unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
+                                 vip=(dict(VIPLOG[i], walk=(dict(VWALK[i]["nw"].log, yolo_age_ms=VWALK[i].get("yolo_age_ms", []), shift_ms=VWALK[i].get("shift_ms", []), t_anchor=VWALK[i].get("t_anchor")) if i in VWALK and "nw" in VWALK[i] else None), unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
                                            mae_yaw=fsn_stat[i]["ey"] / max(1, fsn_stat[i]["n"]),
                                            mae_speed=fsn_stat[i]["ev"] / max(1, fsn_stat[i]["n"]),
                                            ms_per_tick=fsn_stat[i]["ms"] / max(1, fsn_stat[i]["n"])) if i in FSN else None))) + "\n")

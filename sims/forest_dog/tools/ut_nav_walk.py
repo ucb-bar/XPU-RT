@@ -64,4 +64,8 @@ for spec_f, E in zip(sys.argv[1::2], map(float, sys.argv[2::2])):
     # plan age at use: applied time - capture time of the depth frame it used
     cap = {e[1]: e[3][1] for e in log if e[0] == "plan_s"}
     age = [1e3 * (e[1] - cap[e[3][1]]) for e in pe if e[3][1] in cap]
-    if age: print(f"    plan age at use (ms, apply - depth frame): min {min(age):.0f} median {sorted(age)[len(age)//2]:.0f} max {max(age):.0f}")
+    if age: print(f"    plan age at use (ms, apply - depth step): min {min(age):.0f} median {sorted(age)[len(age)//2]:.0f} max {max(age):.0f}")
+    sh = {}
+    for e in log:      # sampling shift: planned start - last 10 ms grid step <= start (the snapshot the job reads)
+        if e[0].endswith("_s"): sh.setdefault(e[0][:-2], []).append(1e3 * (e[2] - math.floor(round(e[2] / 0.01, 9)) * 0.01))
+    print("    sampling shift ms (start - snapshot), max / mean per role:", {r: (round(max(v), 2), round(sum(v) / len(v), 2)) for r, v in sorted(sh.items())})
