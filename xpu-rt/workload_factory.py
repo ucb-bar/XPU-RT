@@ -91,6 +91,12 @@ def build_machine_combinations(
         cores = [f"{machine_type}#{i}" for i in range(count)]
         if mode == "shard":
             combinations.extend(aligned_core_blocks(cores))
+            # hw-suite H9 (a), opt-in: XPURT_SHARD_EXTRA_WIDTHS=3[,..] adds every contiguous window of those widths
+            # (4 cores, width 3: [#0,#1,#2] and [#1,#2,#3]). CP-SAT and the list schedulers keep one interval per core,
+            # so groups that share a core are serialised as for aligned blocks. Default unset: unchanged.
+            for w in sorted({int(x) for x in os.environ.get("XPURT_SHARD_EXTRA_WIDTHS", "").split(",") if x.strip()}):
+                if 1 < w < len(cores) and w & (w - 1):
+                    combinations.extend(list(cores[i:i + w]) for i in range(len(cores) - w + 1))
         elif mode == "singletons":
             combinations.extend([c] for c in cores)
         else:
