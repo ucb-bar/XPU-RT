@@ -435,6 +435,7 @@ if VIPA:
                 w_, sz_ = d_.split("@")
                 GATE.dets[d_] = VB.BoardDetector(BRD, os.environ.get("YOLO_WEIGHTS", "yolov8n.pt") if w_ == "yolov8n" else w_, sz_)
         print(f"[vipcl] safety layer on envs {SAFE_IDX}", flush=True)
+    _gtn = {i: [0, 0] for i in SAFE_IDX}      # netfid: gate events / halts already matched to ground truth
     # board in the loop: per env, results waiting for their release time (sim s): ("plan", path) / ("gate", fn)
     BPEND = {i: [] for i in VIP_IDX}
     # modelled latency (vip_rungs.py): an arm with vip.npu_ms gets its plan that many ms (sim time) after frame capture,
@@ -1215,6 +1216,26 @@ for k in range(S - 1):
             vf[i] = vip_cmd[i][0]; vlat[i] = 0.0; om_tot[i] = vip_cmd[i][1]
             if GATE is not None and i in GATE.spec and not done[i]:
                 vf[i], om_tot[i] = GATE.apply(i, t, dt, vip_cmd[i][0], vip_cmd[i][1])
+        if GATE is not None and k % ctl_every == 0 and _gtn is not None:      # netfid: ground truth next to the gate's person ranges and halts
+          try:
+            _gl = [i for i in GATE.spec if not done[i] and (len(GATE.log[i]["events"]) > _gtn[i][0] or GATE.log[i].get("halts", 0) > _gtn[i][1])]
+            if _gl:
+                _px = PT.xy(t); _px = (_px if _px.dim() == 3 else _px[None].expand(N, -1, -1)) if _px.numel() else None
+                for i in _gl:
+                    L_ = GATE.log[i]; s_ = GATE.spec[i]
+                    if _px is not None:
+                        d_ = (_px[i].to(p.device) - p[i, :2]); c_, sn_ = torch.cos(yaw[i]).to(p.device), torch.sin(yaw[i]).to(p.device)
+                        fx_ = (c_ * d_[:, 0] + sn_ * d_[:, 1]).cpu().numpy(); fy_ = (-sn_ * d_[:, 0] + c_ * d_[:, 1]).cpu().numpy()
+                        inc_ = (fx_ > 0) & (np.abs(fy_) <= s_["corridor_m"] + 0.3)
+                        gt_ = (round(float(fx_[inc_].min()), 2) if inc_.any() else None, round(float(np.hypot(fx_, fy_).min()), 2))
+                    else:
+                        gt_ = (None, None)
+                    for e_ in L_["events"][_gtn[i][0]:]:
+                        if len(L_.setdefault("gt_ev", [])) < 2000: L_["gt_ev"].append((e_[0], e_[1]) + gt_)      # (t, est range, GT in-corridor range, GT nearest)
+                    if L_.get("halts", 0) > _gtn[i][1] and len(L_.setdefault("gt_halt", [])) < 200: L_["gt_halt"].append((round(t, 2),) + gt_)
+                    _gtn[i] = [len(L_["events"]), L_.get("halts", 0)]
+          except Exception as _ex:      # logging only: never let it end the episode
+            print(f"[netfid] gate GT logging disabled: {_ex!r}", flush=True); _gtn = None
     # ---- navigator command -> Go1 (vx, wz) at 50 Hz (go1_forest.Loco: skill rule, teacher / student, delay)
     if k % ctl_every == 0:
         wz_ = om_tot + torch.where(M_PS, torch.zeros_like(vlat), torch.atan2(vlat, vf.clamp_min(0.15)))
