@@ -24,6 +24,14 @@ def main(inp, outp):
     horizon = sum(max(d for d in row if d >= 0) if any(d >= 0 for d in row) else 0
                   for row in dur)
     horizon = max(horizon, max((v for v in max_end if v >= 0), default=0)) + 1
+    # XPURT_CPSAT_APER_HORIZON (computed in cpsat_scheduler.build_payload): a
+    # bound every aperiodic end fits under in some feasible schedule, in place
+    # of the sum of every op's largest duration. Periodic ops keep max_end.
+    horizon_sum_of_max = horizon
+    if m.get("aper_horizon") is not None:
+        horizon = max(int(m["aper_horizon"]), max((v for v in max_end if v >= 0), default=0)) + 1
+        print(f"cpsat horizon: aper_horizon bound {horizon - 1} (sum-of-max was {horizon_sum_of_max - 1}); "
+              f"guards={json.dumps(m.get('guards', {}))}")
 
     # ------------------------------------------------------------------
     # Redundant bounds.
@@ -329,6 +337,9 @@ def main(inp, outp):
 
     name = solver.StatusName(status)
     out = {"status": name, "wall": wall}
+    if m.get("aper_horizon") is not None:
+        out["horizon"] = horizon - 1
+        out["horizon_sum_of_max"] = horizon_sum_of_max - 1
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         out["start"] = [solver.Value(s) for s in start]
         out["combo"] = [next(c for c in range(n_combos)
