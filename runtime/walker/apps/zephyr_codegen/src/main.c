@@ -259,7 +259,16 @@ int main(void)
             printf("FATAL: xw: table %d did not bind\n", t);
             fatal_exit();
         }
+#ifdef CONFIG_XWFS_PREPARE_IRQ_GUARD
+    /* opt-in (fs-su P6-fs diagnostics): the pool weight prepare runs vector code on the main thread; mask interrupts around
+     * it as the IRQ guard does for every kernel call (a timer interrupt inside a vector loop can return with a scalar
+     * register corrupted on Saturn) */
+    const unsigned long prep_key = xw_os_irq_lock();
     const int bad = xwfs_prepare();
+    xw_os_irq_unlock(prep_key);
+#else
+    const int bad = xwfs_prepare();
+#endif
     if (bad) {
         printf("FATAL: xw: %d pool weight prepare call(s) failed\n", bad);
         fatal_exit();

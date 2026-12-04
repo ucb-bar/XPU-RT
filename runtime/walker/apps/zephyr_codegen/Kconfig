@@ -34,6 +34,10 @@ config XWFS_GATE_MARGIN_NS
 	  The walker sleeps to gate - margin and spins the rest. A margin larger than the table's horizon makes every
 	  release gate a spin (no k_sleep on the walker threads; opt-in, fs-su P6-fs diagnostics).
 
+config XWFS_PREPARE_IRQ_GUARD
+	bool "Mask interrupts around the pool weight prepare (main thread vector code)"
+	default n
+
 config XWFS_RODATA_PAD
 	int "Bytes of padding at the start of rodata (.srodata; layout experiments: shifts the models' weights)"
 	default 0
