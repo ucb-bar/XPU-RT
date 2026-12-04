@@ -160,7 +160,10 @@ xw_team *xw_cur_team(void) { return t_team; }
 
 static void team_dyn_run(xw_team *T, int wid)
 {
-    const int64_t n = T->n, ch = T->grain > n / (4 * T->nw) ? T->grain : (n / (4 * T->nw) > 0 ? n / (4 * T->nw) : 1);
+    /* team_dyn 1: chunks of max(grain, n / 4nw); team_dyn 2 (k1-vipl): chunks of exactly grain, as the plan interpreter's own
+     * dynamic pool (--pool 0) claims them */
+    const int64_t n = T->n, ch = G->team_dyn == 2 ? T->grain :
+                                 T->grain > n / (4 * T->nw) ? T->grain : (n / (4 * T->nw) > 0 ? n / (4 * T->nw) : 1);
     for (;;) {
         const int64_t i0 = atomic_fetch_add_explicit(&T->next, ch, memory_order_relaxed);
         if (i0 >= n) break;
