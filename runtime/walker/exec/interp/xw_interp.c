@@ -13,12 +13,15 @@
  * missing.
  *
  *   xw_interp_<target> mm --models MODELS.txt --tables T1.txt[,T2.txt...] --out OUTPREFIX [--fifo PRIO] [--shed 0|1]
- *           [--shed-class NODE:CLASS,...] [--spin-us 20] [--team-spin-us 200] [--grace-s 5] [--optime] [--units]
+ *           [--shed-class NODE:CLASS,...] [--defer 0|1] [--event NODE,...] [--event-deadline-ms 5000] [--spin-us 20] [--team-spin-us 200] [--grace-s 5] [--optime] [--units]
  *           [--platform k3|vq] ...
  *
  * Shedding (Q566, DESIGN.md "Shedding"): --shed defaults to 1 on --platform vq (0 elsewhere, as before). Shed classes:
  * --shed-class, else a models-file line `shed NAME CLASS` (after the model line), else 0 (protected) for diffusion
  * students and MPC models (ddpm / hddpm / gddpm / qddpm / gmpc), else the walker core's rate-monotonic rank.
+ * Deferral and events (DESIGN.md 2.3b / 2.3c): --defer defaults to 1 on --platform vq (Q576); event work = --event
+ * NODE,..., models-file `event NAME ...` lines (node or model names) and every asr model; never shed, carried across
+ * tables, fails explicitly (status 4) after --event-deadline-ms.
  *
  * Models file and table format: as the legacy interpreter walker (see runtime/walker/DESIGN.md); every flag of the legacy interpreter walker is accepted with the same
  * meaning, and the outputs (OUTPREFIX.<i>.csv, .stat0/.stat1, RESULT / MMSTAT / MMMODEL / OPTIME lines, --dump files)
@@ -49,6 +52,7 @@
 #endif
 #ifdef XK_HTP
 #include "htp.h"                    /* harness_hexagon: ModelBlaster kernels on the v75 NPU (htp kind) */
+void htp_attn_masks_refresh(htp_graph *G) __attribute__((weak));   /* vq-lang htp_rt.c; absent in older htp trees */
 #endif
 #ifdef XK_AOCL
 #include "xk_aocl.h"                /* harness_adreno: ModelBlaster kernels on the Adreno 623 (aocl kind) */
@@ -89,7 +93,7 @@ static inline void rt_breath(void) { xw_breath(); }
 enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM, MT_EMAP, MT_VAD, MT_ASR, MT_WARM };
 enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC, U_EMAP, U_VAD, U_ASR, U_WARM };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
-       GL_X_IN, GL_G_INIT };
+       GL_X_IN, GL_G_INIT, GL_W_OUT };
 /* A9 (vsros sweep, 2026-11-29): own-kernel accelerator kinds. `model NAME hrun PLAN_PREFIX INPUT.bin` = the plan on the
  * htp kind (v75 NPU, harness_hexagon), `model NAME grun PLAN_PREFIX INPUT.bin` = the plan on the aocl kind (Adreno
  * OpenCL, harness_adreno). Units: the input glue, then one U_XOP per IR op; an entry's contiguous op units are issued as
@@ -172,6 +176,9 @@ typedef struct {
     int spmode;                     /* vad: mode requested at a speech onset (-1 none) */
     float spthr;                    /* vad: speech threshold */
     int spon;                       /* vad: last chunk was speech */
+    int spx;                        /* whisper-npu: asrn (NPU encoder path: unit 0 = mel, unit 1 = decode) */
+    long spmel, spenc, spstale;     /* asrn: mel windows exported, encoder outputs delivered (wenc), stale decodes */
+    int wlink;                      /* whisper-npu: wenc model -> its asrn model (-1: none) */
     long spnon;                     /* vad: onsets seen */
     uint8_t *xunsafe;               /* hrun / hddpm: per op i, the boundary before op i is unsafe when other graphs run
                                        between two ranges (htp_cut_unsafe reason bits, fused-neighbour advisory excluded) */
@@ -312,10 +319,22 @@ static void run_glue(mm_model *m, int id, int s)
     case GL_Q_IN:
         for (int i = 0; i < m->nstage; i++) memcpy(m->stage_dst[i], m->stage_src[i], m->stage_n[i]);
         break;
+    case GL_W_OUT:                  /* whisper-npu: wenc output -> its asrn model's external encoder output */
+#if defined(XK_SPEECH) && defined(XK_HTP)
+        if (m->wlink >= 0) {
+            mm_model *a = &g_models[m->wlink];
+            htp_get_output((htp_graph *)m->xg, 0, xs_asr_enc_out(a->sp));
+            a->spenc = a->spmel;
+        }
+#endif
+        break;
     case GL_X_IN: {
         size_t rb = 0;
         for (int i = 0; i < m->xn_in; i++) rb += m->xin_b[i];
         const uint8_t *src = in_rec(m, rb);
+#ifdef XK_SPEECH
+        if (m->wlink >= 0) src = (const uint8_t *)xs_asr_enc_in(g_models[m->wlink].sp);    /* wenc: the asrn mel window */
+#endif
         for (int i = 0; i < m->xn_in; i++) {
 #ifdef XK_HTP
             if (m->type == MT_HRUN) htp_set_input((htp_graph *)m->xg, i, src);
@@ -325,6 +344,11 @@ static void run_glue(mm_model *m, int id, int s)
 #endif
             src += m->xin_b[i];
         }
+#ifdef XK_HTP
+        /* vq-rt-gantt: graphs with runtime attention masks (vq-lang Qwen parser plans: the binary16 cast of an fp32 bias
+         * input) rebuild their mask tiles from the new input, as htp run does (no-op for every other plan / older htp) */
+        if (m->type == MT_HRUN && htp_attn_masks_refresh) htp_attn_masks_refresh((htp_graph *)m->xg);
+#endif
         break;
     }
     case GL_DD_PRE: {
@@ -758,14 +782,34 @@ static void run_vad(mm_model *m)
 #endif
     m->nexec++;
 }
-static void run_asr(mm_model *m, int kind)
+static void run_asr(mm_model *m, int kind, int arg)
 {
 #ifdef XK_SPEECH
     xw_team *T = mbpi_cur_team;
     const int nt = T ? xw_team_size(T) : 1;
     int cpus[XW_MAXH], nc = 0;
     if (T) for (int w = 0; w < nt && nc < XW_MAXH; w++) { const int hh = xw_team_hart(T, w); if (hh >= 0) cpus[nc++] = g_pf.cpu_of_hart[hh]; }
-    if (xs_asr_run(m->sp, nt, nc ? cpus : NULL, nc)) { fprintf(stderr, "k3mm: %s whisper_full failed\n", m->name); _exit(5); }
+    /* vq-rt-gantt: the ASR is a long best-effort job (0.5 s on the A78C x4). Run at SCHED_FIFO (the walker's), its whisper.cpp
+     * threads kept four CPUs RT-busy for 0.5 s and the NPU proxy (FIFO, CPU 7) stalled 363 ms (RT runtime borrowed across
+     * CPUs, board run r14): the job drops to SCHED_OTHER for whisper_full (its threads inherit it) and restores the policy.
+     * XW_ASR_RT=1 keeps the walker's policy. */
+    struct sched_param sp0, sp1 = {0};
+    int pol0 = SCHED_OTHER;
+    const int demote = !getenv("XW_ASR_RT") && !pthread_getschedparam(pthread_self(), &pol0, &sp0) && pol0 != SCHED_OTHER;
+    if (demote) pthread_setschedparam(pthread_self(), SCHED_OTHER, &sp1);
+    int rc;
+    if (!m->spx) rc = xs_asr_run(m->sp, nt, nc ? cpus : NULL, nc);
+    else if (arg == 1) {            /* whisper-npu asrn unit 0: log-mel + the encoder input window (wenc reads it) */
+        rc = xs_asr_mel(m->sp, nt, nc ? cpus : NULL, nc);
+        m->spmel++;
+    } else {                        /* asrn unit 1: whisper.cpp decode on the wenc output (external-encoder hook) */
+        if (m->spenc != m->spmel) m->spstale++;      /* the encoder output is not this command's: counted (ASRNPU line) */
+        rc = xs_asr_run_ext(m->sp, nt, nc ? cpus : NULL, nc);
+    }
+    if (demote) pthread_setschedparam(pthread_self(), pol0, &sp0);
+    if (rc) { fprintf(stderr, "k3mm: %s whisper %s failed\n", m->name, m->spx && arg == 1 ? "mel" : "whisper_full"); _exit(5); }
+#else
+    (void)arg;
 #endif
     (void)kind;
     m->nexec++;
@@ -799,12 +843,12 @@ static void run_warm(mm_model *m, int kind)
     }
     m->nexec++;
 }
-static void run_vq_unit(mm_model *m, int type, int kind)
+static void run_vq_unit(mm_model *m, int type, int kind, int arg)
 {
     if (type == U_GMPC) run_gmpc(m);
     else if (type == U_EMAP) run_emap(m);
     else if (type == U_VAD) run_vad(m);
-    else if (type == U_ASR) run_asr(m, kind);
+    else if (type == U_ASR) run_asr(m, kind, arg);
     else run_warm(m, kind);
 }
 static void dump_vq_integ(mm_model *m, FILE *f, const char *prefix)
@@ -873,7 +917,7 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
             if (x->type == U_OP) mbpi_run_ops(&m->g[x->graph][kind], x->op, x->op + 1);
             else if (x->type == U_QNN) run_qnn(m, x->graph);
             else if (x->type == U_ORT) run_ort(m);
-            else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind);
+            else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind, x->arg);
             else if (x->type == U_SYNTH) run_synth(m, u);
             else run_glue(m, x->arg, x->op);
             m->optime[m->qkind ? (kind & 1) : kind][u] += mbpi_now_ns() - t0;
@@ -883,7 +927,7 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
         if (x->type == U_OP) mbpi_run_ops(&m->g[x->graph][kind], x->op, x->op + 1);
         else if (x->type == U_QNN) run_qnn(m, x->graph);
         else if (x->type == U_ORT) run_ort(m);
-        else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind);
+        else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind, x->arg);
         else if (x->type == U_SYNTH) run_synth(m, u);
         else run_glue(m, x->arg, x->op);
         rt_breath();
@@ -1033,12 +1077,13 @@ static int dcmp(const void *x, const void *y) { const double u = *(const double 
 static void load_model(const char *line)
 {
     mm_model *m = &g_models[g_nmodels];
+    m->wlink = -1;
     char ty[16], a[6][512];
     int steps = 5;
     memset(a, 0, sizeof a);
     int n = sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %511s %d", m->name, ty, &m->attn,
                    &m->rowq, a[0], a[1], a[2], a[3], a[4], a[5], &steps);
-    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "gmpc") || !strcmp(ty, "gddpm") || !strcmp(ty, "emap") || !strcmp(ty, "vad") || !strcmp(ty, "asr") || !strcmp(ty, "warm") ||
+    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "gmpc") || !strcmp(ty, "gddpm") || !strcmp(ty, "emap") || !strcmp(ty, "vad") || !strcmp(ty, "asr") || !strcmp(ty, "asrn") || !strcmp(ty, "wenc") || !strcmp(ty, "warm") ||
                               !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
     int64_t sz;
     if (!strcmp(ty, "run")) {
@@ -1377,8 +1422,13 @@ static void load_model(const char *line)
 #else
         fprintf(stderr, "k3mm: emap model %s needs a build with EM=<runtime/emap>\n", m->name); exit(2);
 #endif
-    } else if (!strcmp(ty, "vad") || !strcmp(ty, "asr")) {
+    } else if (!strcmp(ty, "vad") || !strcmp(ty, "asr") || !strcmp(ty, "asrn")) {
 #ifdef XK_SPEECH
+        /* whisper-npu: model NAME asrn WHISPER.bin UTT.wav AUDIO_CTX: the ASR with the encoder on the NPU (a `wenc` model
+         * linked to it): unit 0 = whisper.cpp's log-mel + the encoder input window [80][2 AUDIO_CTX] (CPU), unit 1 = the
+         * whisper.cpp decode on the wenc output through the external-encoder hook (CPU; cross-attention K / V + decoder).
+         * A table runs unit 0, then the wenc job (NPU), then unit 1, as separate entries (any CPU lanes; team width =
+         * threads). Event work like asr. --dump: the text. */
         /* model NAME@K vad SILERO.bin STREAM.wav [THR] [ONSET_MODE]: one 32 ms Silero chunk per job (state kept, the stream
          * wraps); a speech onset (first chunk >= THR, default 0.5) requests mode ONSET_MODE of a mode run (-1: none).
          * model NAME@K asr WHISPER.bin UTT.wav [AUDIO_CTX]: one greedy Whisper decode of the utterance per job (the entry's
@@ -1393,6 +1443,11 @@ static void load_model(const char *line)
             m->spthr = thr; m->spmode = ex;
             m->type = MT_VAD;
             add_unit(m, U_VAD, 0, 0, 0);
+        } else if (!strcmp(ty, "asrn")) {
+            m->sp = xs_asr_open(a[0], a[1], (int)thr);
+            m->type = MT_ASR; m->spx = 1;
+            add_unit(m, U_ASR, 0, 0, 1);
+            add_unit(m, U_ASR, 0, 0, 2);
         } else {
             m->sp = xs_asr_open(a[0], a[1], (int)thr);
             m->type = MT_ASR;
@@ -1453,7 +1508,10 @@ static void load_model(const char *line)
 #else
         fprintf(stderr, "k3mm: gddpm model %s needs -DXK_G16\n", m->name); exit(2);
 #endif
-    } else if (!strcmp(ty, "hrun") || !strcmp(ty, "grun")) {
+    } else if (!strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "wenc")) {
+        /* whisper-npu: model NAME@H wenc PLAN_PREFIX ASRN_NAME: the Whisper encoder plan (ModelBlaster whisper_tiny_enc) as
+         * an hrun model whose input is the asrn model's encoder input window (its unit 0) and whose output glue (last unit)
+         * hands [T][384] to that model's decode (its unit 1); the asrn line comes first. Mark it `event` in the models file. */
         char pp[3][560];
         snprintf(pp[0], sizeof pp[0], "%s.plan", a[0]); snprintf(pp[1], sizeof pp[1], "%s.wblob", a[0]);
         snprintf(pp[2], sizeof pp[2], "%s.cblob", a[0]);
@@ -1463,10 +1521,19 @@ static void load_model(const char *line)
         snprintf(pp[0], sizeof pp[0], "%s.plan", a[0]); snprintf(pp[1], sizeof pp[1], "%s.wblob", a[0]);
         snprintf(pp[2], sizeof pp[2], "%s.cblob", a[0]);
         m->ng = 0;
-        m->in = mbpi_read_file(a[1], &sz);
-        m->insz = sz;
+        int wl = -1;
+        if (ty[0] == 'w') {
+#ifdef XK_SPEECH
+            for (int q = 0; q < g_nmodels; q++)
+                if (!strcmp(g_models[q].name, a[1]) && g_models[q].type == MT_ASR && g_models[q].spx) wl = q;
+#endif
+            if (wl < 0) { fprintf(stderr, "k3mm: wenc %s: no asrn model %s before it\n", m->name, a[1]); exit(2); }
+        } else {
+            m->in = mbpi_read_file(a[1], &sz);
+            m->insz = sz;
+        }
         int nops = 0;
-        if (ty[0] == 'h') {
+        if (ty[0] == 'h' || ty[0] == 'w') {
 #ifdef XK_HTP
             htp_init_once();
             htp_graph *G = htp_load(pp[0], pp[1], pp[2], m->name);
@@ -1477,6 +1544,17 @@ static void load_model(const char *line)
             for (int i = 0; i < m->xn_in; i++) m->xin_b[i] = htp_tbytes(G, G->g.inputs[i]);
             for (int i = 0; i < m->xn_out; i++) m->xout_b[i] = htp_tbytes(G, G->g.outputs[i]);
             printf("HTPMODEL %s ops=%d cpu_fallback_ops=%d\n", m->name, nops, G->nfallback);
+#ifdef XK_SPEECH
+            if (wl >= 0) {
+                const int T = xs_asr_enc_ctx(g_models[wl].sp);
+                if (m->xn_in != 1 || m->xn_out < 1 || m->xin_b[0] != (size_t)80 * 2 * T * 4 || m->xout_b[0] != (size_t)T * 384 * 4) {
+                    fprintf(stderr, "k3mm: wenc %s: plan io %zu -> %zu bytes, asrn %s needs %d -> %d\n", m->name, m->xin_b[0],
+                            m->xout_b[0], a[1], 80 * 2 * T * 4, T * 384 * 4); exit(2);
+                }
+                m->wlink = wl;
+                printf("WENCMODEL %s asrn=%s T=%d\n", m->name, a[1], T);
+            }
+#endif
 #else
             fprintf(stderr, "k3mm: hrun model %s needs -DXK_HTP\n", m->name); exit(2);
 #endif
@@ -1496,6 +1574,7 @@ static void load_model(const char *line)
         }
         add_unit(m, U_GLUE, 0, 0, GL_X_IN);
         for (int i = 0; i < nops; i++) add_unit(m, U_XOP, 0, i, 0);
+        if (wl >= 0) add_unit(m, U_GLUE, 0, 0, GL_W_OUT);
     } else if (!strcmp(ty, "ort")) {
 #ifdef XK_ORT
         /* model NAME ort ONNX INPUT.raw : one ONNX Runtime CPU inference per job (one unit) */
@@ -1685,6 +1764,26 @@ static int ex_shed_class(void *c, int model)
         if (!strcmp(g_shed_name[i], nm)) return g_shed_cls[i];
     const int t = g_models[model].type;
     return t == MT_DDPM || t == MT_HDDPM || t == MT_GDDPM || t == MT_QDDPM || t == MT_GMPC ? 0 : -1;
+}
+/* events: models-file `event NAME` lines (table node or model name, without @K) and every asr model */
+static char g_event_name[MM_MAXM][32];
+static int g_nevent;
+static _Atomic int g_event_fails;
+static int ex_is_event(void *c, int model, const char *node)
+{
+    (void)c;
+    char nm[48];
+    snprintf(nm, sizeof nm, "%s", g_models[model].name);
+    if (strchr(nm, '@')) *strchr(nm, '@') = 0;
+    for (int i = 0; i < g_nevent; i++)
+        if (!strcmp(g_event_name[i], nm) || !strcmp(g_event_name[i], node)) return 1;
+    return g_models[model].type == MT_ASR;
+}
+/* events: the robot layer's hook (stub): count the failed commands; EVENTFAIL line at the end of the run */
+static void ex_event_failed(void *c, int model, int node, int inst, int epoch)
+{
+    (void)c; (void)model; (void)node; (void)inst; (void)epoch;
+    atomic_fetch_add_explicit(&g_event_fails, 1, memory_order_relaxed);
 }
 static int ex_model_for_kind(void *c, int model, char letter)
 {   /* MODEL@K for this kind if loaded, else MODEL */
@@ -2192,6 +2291,9 @@ int mbpi_mm_main(int argc, char **argv)
     cfg.team_dyn = atoi(mbpi_argval(argc, argv, "--team-dyn", vq ? "1" : "0"));
     g_fifo = cfg.fifo = atoi(mbpi_argval(argc, argv, "--fifo", "0"));
     cfg.shed = atoi(mbpi_argval(argc, argv, "--shed", vq ? "1" : "0"));   /* Q566: on by default on the VENTUNO Q */
+    cfg.defer = atoi(mbpi_argval(argc, argv, "--defer", vq ? "1" : "0"));  /* Q576: on by default on the VENTUNO Q (DESIGN.md "Deferral") */
+    cfg.event_nodes = mbpi_argval(argc, argv, "--event", NULL);           /* DESIGN.md "Events" (+ models-file `event NAME`, asr models) */
+    cfg.event_deadline_ns = (int64_t)(atof(mbpi_argval(argc, argv, "--event-deadline-ms", "5000")) * 1e6);
     cfg.shed_classes = mbpi_argval(argc, argv, "--shed-class", NULL);
 #ifdef XK_HTP
     g_fb_cpu = atoi(mbpi_argval(argc, argv, "--htp-fb-cpu", "-1"));
@@ -2250,6 +2352,15 @@ int mbpi_mm_main(int argc, char **argv)
                 printf("MMDC %s mode=%d ops=%s\n", nm, mode, ops[0] ? ops : "all");
                 continue;
             }
+            if (!strncmp(line, "event ", 6)) {         /* events: event NAME ... (table node or model names; DESIGN.md "Events") */
+                char *sv = NULL;
+                for (char *t = strtok_r(line + 6, " \t\n", &sv); t; t = strtok_r(NULL, " \t\n", &sv)) {
+                    if (g_nevent == MM_MAXM) die("too many event names", mf);
+                    snprintf(g_event_name[g_nevent++], sizeof g_event_name[0], "%s", t);
+                    printf("MMEVENT %s\n", t);
+                }
+                continue;
+            }
             if (!strncmp(line, "shed ", 5)) {          /* Q566: shed NAME CLASS (0 protected, >= 1 sheddable, higher first) */
                 char nm[32];
                 int cls;
@@ -2286,6 +2397,8 @@ int mbpi_mm_main(int argc, char **argv)
         .after_prepare = ex_after_prepare, .cut_unsafe = ex_cut_unsafe, .run = ex_run,
         .table_report = ex_table_report, .team_prewake_ns = ex_team_prewake_ns, .team_prewake = ex_team_prewake,
         .shed_class = ex_shed_class,
+        .is_event = ex_is_event,
+        .event_failed = ex_event_failed,
 #ifdef XK_HTP
         .release_wait = ex_release_wait,
 #endif
@@ -2349,6 +2462,13 @@ int mbpi_mm_main(int argc, char **argv)
         g_pwr_idle_w = pwr_stop();
     }
     const int rc = xw_run(tabs, ntab, &ex, &g_pf, &cfg, &hk);
+    printf("EVENTFAIL commands_failed=%d\n", atomic_load(&g_event_fails));
+#ifdef XK_SPEECH
+    for (int i = 0; i < g_nmodels; i++)         /* whisper-npu: per asrn model, mel windows / encoder outputs / stale decodes */
+        if (g_models[i].type == MT_ASR && g_models[i].spx)
+            printf("ASRNPU %s mel=%ld enc=%ld stale_decodes=%ld last_mel_ms=%.2f text=|%s|\n", g_models[i].name, g_models[i].spmel,
+                   g_models[i].spenc, g_models[i].spstale, xs_asr_mel_ms(g_models[i].sp), xs_asr_text(g_models[i].sp));
+#endif
     if (rc) return rc;
     if (g_power) {              /* the measured window of the last gated table */
         const double Hs = tabs[ntab - 1]->d->hyper_ms / 1e3;
