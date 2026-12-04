@@ -446,13 +446,15 @@ if VIPA:
     VIP_EVERY = {i: max(1, int(round(1.0 / float(VSPEC[i]["hz"]) / args.sim_dt))) for i in VIP_IDX}
     # netfid-k1t (amendment 8c): N-chain navigation epochs (k1-optab t9c V tables). vip.chains = [[rel_ms, lat_ms], ...] within
     # an epoch of vip.H_ms repeated back to back from t = 0: chain k takes a frame at rel_ms and its plan reaches the follower
-    # lat_ms later; vip.chain_yolo_ms = the YOLO observation latency (a number, or "plan" = the chain's own latency).
+    # lat_ms later; an optional third element is chain k's YOLO end (ms after its release); otherwise vip.chain_yolo_ms (a
+    # number, or "plan" = the chain's own latency).
     # Arms without vip.chains keep the periodic VIP_EVERY / npu_ms path unchanged.
     VCH = {}
     for i in VIP_IDX:
         if VSPEC[i].get("chains"):
             H_ = max(1, int(round(float(VSPEC[i]["H_ms"]) / 1e3 / args.sim_dt)))
-            VCH[i] = (H_, {int(round(float(r_) / 1e3 / args.sim_dt)) % H_: float(l_) for r_, l_ in VSPEC[i]["chains"]}, VSPEC[i].get("chain_yolo_ms", "plan"))
+            VCH[i] = (H_, {int(round(float(c_[0]) / 1e3 / args.sim_dt)) % H_: float(c_[1]) for c_ in VSPEC[i]["chains"]}, VSPEC[i].get("chain_yolo_ms", "plan"),
+                      {int(round(float(c_[0]) / 1e3 / args.sim_dt)) % H_: float(c_[2]) for c_ in VSPEC[i]["chains"] if len(c_) > 2 and c_[2] is not None})
     if VCH: print(f"[vipcl] N-chain navigation epochs (H steps, {{release step: plan ms}}, yolo) per env {VCH}", flush=True)
     CAPLAT = {i: [] for i in VIP_IDX}      # plan latency chosen at each capture (FIFO, for lat_applied_ms)
 
@@ -461,6 +463,7 @@ if VIPA:
 
     def _ylat(i, k_):
         if i not in VCH: return LATM[i][1]
+        if (k_ % VCH[i][0]) in VCH[i][3]: return VCH[i][3][k_ % VCH[i][0]]      # per-chain YOLO end (t9c nav_chains[k].yolo_ms)
         y_ = VCH[i][2]
         return _plat(i, k_) if y_ == "plan" else float(y_)
     vip_path = {i: None for i in VIP_IDX}; vip_cmd = {i: (0.0, 0.0) for i in VIP_IDX}

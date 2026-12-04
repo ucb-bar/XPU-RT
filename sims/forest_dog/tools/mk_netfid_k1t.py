@@ -46,9 +46,10 @@ for v in [float(x) for x in a.speeds.split(",")]:
             if tm == "nf":
                 tim = dict(hz=5.0, npu_ms=100.0, yolo_ms=0.565); dog = dict(loco="fast")
             elif M.get("nav_trigger") == "chains":      # amendment 8c: t9c V N-chain epoch (support job not modelled: no consumer here)
-                ch = [[float(c["rel_ms"]), round(float(c["plan_ms"]) - float(c["rel_ms"]), 2)] for c in M["nav_chains"]]
+                ch = [[float(c["rel_ms"]), round(float(c["plan_ms"]) - float(c["rel_ms"]), 2)] + ([round(float(c["yolo_ms"]), 2)] if c.get("yolo_ms") is not None else [])
+                      for c in M["nav_chains"]]
                 H = float(M.get("A_eff_ms") or M["nav_H_ms"])
-                tim = dict(hz=round(1e3 * len(ch) / H, 4), npu_ms=float(M["nav_lat_ms"]), yolo_ms=float(M["nav_lat_ms"]), chains=ch, H_ms=H,
+                tim = dict(hz=round(1e3 * len(ch) / H, 4), npu_ms=float(M["nav_lat_ms"]), yolo_ms=float(M.get("yolo_lat_ms") or M["nav_lat_ms"]), chains=ch, H_ms=H,
                            chain_yolo_ms="plan")
                 dog = dict(loco="fast", stu_hz=float(M["stu_hz"]), delay=int(round(float(M["stu_ms"]) / 20.0)))
             else:
