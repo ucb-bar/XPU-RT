@@ -331,6 +331,17 @@ def main(inp, outp):
     # to tell a used hint from a silently-discarded one.
     if os.environ.get("CPSAT_LOG"):
         solver.parameters.log_search_progress = True
+    # XPURT_CPSAT_PARAMS (opt-in; unset = unchanged): SatParameters in text format merged over the above,
+    # e.g. "cp_model_probing_level:0" or "cp_model_presolve:false" (presolve probing outran the 120 s limit
+    # on K3 P3 n14, K1 k1a8 and FireSim bimodal; see sched_regression cpsat study).
+    _extra = os.environ.get("XPURT_CPSAT_PARAMS")
+    if _extra:
+        if hasattr(solver.parameters, "merge_text_format"):      # ortools >= 9.13 (pybind parameters)
+            solver.parameters.merge_text_format(_extra)
+        else:
+            from google.protobuf import text_format
+            text_format.Merge(_extra, solver.parameters)
+        print(f"cpsat params: {_extra}")
     t0 = time.time()
     status = solver.Solve(model)
     wall = time.time() - t0
