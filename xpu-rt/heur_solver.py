@@ -75,9 +75,9 @@ class Model:
         c = P.ctx
         self.P, self.c, self.H, self.cap = P, c, P.H, P.cap
         self.capH = P.cap * P.H
-        self.harts = [frozenset(A._hart(m) for m in cb) for cb in c.combos]
+        self.harts = [frozenset(P.midx[m] for m in cb) for cb in c.combos]   # machine numbers (agent_solver.Problem)
         self.width = [len(h) for h in self.harts]
-        self.NH = P.n_harts
+        self.NH = len(P.machines)
         # clusters from the data: the widest teams that are not the all-hart team, made disjoint (K1: 0123 | 4567;
         # K3 device model: X100 0-7 | A100 8-15); a team inside one cluster is that cluster's, else cross-cluster "X"
         allh = frozenset(range(self.NH))
