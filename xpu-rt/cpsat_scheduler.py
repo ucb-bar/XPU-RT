@@ -16,11 +16,14 @@ that interpreter.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import math
 import os
 import subprocess
 import tempfile
+import time
 
 import numpy as np
 
@@ -259,6 +262,27 @@ def build_payload(ctx, time_limit: float = 60.0,
     return model
 
 
+@contextlib.contextmanager
+def solve_lock():
+    """Opt-in (hw-suite H9 d): XPURT_SOLVE_LOCK=<path> holds flock(2) on <path> (the study's shared solve lock, the
+    same lock flock(1) takes) around each CP-SAT subprocess only, so a long agent solve never holds it between its
+    CP-SAT calls. Unset = no lock (unchanged)."""
+    p = os.environ.get("XPURT_SOLVE_LOCK")
+    if not p:
+        yield
+        return
+    fd = os.open(p, os.O_RDONLY | os.O_CREAT, 0o664)
+    try:
+        t0 = time.time()
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        w = time.time() - t0
+        if w > 1.0:
+            print(f"  solve lock: waited {w:.0f} s", flush=True)
+        yield
+    finally:
+        os.close(fd)
+
+
 def cpsat_available() -> str | None:
     """Path to an interpreter that can import ortools, or None."""
     for cand in (os.environ.get("XPURT_CPSAT_PYTHON"), "python3"):
@@ -329,9 +353,10 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
         inp, outp = os.path.join(td, "model.json"), os.path.join(td, "sol.json")
         with open(inp, "w") as fh:
             json.dump(model, fh)
-        proc = subprocess.run([python, _SOLVER_SCRIPT, inp, outp],
-                              capture_output=True, text=True,
-                              timeout=time_limit + 300)
+        with solve_lock():
+            proc = subprocess.run([python, _SOLVER_SCRIPT, inp, outp],
+                                  capture_output=True, text=True,
+                                  timeout=time_limit + 300)
         if verbose and proc.stdout:
             print(proc.stdout.rstrip())
         if proc.returncode != 0 or not os.path.exists(outp):

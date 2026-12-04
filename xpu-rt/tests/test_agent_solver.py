@@ -115,3 +115,30 @@ def test_aperiodic_makespan():
     sub = A.subsolve(P, al, win, time_limit=5)
     chk = A.check(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
     assert chk["ok"] and abs(chk["makespan_aperiodic"] - 15.0) < 1e-6
+
+
+def test_generic_naming():
+    """XPURT_AGENT_NAMING=generic (hw-suite H9 d): kind letter + core indices, per-machine accounting with an HTP lane"""
+    mach = ["CPU_P#0", "CPU_P#1", "CPU_E#0", "HTP#0"]
+    combos = [["CPU_P#0"], ["CPU_P#1"], ["CPU_P#0", "CPU_P#1"], ["CPU_E#0"], ["HTP#0"]]
+    ops = [Operation([6, 6, 4, 7, 2], operation_name=f"per{k}_dispatch_0", job_id=k, min_start_t=10.0 * k,
+                     max_end_t=10.0 * k + 10.0) for k in range(4)]
+    w = Workload(ops, mach, np.zeros((4, 4)), job_names=[f"per{k}" for k in range(4)], machine_combinations=combos)
+    spec = {"hyperperiod_ms": 40.0, "networks": {"per": {"period": 10.0, "window_duration": 10.0, "num_instances": 4}},
+            "edges": []}
+    os.environ["XPURT_AGENT_KINDS"] = "CPU_P=X,CPU_E=A"
+    os.environ["XPURT_AGENT_NAMING"] = "generic"
+    try:
+        P = A.Problem(w, spec)
+        txt = P.serialise()
+    finally:
+        del os.environ["XPURT_AGENT_KINDS"], os.environ["XPURT_AGENT_NAMING"]
+    assert P.naming == "generic" and P.teams == ["X0", "X1", "X01", "A0", "H0"]
+    assert "CPU_P: X0=CPU_P#0 X1=CPU_P#1; CPU_E: A0=CPU_E#0; HTP: H0=HTP#0" in txt
+    al, win, errs, _ = A.validate(P, {"assign": [{"net": "per", "cycle": ["H0", "X01"]}]})
+    assert not errs
+    chk = A.check(P, np.array([0.0, 10.0, 20.0, 30.0]), [4, 2, 4, 2])
+    assert chk["ok"] and set(chk["util"]) == {0, 1, 2, 3} and abs(chk["util"][3] - 0.1) < 1e-9
+    assert "H0 busy 4 ms" in A.gantt_text(P, np.array([0.0, 10.0, 20.0, 30.0]), [4, 2, 4, 2])
+    P2 = A.Problem(w, spec)                       # default naming: machine numbers in the workload's order
+    assert P2.naming == "numbers" and P2.teams == ["0", "1", "01", "2", "3"]

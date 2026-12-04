@@ -26,11 +26,16 @@ Configuration (environment; run_xpurt_schedule.py sets these from its --agent-* 
   XPURT_AGENT_PATIENCE  stop a step after K rounds without improvement (default 2)
   XPURT_AGENT_STEP_USD  stop a step once its calls cost this much (default: no per-step cap)
   XPURT_AGENT_SUB_S     subsolve time limit in s (default 30)         XPURT_AGENT_SUB_WORKERS (default 4)
-  XPURT_AGENT_CAP       per-hart cap (default: the spec's hardware.util_cap, else 0.91)
+  XPURT_AGENT_CAP       per-machine cap override (default: util_cap.resolve_caps per kind, XPURT_CPSAT_UTILCAP)
   XPURT_AGENT_DRY       1 = only serialise each solver instance to XPURT_AGENT_RUNS/dry/ (no LLM call), then the
                         regular path (agent+cpsat: cpsat; agent: greedy)
   XPURT_AGENT_NO_CACHE  1 = ignore cached responses   XPURT_AGENT_REP  replicate tag (independent run, own cache)
   XPURT_PAIR_FACTORS    k1-gran pairwise co-run factor table: its replay (pair_factors.check) becomes part of feasibility
+  XPURT_AGENT_NAMING    numbers (default; also k1 / auto) | generic: team names from machine numbers in the workload's
+                        order, or a kind letter + core indices (hw-suite H9 d naming, e.g. X0123, A01+X0)
+  XPURT_AGENT_KINDS     generic naming: kind -> letter, e.g. "CPU_P=X,CPU_E=A" (default P / E / H / G)
+  XPURT_AGENT_CALL_LOG  per-call JSONL log (default <XPURT_AGENT_RUNS>/calls.jsonl)
+  XPURT_SOLVE_LOCK      flock(2) path held around each CP-SAT subprocess (subsolve and final solve) only
 Reproducibility: responses are cached per (problem hash, model, prompt hash) and round; a rerun replays them.
 """
 from __future__ import annotations
@@ -67,7 +72,8 @@ def _client():
     if _CLIENT is None:
         from claude_code_client import ClaudeCodeClient
         runs = _runs_dir()
-        _CLIENT = ClaudeCodeClient(model=_env("XPURT_AGENT_MODEL", "opus"), log_path=os.path.join(runs, "calls.jsonl"),
+        _CLIENT = ClaudeCodeClient(model=_env("XPURT_AGENT_MODEL", "opus"),
+                                   log_path=_env("XPURT_AGENT_CALL_LOG", os.path.join(runs, "calls.jsonl")),
                                    max_usd=float(_env("XPURT_AGENT_MAX_USD", "5")), effort=_env("XPURT_AGENT_EFFORT"),
                                    workdir=os.path.join(runs, "_cwd"))
     return _CLIENT
@@ -97,6 +103,36 @@ def _kind(m):
     return str(m).split("#")[0]
 
 
+# generic naming (hw-suite H9 d): a kind letter plus the core indices, e.g. X0123; a cross-kind team is joined with '+'
+_DEFAULT_LETTERS = {"CPU_P": "P", "CPU_E": "E", "HTP": "H", "GPU": "G"}
+
+
+def _kind_letters():
+    L = dict(_DEFAULT_LETTERS)
+    for kv in (_env("XPURT_AGENT_KINDS", "") or "").split(","):
+        if "=" in kv:
+            k, v = kv.split("=", 1)
+            L[k.strip().upper()] = v.strip()
+    return L
+
+
+def _naming():
+    mode = (_env("XPURT_AGENT_NAMING", "numbers") or "numbers").lower()
+    return "generic" if mode in ("generic", "letters") else "numbers"
+
+
+def _core(m):
+    t = str(m).split("#")
+    return int(t[1]) if len(t) > 1 and t[1].isdigit() else 0
+
+
+def _team_name_generic(combo, letters):
+    by = collections.OrderedDict()
+    for m in sorted(combo, key=lambda x: (_kind(x), _core(x))):
+        by.setdefault(_kind(m), []).append(_core(m))
+    return "+".join(letters.get(k, k[:1]) + "".join(str(i) for i in sorted(v)) for k, v in by.items())
+
+
 class Problem:
     """A solver instance in agent terms: networks -> instances (jobs) -> op groups, teams = machine combinations.
     Board-agnostic: machines are numbered in the workload's machine order (K1: CPU_P#0-3 = 0-3, CPU_E#0-3 = 4-7); a team is
@@ -111,8 +147,17 @@ class Problem:
         self.machines = list(c.machines)
         self.midx = {m: i for i, m in enumerate(self.machines)}
         self.kinds = list(dict.fromkeys(_kind(m) for m in self.machines))
-        sep = "" if len(self.machines) <= 10 else "-"
-        self.teams = [sep.join(str(self.midx[m]) for m in sorted(cb, key=lambda x: self.midx[x])) for cb in c.combos]
+        self.naming = _naming()
+        if self.naming == "generic":
+            lt = _kind_letters()
+            self.teams = [_team_name_generic(cb, lt) for cb in c.combos]
+            self.mlabel = [lt.get(_kind(m), _kind(m)[:1]) + str(_core(m)) for m in self.machines]
+        else:
+            sep = "" if len(self.machines) <= 10 else "-"
+            self.teams = [sep.join(str(self.midx[m]) for m in sorted(cb, key=lambda x: self.midx[x])) for cb in c.combos]
+            self.mlabel = [f"m{j}" for j in range(len(self.machines))]
+        if len(set(self.teams)) != len(self.teams):
+            raise RuntimeError(f"agent solver: team names collide ({self.naming} naming): {self.teams}")
         self.team_idx = {t: k for k, t in enumerate(self.teams)}
         # horizon: the hyperperiod when the spec states one, else the workload's horizon / last deadline / total work
         self.H_declared = spec.get("hyperperiod_ms") is not None
@@ -179,10 +224,17 @@ class Problem:
         capl = sorted({(self.kinds.index(_kind(m)), _kind(m), cp) for m, cp in zip(self.machines, self.cap_m)})
         L.append("PER-MACHINE CAP (busy time / horizon): " + ", ".join(f"{k} {cp:g} ({cp * self.H:.1f} ms)"
                                                                       for _, k, cp in capl))
-        L.append("MACHINES (number: name), by kind: " + "; ".join(
-            f"{k}: " + " ".join(f"{self.midx[m]}={m}" for m in self.machines if _kind(m) == k) for k in self.kinds)
-            + ". A team is named by its machine numbers" + (" concatenated, e.g. '01'." if len(self.machines) <= 10
-                                                            else " joined by '-', e.g. '0-1'."))
+        if self.naming == "generic":
+            L.append("MACHINES (label: name), by kind: " + "; ".join(
+                f"{k}: " + " ".join(f"{self.mlabel[self.midx[m]]}={m}" for m in self.machines if _kind(m) == k)
+                for k in self.kinds) + ". A team is named by its kind letter and core indices (e.g. "
+                + ", ".join(repr(t) for t in (self.teams[:1] + [x for x in self.teams if len(x) > 2][:2]))
+                + "); a k-wide team charges its duration to each of its k machines.")
+        else:
+            L.append("MACHINES (number: name), by kind: " + "; ".join(
+                f"{k}: " + " ".join(f"{self.midx[m]}={m}" for m in self.machines if _kind(m) == k) for k in self.kinds)
+                + ". A team is named by its machine numbers" + (" concatenated, e.g. '01'." if len(self.machines) <= 10
+                                                                else " joined by '-', e.g. '0-1'."))
         L.append("TEAMS offered: " + " ".join(self.teams))
         tv = collections.Counter()
         for a in range(len(c.machines)):
@@ -444,7 +496,7 @@ def validate(P, prop):
 
 # ------------------------------------------------------------------------------------------------ subsolve
 def subsolve(P, allowed, window, time_limit=None, hint=None):
-    from cpsat_scheduler import build_payload, cpsat_available
+    from cpsat_scheduler import build_payload, cpsat_available, solve_lock
     py = cpsat_available()
     if py is None:
         raise RuntimeError("agent solver: no interpreter with ortools (XPURT_CPSAT_PYTHON)")
@@ -461,7 +513,8 @@ def subsolve(P, allowed, window, time_limit=None, hint=None):
     with tempfile.TemporaryDirectory() as td:
         a, b = os.path.join(td, "m.json"), os.path.join(td, "s.json")
         json.dump(m, open(a, "w"))
-        pr = subprocess.run([py, _SUBSOLVE, a, b], capture_output=True, text=True, timeout=tl + 300)
+        with solve_lock():
+            pr = subprocess.run([py, _SUBSOLVE, a, b], capture_output=True, text=True, timeout=tl + 300)
         if pr.returncode != 0 or not os.path.exists(b):
             raise RuntimeError(f"subsolve failed rc={pr.returncode}: {pr.stderr[-600:]}")
         return json.load(open(b))
@@ -510,7 +563,7 @@ def check(P, t, combo):
         Lh.sort()
         for (s1, e1, i1), (s2, e2, i2) in zip(Lh, Lh[1:]):
             if s2 < e1 - EPS:
-                viol.append(f"hart {h}: {P.op_job[i1]} g{P.op_group[i1]} overlaps {P.op_job[i2]} g{P.op_group[i2]}")
+                viol.append(f"{P.mlabel[h]}: {P.op_job[i1]} g{P.op_group[i1]} overlaps {P.op_job[i2]} g{P.op_group[i2]}")
     for jn, J in P.jobs.items():
         ops = J["ops"]
         for a, b in zip(ops, ops[1:]):
@@ -586,7 +639,7 @@ def gantt_text(P, t, combo, min_ms=15.0, gap_ms=60.0):
             gr = f"[g{g0}-{g1}]" if len(P.jobs[jn]["ops"]) > 1 else ""
             parts.append(f"{jn}{gr}@{tm} {s:.0f}-{e:.0f}")
         busy = sum(e - s for s, e, _, _ in R)
-        L.append(f"m{h} busy {busy:.0f} ms: " + " | ".join(parts)
+        L.append(f"{P.mlabel[h]} busy {busy:.0f} ms: " + " | ".join(parts)
                  + ("  + periodic: " + ", ".join(f"{n} x{v}" for n, v in small.items()) if small else ""))
     return "\n".join(L)
 
@@ -609,7 +662,7 @@ def feedback(P, rnd, prop, errs, warns, sub, chk, gtxt):
             L.append(f"late jobs {len(lt)} ({', '.join(f'{n} x{v}' for n, v in per.items())}), summed {chk['late_ms']:.1f} ms; "
                      "worst: " + ", ".join(f"{j} +{x:.1f}" for j, x in lt[:12]))
         L.append("per-machine busy ms (cap " + ", ".join(sorted({f"{cp * P.H:.0f}" for cp in P.cap_m})) + "): "
-                 + " ".join(f"m{h}:{u * P.H:.0f}" + ("(OVER)" if h in chk["over_ms"] else "") for h, u in chk["util"].items()))
+                 + " ".join(f"{P.mlabel[h]}:{u * P.H:.0f}" + ("(OVER)" if h in chk["over_ms"] else "") for h, u in chk["util"].items()))
         if P.aperiodic:
             L.append(f"aperiodic makespan {chk['makespan_aperiodic']:.2f} ms (minimised; lower is better)")
         if chk["violations"]:
@@ -629,7 +682,7 @@ def feedback(P, rnd, prop, errs, warns, sub, chk, gtxt):
                  f"{rp['n_late']} late jobs {rp['late_nets']}, worst +{rp['worst_ms']} ms (informative, not scored)")
         L.append(f"dispatches {chk['n_dispatches']}, max machine util {chk['max_util']:.3f}")
     if gtxt:
-        L.append("GANTT (per machine m<number>; job[groups]@team start-end ms):\n" + gtxt)
+        L.append("GANTT (per machine; job[groups]@team start-end ms):\n" + gtxt)
     return "\n".join(L)
 
 
