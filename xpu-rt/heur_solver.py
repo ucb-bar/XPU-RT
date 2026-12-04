@@ -35,8 +35,12 @@ Configuration (environment; every setting is deterministic: same spec + settings
   XPURT_HEUR_REPAIR     co-run repair: best pair-late structures re-timed per round (default 4; 0 = off)
   XPURT_HEUR_REPAIR_ROUNDS  repair rounds (default 2)
   XPURT_HEUR_LEAVES     complete structures kept from the search (default 4000)
+  XPURT_HEUR_COMBOS     fast-home / migration combinations enumerated at most (default 2000; memory and time bound)
   XPURT_HEUR_NODES      search node budget per ladder step (default 300000)
   XPURT_HEUR_FALLBACK   heur+cpsat at a step without a passing structure: cpsat (default) | none
+  XPURT_HEUR_LIST_OPS   above this many ops (default 20000) structures are timed by list_time() (ASAP) instead of
+                        the CP-SAT subsolve, unless XPURT_HEUR_PORTFOLIO is set (it may contain {"list": true})
+  XPURT_HEUR_FILL_FREE  set: filler choice lists keep only harts with free time in the window when any exist
   XPURT_HEUR_SYM        0: keep symmetric twin structures in rank order (default 1: twins after all distinct shapes)
   XPURT_HEUR_SLACK      window slack factor on long-job ends (default 0.01 of the window)
   XPURT_HEUR_DUMP       directory: pickle every ladder step's (workload, spec) for offline work
@@ -114,8 +118,7 @@ class Model:
             singles = [dur[k] for k in ok if self.width[k] == 1]
             if n >= FEW and singles and min(singles) <= FILL_FRAC * W:
                 kind = "filler"
-            elif n >= FEW and any(self.clu[k] != "X" and self.width[k] < len(self.clusters[self.clu[k]])
-                                  and dur[k] <= W + 1e-9 for k in ok):
+            elif n >= FEW and any(self.clu[k] != "X" and self.home_ok(k) and dur[k] <= W + 1e-9 for k in ok):
                 kind = "fast"
             else:
                 # few instances, or a periodic network that needs a whole cluster (or more) to fit its window: its
@@ -136,6 +139,11 @@ class Model:
         self.fast = [n for n, d in self.nets.items() if d["kind"] == "fast"]
         self.fill = [n for n, d in self.nets.items() if d["kind"] == "filler"]
         self.long = [n for n, d in self.nets.items() if d["kind"] == "long"]
+
+    def home_ok(self, k):
+        """a fast network's home: narrower than its cluster (K1: up to 3 of 4 harts), or a whole cluster when clusters
+        are single machines (FireSim hetero: Gemmini hart | Saturn hart)"""
+        return self.clu[k] != "X" and (self.width[k] < len(self.clusters[self.clu[k]]) or self.csize == 1)
 
     def margin_of(self, net):
         """the checker's end margin for this network (pair_factors.check: the student needs stu_margin before its
@@ -240,7 +248,7 @@ class Search:
         M, d = self.M, self.M.nets[net]
         out = []
         for k, du in d["dur"].items():
-            if M.clu[k] == "X" or M.width[k] >= len(M.clusters[M.clu[k]]):     # never a whole cluster
+            if M.clu[k] == "X" or not M.home_ok(k):
                 continue
             if du * M.nets[net].get("f_alone", 1.0) > d["W"] - d["margin"] + 1e-9:
                 continue
@@ -298,23 +306,34 @@ class Search:
             if not homes:
                 return []
             fast_opts.append([(h, mg) for h in homes for mg in self.migrate_options(f, h)])
-        combos = list(itertools.product(*fast_opts)) if fast_opts else [()]
-        # fast homes must be disjoint, and a fast network's migration teams stay off every other fast home (rule R3)
+        # fast homes must be disjoint, and a fast network's migration teams stay off every other fast home (rule R3).
+        # Enumerated by backtracking in itertools.product order (same order as the full product, so the same
+        # structures), checked incrementally and capped at XPURT_HEUR_COMBOS combinations: the full product is
+        # (homes x migrations)^n_fast and does not fit in memory with many fast networks (hw-suite K3 P3, 8 det nets)
+        cap = int(_env("XPURT_HEUR_COMBOS", "2000"))
         good = []
-        for cb in combos:
-            used = set()
-            ok = True
-            for (h, _) in cb:
-                if used & M.harts[h]:
-                    ok = False
-                    break
-                used |= M.harts[h]
-            for i, (h, mg) in enumerate(cb):
-                for t2 in (mg or ()):
-                    if any(M.harts[t2] & M.harts[h2] for j, (h2, _) in enumerate(cb) if j != i):
-                        ok = False
-            if ok:
-                good.append(cb)
+
+        def bt(i, cb, used):
+            if len(good) >= cap:
+                return
+            if i == len(fast_opts):
+                good.append(tuple(cb))
+                return
+            for (h, mg) in fast_opts[i]:
+                hh = M.harts[h]
+                if used & hh:
+                    continue
+                if any(M.harts[t2] & hh for (_, mg0) in cb for t2 in (mg0 or ())):
+                    continue
+                if any(M.harts[t2] & M.harts[h0] for (h0, _) in cb for t2 in (mg or ())):
+                    continue
+                cb.append((h, mg))
+                bt(i + 1, cb, used | hh)
+                cb.pop()
+                if len(good) >= cap:
+                    return
+        bt(0, [], frozenset())
+        self.n_combos = len(good)
         per = max(1, self.max_leaves // max(1, len(good)))
         for cb in good:
             if self.nodes >= self.max_nodes:
@@ -666,7 +685,10 @@ def alloc_fillers(M, tl, place, finst, load):
         used[(h, a)] += dd
         if j is not None:
             slack[j] -= dd
-        fill[n][k] = [c[4] for c in cands[:3]]
+        # the choice list: the 3 best candidates; with XPURT_HEUR_FILL_FREE (opt-in, not in the K1 evaluation) only
+        # harts with free time in the window when there are any (a hart inside a long block is a fallback only)
+        free_c = [c for c in cands if c[0] == 0] if _env("XPURT_HEUR_FILL_FREE") else []
+        fill[n][k] = [c[4] for c in (free_c or cands)[:3]]
     return fill
 
 
@@ -805,6 +827,72 @@ def _payload(P, allowed, window, st):
     return m
 
 
+def list_time(P, allowed, window):
+    """deterministic ASAP timing of a fixed structure (the subsolve setting {"list": true}): ops in topological order,
+    jobs by release, each op at its earliest start (release / window start, predecessors' ends plus transfer) where every
+    machine of its team is free (gap insertion); a choice op takes the team with the earliest end. Windows' ends are not
+    enforced (the checker scores lateness). For very large specs, where the CP-SAT subsolve cannot even build a first
+    table (FireSim bimodal, 74,747 ops). -> (t ms, combo)"""
+    import bisect
+    import heapq
+    c = P.ctx
+    n = c.n
+    rel = np.array(c.min_start, dtype=float)
+    lo = np.array([(window[i][0] / SCALE if window[i] and window[i][0] is not None else 0.0) for i in range(n)])
+    est0 = np.maximum(rel, lo)
+    job_rel = {jn: P.release(jn) for jn in P.jobs}
+    key = [(job_rel[P.op_job[i]], i) for i in range(n)]
+    indeg = [len(c.pred[i]) for i in range(n)]
+    heap = [key[i] for i in range(n) if indeg[i] == 0]
+    heapq.heapify(heap)
+    starts = {m: [] for m in range(len(c.machines))}      # per machine sorted starts / ends of busy intervals
+    ends = {m: [] for m in range(len(c.machines))}
+    cm = [[c.machines.index(x) for x in cb] for cb in c.combos]
+    t = np.zeros(n)
+    combo = [0] * n
+    fin = np.zeros(n)
+
+    def earliest(ms, s, d):
+        while True:
+            moved = False
+            for m in ms:
+                S_, E_ = starts[m], ends[m]
+                j = bisect.bisect_right(S_, s) - 1          # last interval starting at or before s
+                if j >= 0 and E_[j] > s + 1e-12:
+                    s = E_[j]
+                    moved = True
+                j = bisect.bisect_left(S_, s)
+                if j < len(S_) and S_[j] < s + d - 1e-12 and E_[j] > s + 1e-12:   # next interval starts before s + d
+                    s = E_[j]
+                    moved = True
+            if not moved:
+                return s
+
+    while heap:
+        _, i = heapq.heappop(heap)
+        best = None
+        for k in allowed[i]:
+            d = float(c.dur[i, k])
+            s = est0[i]
+            for p_ in c.pred[i]:
+                s = max(s, fin[p_] + float(c.transfer[c.first_machine[combo[p_]]][c.first_machine[k]]))
+            s = earliest(cm[k], s, d)
+            if best is None or s + d < best[0] + best[1] - 1e-12:
+                best = (s, d, k)
+        s, d, k = best
+        t[i], combo[i], fin[i] = s, k, s + d
+        if d > 1e-12:                                    # zero-length ops occupy nothing
+            for m in cm[k]:
+                j = bisect.bisect_right(starts[m], s)
+                starts[m].insert(j, s)
+                ends[m].insert(j, s + d)
+        for q in c.succ[i]:
+            indeg[q] -= 1
+            if indeg[q] == 0:
+                heapq.heappush(heap, key[q])
+    return t, combo
+
+
 def _run_sub(args):
     py, path_in, path_out = args
     t0 = time.time()
@@ -819,6 +907,9 @@ def evaluate(P, props, det, batch, stop_on_ok=True, log=None):
     from cpsat_scheduler import cpsat_available
     py = cpsat_available()
     S = settings(det)
+    if P.ctx.n > int(_env("XPURT_HEUR_LIST_OPS", "20000")) and not _env("XPURT_HEUR_PORTFOLIO"):
+        # very large specs: the CP-SAT subsolve does not reach a first table (74,747 ops); list timing only
+        S = [{"list": True}]
     per = max(1, batch // len(S))
     res = []
     with tempfile.TemporaryDirectory() as td:
@@ -834,6 +925,16 @@ def evaluate(P, props, det, batch, stop_on_ok=True, log=None):
                         log(f"  heur cand {b0 + j}: invalid ({'; '.join(errs)[:200]})")
                     continue
                 for si, st in enumerate(S):
+                    if st.get("list"):
+                        t0 = time.time()
+                        tl_, cb_ = list_time(P, allowed, window)
+                        chk = A.check(P, tl_, cb_)
+                        r["subs"].append({"setting": si, "wall": round(time.time() - t0, 2), "status": "LIST", "t": tl_,
+                                          "combo": list(cb_), "chk": chk, "score": chk["score"], "ok": chk["ok"]})
+                        if log:
+                            log(f"  heur cand {r['idx']}/s{si}: LIST {time.time() - t0:.1f}s score={chk['score']:.1f} "
+                                f"max_util={chk['max_util']:.3f} ok={chk['ok']}")
+                        continue
                     a, o = os.path.join(td, f"m{b0 + j}_{si}.json"), os.path.join(td, f"s{b0 + j}_{si}.json")
                     json.dump(_payload(P, allowed, window, st), open(a, "w"))
                     jobs.append((r, si, (py, a, o)))
