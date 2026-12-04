@@ -13,6 +13,7 @@ import argparse
 import functools
 import time as _time_mod
 _PROC_T0 = _time_mod.time()
+os.environ.setdefault("XPURT_SOLVE_T0", repr(_PROC_T0))
 import numpy as np
 
 # Add the in-tree xpu-rt directory to sys.path BEFORE site-packages so
@@ -300,6 +301,26 @@ def pin_periodic_networks(workload, periodic_net_ids, verbose=True):
     return pin
 
 
+def reserve_pinned_cores(workload, pin):
+    """Extend a pin map (op -> allowed combination) so that no op outside it may use a
+    combination containing a pinned core. Returned as {op: set(allowed combos)}; ops whose
+    every option would be forbidden are left free."""
+    combos = workload.get_machine_combinations()
+    reserved = {m for ci in set(pin.values()) for m in combos[ci]}
+    bad = {ci for ci, c in enumerate(combos) if any(m in reserved for m in c)}
+    out = {i: {ci} for i, ci in pin.items()}
+    for i, op in enumerate(workload.operations):
+        if i in out:
+            continue
+        allowed = {ci for ci in range(len(combos)) if ci not in bad
+                   and float(op.processing_times[ci]) < 1e5}
+        if allowed and len(allowed) < len(combos):
+            out[i] = allowed
+    print(f"  pinned hint: reserved cores {sorted(reserved)} for the pinned networks "
+          f"({sum(1 for i in out if i not in pin)} other ops restricted)", flush=True)
+    return out
+
+
 def run_pinned(workload, pin, picker):
     """Run `picker` with the windowed ops in `pin` restricted to their pinned
     combination (the others priced at 1e6 ms), restoring the workload after.
@@ -310,7 +331,8 @@ def run_pinned(workload, pin, picker):
         for i, ci in pin.items():
             op = workload.operations[i]
             saved[i] = op.processing_times
-            op.processing_times = [p if c == ci else 1e6 for c, p in enumerate(saved[i])]
+            allowed = ci if isinstance(ci, (set, frozenset)) else {ci}
+            op.processing_times = [p if c in allowed else 1e6 for c, p in enumerate(saved[i])]
         return picker(workload)
     finally:
         for i, pt in saved.items():
@@ -979,6 +1001,10 @@ def schedule_iree_networks(
                         # before the free pickers so a deadline cannot starve it.
                         if os.environ.get("XPURT_HINT_PINNED") == "1":
                             _pin = pin_periodic_networks(w, periodic_net_ids)
+                            if _pin and os.environ.get("XPURT_HINT_PINNED_RESERVE") == "1":
+                                # Reserve each pinned core for its periodic network: every other op is
+                                # kept off the combinations that use it (micro-ROS's one-network-per-hart).
+                                _pin = reserve_pinned_cores(w, _pin)
                             _pp = {"heft": heft_schedule, "heft_edf": heft_edf_schedule,
                                    "greedy_reserved": greedy_reserved_schedule,
                                    "greedy_periodic": greedy_periodic_schedule,
