@@ -135,6 +135,10 @@ ap.add_argument("--vip_goal", type=float, default=5.0, help="goal = centreline p
 ap.add_argument("--vip_look", type=float, default=1.0, help="path follower lookAheadDistance (m)")
 ap.add_argument("--fast_student", default=None, help="loco-fast: blind fast DiffuseLoco-method student for arms with dog loco 'fast' (go1_forest.FastStudent)")
 ap.add_argument("--fast_ts", default="1,0", help="loco-fast: explicit DDPM chain of the fast student ('' = its 10-step trailing schedule)")
+ap.add_argument("--vipl_backend", default="fp32", choices=["fp32", "q8"], help="q8-sim: ViPlanner numerics for every vip arm without "
+                "its own vip.backend: fp32 (default, PyTorch) | q8 (exact emulator of the static int8 K1 / VENTUNO plans, vipl_q8emu.py: "
+                "planner vip -> vipl_q8_calw_S1, vip_lite 180x320 -> vipl_q8lite_calw_S1); per arm: vip.backend 'fp32' | 'q8'")
+ap.add_argument("--vipl_q8_dir", default=os.environ.get("VIPL_Q8_DIR", ""), help="q8-sim params dir (vipl_q8_calw_S1.npz, vipl_q8lite_calw_S1.npz)")
 ap.add_argument("--vip_dump_dir", default=None, help="dump planner inputs / outputs (npz) every --vip_dump_every s")
 ap.add_argument("--vip_dump_every", type=float, default=2.0)
 ap.add_argument("--vip_dump_envs", default="", help="comma list of envs to dump (default all vip envs)")
@@ -403,6 +407,14 @@ if VIPA:
         if "look" in arm_of[i]: FOL.look[i] = float(arm_of[i]["look"])         # loco-fast: per-arm follower look-ahead
         if arm_of[i].get("pp"): FOL.pp[i] = True                                # netfid: curvature pure-pursuit follower
     VSPEC = {i: dict(dict(sem="gt", depth="gt", prompts="p1", dhw=[252, 448], hz=args.vip_hz), **arm_of[i].get("vip", {})) for i in VIP_IDX}
+    if args.vipl_backend != "fp32":      # q8-sim: the global backend for arms without their own vip.backend (logged in vip.spec)
+        for i in VIP_IDX: VSPEC[i].setdefault("backend", args.vipl_backend)
+    for i in VIP_IDX: assert VSPEC[i].get("backend", "fp32") in ("fp32", "q8"), VSPEC[i]["backend"]
+    if any(VSPEC[i].get("backend", "fp32") == "q8" for i in VIP_IDX):
+        sys.path.append(os.path.dirname(os.path.abspath(__file__))); import vipl_q8emu as Q8E      # next to vipcl.py (VIP_CODE may differ)
+        assert not args.board, "q8 backend emulates the board numerics on the GPU; not with --board"
+        VPLAN["vip@q8"] = Q8E.Q8VIP(VIPM, Q8E.params_path("q8", args.vipl_q8_dir))
+        print("[vipcl] q8-sim ViPlanner backend on envs", [i for i in VIP_IDX if VSPEC[i].get("backend") == "q8"], flush=True)
     VSEG, VDEP = {}, {}
     BRD = None
     if args.board:      # networks on the VENTUNO Q (vip_board.py); pre/post-processing stays here
@@ -1153,6 +1165,7 @@ for k in range(S - 1):
             gcam_ = _qa(_qi(cq_), gd_)
             t0_ = _vt()
             _pk = [VSPEC[i].get("planner", "vip") for i in due]
+            _pk = [k_ + "@q8" if VSPEC[i].get("backend", "fp32") == "q8" and k_ in ("vip", "vip_lite") else k_ for k_, i in zip(_pk, due)]      # q8-sim
             if all(k_ == "vip" for k_ in _pk):
                 kp_, path_, fear_ = VIPM.plan(Duse[:, None], Suse, gcam_)
             else:      # k1-lightrung: group the due envs by planner, run each group, scatter back in due order
@@ -1161,10 +1174,16 @@ for k in range(S - 1):
                     jj_ = [j for j in range(len(due)) if _pk[j] == k_]
                     if k_ == "vip":
                         a_, b_, c_ = VIPM.plan(Duse[jj_][:, None], Suse[jj_], gcam_[jj_])
+                    elif k_ == "vip@q8":      # q8-sim: board int8 numerics (exact emulator)
+                        a_, b_, c_ = VPLAN["vip@q8"].plan(Duse[jj_][:, None], Suse[jj_], gcam_[jj_])
                     elif k_ == "vip_lite":
                         shw_ = tuple(VSPEC[due[jj_[0]]].get("shw", [180, 320]))
                         if ("lite", shw_) not in VPLAN: VPLAN[("lite", shw_)] = VLT.LiteVIP(VIPM, shw_)
                         a_, b_, c_ = VPLAN[("lite", shw_)].plan(Duse[jj_][:, None], Suse[jj_], gcam_[jj_])
+                    elif k_ == "vip_lite@q8":
+                        shw_ = tuple(VSPEC[due[jj_[0]]].get("shw", [180, 320]))
+                        if ("lite@q8", shw_) not in VPLAN: VPLAN[("lite@q8", shw_)] = Q8E.Q8LiteVIP(VIPM, Q8E.params_path("q8lite", args.vipl_q8_dir), shw_)
+                        a_, b_, c_ = VPLAN[("lite@q8", shw_)].plan(Duse[jj_][:, None], Suse[jj_], gcam_[jj_])
                     elif k_ == "geoplan":
                         if "geo" not in VPLAN: VPLAN["geo"] = VLT.GeoPlanner(VIPM)
                         _Kg = cam_.data.intrinsic_matrices[0].cpu().numpy()
