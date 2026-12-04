@@ -1,8 +1,10 @@
 """Opt-in per-network machine-kind / width filter (hw-suite PREDECLARE H9p-h).
 
-    XPURT_NET_KIND_FILTER="<net>:<kind>[/<widths>][;<net>:<kind>[/<widths>]...]"
+    XPURT_NET_KIND_FILTER="<net>:<kind>[/<widths>][@<cores>][;<net>:<kind>[/<widths>][@<cores>]...]"
 
-e.g. "ctrl:cpu_e/4" or "student:cpu_e/2,4". For each named network, every option
+e.g. "ctrl:cpu_e/4" or "student:cpu_e/2,4". H9p-l: "@<cores>" (core indices within the kind, e.g.
+"seg:cpu_p/1@2" or "ctrl:cpu_p/2@0,1") also pins the core group: only the group of exactly those cores is kept (team
+pinning). For each named network, every option
 (core group) of its dispatches whose kind is not <kind>, or whose width is not
 in <widths> (when given), is priced out (codegen_contract.PRICED_OUT_MS) before
 solving, the same way XPURT_SHARD_ONLY_NETS and the codegen contract remove
@@ -18,9 +20,10 @@ import os
 ENV = "XPURT_NET_KIND_FILTER"
 
 
-def parse(text: str | None) -> dict[str, list[tuple[str, frozenset | None]]]:
-    """'ctrl:cpu_e/4;x:cpu_p' -> {'ctrl': [('cpu_e', {4})], 'x': [('cpu_p', None)]}."""
-    out: dict[str, list[tuple[str, frozenset | None]]] = {}
+def parse(text: str | None) -> dict[str, list[tuple]]:
+    """'ctrl:cpu_e/4;x:cpu_p;s:cpu_p/1@2' -> {'ctrl': [('cpu_e', {4})], 'x': [('cpu_p', None)], 's': [('cpu_p', {1}, {2})]}
+    (a third element, the pinned core set, only when '@' is given)."""
+    out: dict[str, list[tuple]] = {}
     for part in (text or "").split(";"):
         part = part.strip()
         if not part:
@@ -28,6 +31,7 @@ def parse(text: str | None) -> dict[str, list[tuple[str, frozenset | None]]]:
         if ":" not in part:
             raise SystemExit(f"{ENV}: entry {part!r} is not <net>:<kind>[/<widths>]")
         net, rest = (s.strip() for s in part.split(":", 1))
+        rest, at, cs = rest.partition("@")
         kind, _, ws = rest.partition("/")
         kind = kind.strip().lower()
         if not net or not kind:
@@ -40,7 +44,16 @@ def parse(text: str | None) -> dict[str, list[tuple[str, frozenset | None]]]:
                 raise SystemExit(f"{ENV}: widths in {part!r} must be integers")
             if not widths or min(widths) < 1:
                 raise SystemExit(f"{ENV}: widths in {part!r} must be >= 1")
-        out.setdefault(net, []).append((kind, widths))
+        if at:
+            try:
+                cores = frozenset(int(c) for c in cs.split(",") if c.strip())
+            except ValueError:
+                raise SystemExit(f"{ENV}: cores in {part!r} must be integers")
+            if not cores:
+                raise SystemExit(f"{ENV}: '@' in {part!r} needs at least one core index")
+            out.setdefault(net, []).append((kind, widths, cores))
+        else:
+            out.setdefault(net, []).append((kind, widths))
     return out
 
 
@@ -67,7 +80,8 @@ def allowed_combos(spec, combos) -> list[int]:
     keep = []
     for k, c in enumerate(combos):
         kind = machine_type_prefix(c[0]).lower()
-        if any(kind == kd and (ws is None or len(c) in ws) for kd, ws in spec):
+        idx = frozenset(int(m.split("#")[1]) for m in c if "#" in m)
+        if any(e[0] == kind and (e[1] is None or len(c) in e[1]) and (len(e) < 3 or idx == e[2]) for e in spec):
             keep.append(k)
     return keep
 
