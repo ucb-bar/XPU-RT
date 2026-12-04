@@ -79,6 +79,13 @@ build with a new label, and the old results stay the record of the walker they r
    - Reruns: every presented FireSim XPU-RT cell (14 singleton + 9 A28 shard cells). Semantics change for gangs
      (walker-thread teams instead of pool helpers + hart mutexes), gating (roots, not `dispatch_id 0`), waits
      (stamps + parking lot instead of `k_sem`), and priorities. The micro-ROS arm does not change.
+   - Status (branch canon-firesim, 2026-12-03/04): done. App `apps/zephyr_codegen` (7c45a8fe..0163fc51); gates 1-2 on
+     Spike, gate 3 on the U250 (3net_quad shard = legacy walker, 46.318 vs 46.318 ms; 3net_hetero +1.9 % from Gemmini
+     per-channel conv kernel cycles, not the walker: TODO_gaps C844), gate 4 (late vs lost wakes) on the U250 with the
+     MMDEADLINE test (cc9f7c56): 0 lost wakes. FireSim keeps one-shot with an untimed warm pre-pass in both arms (Q608).
+     Rerun on F2 (canonical 0163fc51, micro-ROS warm 60ea9c49), 2 runs per cell, all deterministic (r1 = r2): 27 Fig 5.10
+     rows + perception_heavy quad / rvvpair + bimodal hetero / quad / rvvpair (heft_edf plans); 75k-entry tables need a
+     96 MiB kernel heap (CONFIG_HEAP_MEM_POOL_SIZE), the walker allocates one team per entry.
 
 ## Reruns at a glance
 
@@ -131,4 +138,5 @@ Provenance that records old names (Fig 5.10 binaries and md5s, tracker rows, not
 
 - Whether FireSim keeps one-shot or moves to static-cyclic (warm + measured epochs, as K3 / VENTUNO).
 - Late vs lost wake check on Zephyr hardware (lane tables showed safety timeouts with the need met under qemu
-  TCG: delayed wakes under priority preemption are expected; confirm on FireSim).
+  TCG: delayed wakes under priority preemption are expected; confirm on FireSim). Done on FireSim (C635): every
+  suspect is a timeout that fired before the wake was sent (MMDEADLINE cross), 0 lost wakes.
