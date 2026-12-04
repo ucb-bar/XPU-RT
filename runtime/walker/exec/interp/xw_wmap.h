@@ -39,6 +39,7 @@ static inline int xw_wmap_graph(k3_graph *g, const char *path)
         munmap(p, len);
         return -1;
     }
+    madvise(p, (size_t)g->wbytes, MADV_DONTNEED);          /* the check paged the file in: drop it until prepare reads it */
     uint8_t *old = g->wblob;
     for (int i = 0; i < g->n_ops; i++)
         for (int j = 0; j < K3_NW; j++)

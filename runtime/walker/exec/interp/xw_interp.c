@@ -1914,6 +1914,9 @@ static void prepare_model(mm_model *m, int kind)   /* kind = the copy: 0 X100, 1
         char tag[96];
         snprintf(tag, sizeof tag, "%s_%s_g%d", m->name, kind == 2 ? "Adc" : kind ? "A" : "X", i);
         mbpi_prepare(&m->g[i][kind], tag);
+#if defined(XK_LLM) && defined(XW_INTERP_OLD_MB)
+        if (m->type == MT_LLM && m->llm->wmap) xw_wmap_release(&m->g[i][kind]);   /* WMAP: this graph's raw pages, right after its prepare */
+#endif
     }
     if (m->type == MT_DDPM && m->steps > 1 && g_ddpm_hoist) {
         mbpi_graph *G = &m->g[0][kind];
