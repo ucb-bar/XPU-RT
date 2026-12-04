@@ -453,7 +453,32 @@ def main(inp, outp):
         stages[-1]["cmax"] = snap["cmax"]
         stages[-1].update(_report(snap))
 
-    if snap is not None and mode != "makespan":
+    if snap is not None and mode == "latency":
+        # k1-lightrung3 (opt-in): lexicographic stage 2 -- cmax held at <= (1 + tol) x its stage-1 value, then minimise the
+        # summed end of the instance-final operations of the XPURT_CPSAT_LAT_NETS networks (their release -> end latency, as
+        # releases are fixed), hinted with the stage-1 schedule. Every stage-1 constraint (windows, cap, edges) stays.
+        lat_set = set(m.get("lat_ops") or [])
+        lat_sinks = [i for i in lat_set if not any(v in lat_set for v in succ[i])]
+        cap = snap["cmax"] if tol <= 0 else int(snap["cmax"] * (1.0 + tol))
+        rec = {"stage": "latency", "n_ops": len(lat_sinks)}
+        if lat_sinks:
+            model.Add(cmax <= cap)
+            _rehint(snap)
+            model.Minimize(sum(end[i] for i in lat_sinks))
+            left = T_total - (time.time() - t0)
+            sv = _solver(left)
+            ts = time.time()
+            st2 = sv.Solve(model)
+            rec.update(status=sv.StatusName(st2), wall=round(time.time() - ts, 3),
+                       lat_sum_stage1=int(sum(snap["end"][i] for i in lat_sinks)))
+            if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                snap = _snapshot(sv)
+                rec.update(cmax=snap["cmax"], lat_sum=int(sum(snap["end"][i] for i in lat_sinks)), bound=sv.BestObjectiveBound())
+        else:
+            rec["status"] = "NO_LAT_OPS"
+        stages.append(rec)
+        out["objective"] = snap["cmax"]
+    elif snap is not None and mode != "makespan":
         cap = snap["cmax"] if tol <= 0 else (horizon if tol == float("inf")
                                              else int(snap["cmax"] * (1.0 + tol)))
         model.Add(cmax <= cap)
@@ -500,6 +525,7 @@ def main(inp, outp):
           + " | ".join(f"{r['stage']}:{r['status']}"
                        + (f" cmax={r['cmax']} min={r.get('slack_min', 0):.4f} sum={r.get('slack_sum', 0):.2f}"
                           f" absmin={r.get('slack_abs_min', 0)}"
+                          + (f" lat_sum {r.get('lat_sum_stage1')} -> {r.get('lat_sum')}" if r.get("stage") == "latency" else "")
                           if "cmax" in r else "") for r in stages))
 
 

@@ -190,6 +190,22 @@ def build_payload(ctx, time_limit: float = 60.0,
         model["arena_limit"] = {"max": int(mx), "combos": hcombos, "groups": [g for g in groups.values() if g]}
         if verbose:
             print(f"  cpsat: arena limit {pref} <= {mx} of {[n_ for n_ in nets if groups[n_]]} ({len(hcombos)} combos)")
+    # k1-lightrung3 (opt-in): XPURT_CPSAT_LAT_NETS="net1,net2,..." -- the operations of these networks (job-name prefix) whose
+    # instance-final end is minimised in the "latency" objective stage (XPURT_CPSAT_OBJECTIVE=latency): makespan first, then,
+    # with cmax held at its stage-1 value, the sum of those instances' ends (= their release -> end latencies, releases fixed).
+    _ln = os.environ.get("XPURT_CPSAT_LAT_NETS")
+    if _ln:
+        nets_l = sorted([x for x in _ln.split(",") if x], key=len, reverse=True)
+        names_l = list(getattr(ctx, "job_names", None) or getattr(getattr(ctx, "workload", None), "job_names", None) or [])
+        lat_ops = []
+        for i, op in enumerate(ctx.ops):
+            jid = getattr(op, "job_id", None)
+            job = names_l[jid] if (jid is not None and 0 <= jid < len(names_l)) else ""
+            if any(job.startswith(n_) for n_ in nets_l):
+                lat_ops.append(i)
+        model["lat_ops"] = lat_ops
+        if verbose:
+            print(f"  cpsat: latency objective over {len(lat_ops)} ops of {nets_l}")
     if warm_start is not None:
         ws_t, ws_alpha = warm_start
         # A hint has to be *complete and self-consistent* to be usable: CP-SAT
