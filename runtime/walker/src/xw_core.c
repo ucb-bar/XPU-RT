@@ -679,9 +679,11 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
  * A hard periodic entry (node period < hyper_ms) whose gate (base + start) has passed and whose preds are done may run on a
  * lane before the non-periodic items that precede it in that lane's list and have not started (no preemption: decisions
  * only at item boundaries). A lane's candidate is its first not-run periodic item P with only non-periodic, not-started
- * items before it. A team entry starts when all its lanes are at a boundary: P commits (under one lock) when every other
- * lane of P is idle at a boundary with candidate P; a lane keeps holding while each other lane of P is either that or busy
- * inside an item, and otherwise continues in order (an idle lane with another candidate may need the held items).
+ * items before it (P may also be its next item). A team entry starts when all its lanes are at a boundary: P commits (under
+ * one lock) when every other lane of P is idle at a boundary with candidate P, and every lane of P then runs it next; a lane
+ * keeps holding while each other lane of P is either that or busy inside an item, and otherwise continues in order (an idle
+ * lane with another candidate may need the held items). Items started in order are joined in list order (no slip into
+ * them), and an in-order start waits while a lane of the item is committed to a slip placed after it (sa_may_start).
  * In-order starts mark the entry started under the same lock, so a commit and a team open cannot race; a lane whose
  * range before P holds a started item serves that item first. Pred / session / gate waits poll (XW_SLIP_POLL_US, 50 us)
  * with the slip check in between. Every out-of-order run is logged (XWSLIP lines after the RESULT line). Not with
@@ -690,6 +692,7 @@ typedef struct { int32_t ep, entry, skipped, nskip; int64_t t; } xw_slip;
 typedef struct {
     uint8_t *per;                       /* per node: hard periodic */
     _Atomic uint32_t *started;          /* per entry: epoch + 1 once its master started it or a slip committed it */
+    _Atomic uint32_t *committed;        /* per entry: epoch + 1 once a slip committed it (every lane of it runs it next) */
     uint8_t *ran[XW_MAXW];              /* per walker slot: list items run in the current epoch (written under g_sa_lk) */
     xw_slip *slip[XW_MAXW];
     int nslip[XW_MAXW], capslip[XW_MAXW];
@@ -703,6 +706,7 @@ static const xw_table *g_sa_tab[XW_MAXW];   /* table of the slot's current epoch
 static uint32_t g_sa_ev[XW_MAXW];       /* epoch + 1 of the slot's current epoch */
 static int g_sa_k[XW_MAXW];             /* first not-run item of that epoch */
 static int g_sa_busy[XW_MAXW];          /* inside an item */
+static int g_sa_cur[XW_MAXW];           /* list position of that item */
 
 static void sa_lock(void)
 {
@@ -774,9 +778,10 @@ static int sa_eval(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int64_t bas
     if (j < 0) return SA_NONE;
     const xw_item *it = &T->list[h][j];
     const xw_entry_desc *e = &D->ent[it->entry];
-    if (atomic_load_explicit(&S->started[e->id], memory_order_acquire) == v) { *jout = j; return SA_RUN; }
+    if (atomic_load_explicit(&S->committed[e->id], memory_order_acquire) == v) { *jout = j; return SA_RUN; }
+    /* started in order by its master: no slip into it; a lane reaches it in its own list order */
+    if (atomic_load_explicit(&S->started[e->id], memory_order_acquire) == v) return SA_NONE;
     if (!sa_preds_done(T, e, ep) || (e->root && T->H > 0 && xw_os_now_ns() < base + T->e[e->id].start_ns)) return SA_NONE;
-    if (j == k && it->role == 0) return SA_NONE;   /* in order: the master starts its next item as soon as it is ready */
     int all = 1, hold = 1;
     for (int c = 0; c < e->ncpu; c++) {
         const int s = sa_slot(D, e, c);
@@ -789,6 +794,7 @@ static int sa_eval(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int64_t bas
         all = hold = 0;
     }
     if (all) {
+        atomic_store_explicit(&S->committed[e->id], v, memory_order_release);
         atomic_store_explicit(&S->started[e->id], v, memory_order_release);
         for (int c = 0; c < e->ncpu; c++) {
             const int s = sa_slot(D, e, c);
@@ -804,6 +810,29 @@ static int sa_eval(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int64_t bas
     fprintf(stderr, "\n");
 #endif
     return SA_NONE;
+}
+/* under g_sa_lk: may walker `me` start item N (its next item, in order) now? Not while another lane of N is inside, or is about
+ * to run, a committed slip placed after N in that lane's list: every lane of a committed item must run it next, and a started
+ * N in front of it would make that lane serve N first while the item's other lanes wait inside it (a cycle; K1 job b09861).
+ * Lanes of another epoch come to N in order. */
+static int sa_may_start(const xw_table *T, const xw_sa_tab *S, const xw_walker *me, const xw_entry_desc *N, uint32_t v)
+{
+    const xw_table_desc *D = T->d;
+    for (int c = 0; c < N->ncpu; c++) {
+        const int s = sa_slot(D, N, c);
+        if (s == me->slot || g_sa_tab[s] != T || g_sa_ev[s] != v) continue;
+        int pos = -1;
+        for (int q = g_sa_k[s]; q < T->nlist[s] && pos < 0; q++)
+            if (T->list[s][q].entry == N->id) pos = q;
+        if (pos < 0) continue;
+        if (g_sa_busy[s]) {
+            if (g_sa_cur[s] > pos) return 0;
+            continue;
+        }
+        const int js = sa_cand(T, S, s, g_sa_k[s], S->ran[s], v);
+        if (js > pos && atomic_load_explicit(&S->committed[T->list[s][js].entry], memory_order_acquire) == v) return 0;
+    }
+    return 1;
 }
 /* the master's dispatch of one item (walk_epoch's body after the gate, without shedding) */
 static void sa_master(xw_table *T, xw_walker *me, int k, int ep, int64_t st)
@@ -855,6 +884,11 @@ static void sa_poll_wait(xw_table *T, xw_walker *me, int pe, int ep, int64_t unt
         fx_wait(&me->wword, w, to);
         me->cnt.futex_waits++;
     }
+#ifdef XW_SA_DEBUG
+    static int dbg = -1;   /* test only: widen the race windows after every poll wake */
+    if (dbg < 0) dbg = getenv("XW_SA_DBG_DELAY_US") ? atoi(getenv("XW_SA_DBG_DELAY_US")) : 0;
+    if (dbg > 0) xw_os_sleep_ns((int64_t)dbg * 1000);
+#endif
 }
 static void walk_epoch_sa(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int64_t base)
 {
@@ -883,7 +917,8 @@ static void walk_epoch_sa(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int6
             if (act == SA_NONE) {
                 const int64_t now = xw_os_now_ns();
                 if (ik->role == 0) {
-                    if (sa_preds_done(T, ek, ep) && (!gate || now >= gate || atomic_load_explicit(&g_stop, memory_order_relaxed))) {
+                    if (sa_preds_done(T, ek, ep) && (!gate || now >= gate || atomic_load_explicit(&g_stop, memory_order_relaxed)) &&
+                        sa_may_start(T, S, me, ek, v)) {
                         atomic_store_explicit(&S->started[ek->id], v, memory_order_release);
                         for (int c = 1; c < ek->ncpu; c++) sa_wake(sa_slot(D, ek, c));
                         j = k;
@@ -894,7 +929,7 @@ static void walk_epoch_sa(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int6
                     act = SA_RUN;
                 }
             }
-            if (act == SA_RUN) g_sa_busy[h] = 1;
+            if (act == SA_RUN) { g_sa_busy[h] = 1; g_sa_cur[h] = j; }
             sa_unlock_wake();
             if (act == SA_RUN) break;
             /* wait: the spin phase first, then poll; the last gate margin of an in-order root master is spun */
@@ -985,6 +1020,7 @@ static void sa_setup(xw_table **tabs, int ntab, const xw_config *cfg)
             }
         }
         S->started = xw_os_calloc((size_t)D->nent + 1, sizeof(uint32_t));
+        S->committed = xw_os_calloc((size_t)D->nent + 1, sizeof(uint32_t));
         for (int sl = 0; sl < XW_MAXW; sl++) {
             S->ran[sl] = xw_os_calloc((size_t)T->nlist[sl] + 1, 1);
             S->capslip[sl] = T->nlist[sl] * (D->epochs > 0 ? D->epochs : 1);
