@@ -142,3 +142,35 @@ def test_generic_naming():
     assert "H0 busy 4 ms" in A.gantt_text(P, np.array([0.0, 10.0, 20.0, 30.0]), [4, 2, 4, 2])
     P2 = A.Problem(w, spec)                       # default naming: machine numbers in the workload's order
     assert P2.naming == "numbers" and P2.teams == ["0", "1", "01", "2", "3"]
+
+
+def test_multi_rate_edge_uses_workload_precedence():
+    """an edge between networks of different rates is checked against the producer the workload gives each consumer
+    (workload_factory: the newest producer instance closed when the consumer opens), not instance k - lag"""
+    ops, names = [], []
+    slow = []
+    for k in range(2):                                    # 'slow': period 20, 2 instances
+        op = Operation([5, 5, 3, 5, 5, 3], operation_name=f"slow{k}_dispatch_0", job_id=len(names),
+                       min_start_t=20.0 * k, max_end_t=20.0 * k + 20.0)
+        ops.append(op)
+        slow.append(op)
+        names.append(f"slow{k}")
+    for k in range(4):                                    # 'fast': period 10; fast2 / fast3 wait for slow0
+        ops.append(Operation([2, 2, 1, 2, 2, 1], predecessors=[slow[0]] if k >= 2 else None,
+                             operation_name=f"fast{k}_dispatch_0", job_id=len(names),
+                             min_start_t=10.0 * k, max_end_t=10.0 * k + 10.0))
+        names.append(f"fast{k}")
+    w = Workload(ops, MACH, np.zeros((4, 4)), job_names=names, machine_combinations=COMBOS)
+    spec = {"hyperperiod_ms": 40.0, "edges": [{"from": "slow", "to": "fast"}],
+            "networks": {"slow": {"period": 20.0, "window_duration": 20.0, "num_instances": 2},
+                         "fast": {"period": 10.0, "window_duration": 10.0, "num_instances": 4}}}
+    P = A.Problem(w, spec)
+    assert "Edges between different rates (slow -> fast)" in P.serialise()
+    t = np.array([0.0, 20.0, 0.0, 10.0, 20.0, 30.0])     # slow0 on m0, slow1 on m1, fast on m2
+    combo = [0, 1, 3, 3, 3, 3]
+    chk = A.check(P, t, combo)
+    assert chk["ok"] and not chk["violations"]
+    t2 = t.copy()
+    t2[0] = 16.0                                          # slow0 now ends at 21 > fast2's start 20
+    chk = A.check(P, t2, combo)
+    assert chk["violations"] == ["edge slow0 -> fast2: starts 20.00 before the producer ends"]

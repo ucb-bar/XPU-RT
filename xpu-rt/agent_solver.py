@@ -276,6 +276,14 @@ class Problem:
         if self.edges:
             L.append("FRAME EDGES (instance k of 'to' starts after instance k - lag of 'from' ended): "
                      + "; ".join(f"{e['from']} -> {e['to']} lag {int(e.get('lag', 0) or 0)}" for e in self.edges))
+            # an edge between networks of different rates pairs each consumer instance with the newest producer
+            # instance whose window has closed when the consumer's opens (workload_factory); said only where it applies,
+            # so problem texts (and cache keys) of same-rate specs are unchanged
+            multi = [e for e in self.edges if len(self.by_net.get(e["from"], {})) != len(self.by_net.get(e["to"], {}))]
+            if multi:
+                L.append("  Edges between different rates (" + "; ".join(f"{e['from']} -> {e['to']}" for e in multi)
+                         + "): each 'to' instance waits for the newest 'from' instance whose window closed by its "
+                           "release (none for the first ones); lag does not apply.")
         ht = 0.0
         for jn, J in self.jobs.items():
             ht += sum(min(c.dur[i, k] * len(c.combos[k]) for k in self.usable[i]) for i in J["ops"])
@@ -327,13 +335,12 @@ def walker_replay(P, t, combo, overrun=None):
     hart_free = collections.defaultdict(float)
     end = {}
     job_end = {}
+    # frame-edge producers of each job: the workload's cross-job precedences (as workload_factory expanded the edges)
     prod = {}
-    for ed in P.edges:
-        lag = int(ed.get("lag", 0) or 0)
-        for k, jn in P.by_net.get(ed["to"], {}).items():
-            src = P.by_net.get(ed["from"], {}).get(k - lag)
-            if src is not None:
-                prod.setdefault(jn, []).append(src)
+    for i in range(c.n):
+        for p in c.pred[i]:
+            if P.op_job[p] != P.op_job[i] and P.op_job[p] not in prod.get(P.op_job[i], []):
+                prod.setdefault(P.op_job[i], []).append(P.op_job[p])
     first_done = {}
     pending = list(order)
     # producers can sit later in planned order than a consumer's first group only if the plan is wrong; one pass
@@ -551,7 +558,6 @@ def check(P, t, combo):
     D = dispatches(P, t, combo)
     viol, late = [], []
     busy = collections.defaultdict(list)
-    end = {}
     for i in range(c.n):
         k = int(combo[i])
         s, e = float(t[i]), float(t[i] + c.dur[i, k])
@@ -571,19 +577,22 @@ def check(P, t, combo):
                 viol.append(f"{jn}: group {P.op_group[b]} starts before group {P.op_group[a]} ends")
         s0 = float(t[ops[0]])
         e1 = float(t[ops[-1]] + c.dur[ops[-1], int(combo[ops[-1]])])
-        end[(J["net"], J["inst"])] = (s0, e1)
         if s0 < P.release(jn) - EPS:
             viol.append(f"{jn}: starts {s0:.2f} before release {P.release(jn):.2f}")
         if e1 > P.deadline(jn) + EPS:
             late.append((jn, e1 - P.deadline(jn)))
-    for ed in P.edges:
-        lag = int(ed.get("lag", 0) or 0)
-        for (n, k), (s, e) in end.items():
-            if n != ed["to"] or k - lag < 0:
+    # frame edges: the workload's own cross-job precedences. workload_factory expands each spec edge (same rate:
+    # instance k - lag -> k; different rates: the newest producer instance closed when the consumer opens), so a
+    # multi-rate edge is checked against the producer the solver was given, not instance k - lag.
+    seen = set()
+    for i in range(c.n):
+        for p in c.pred[i]:
+            jp, ji = P.op_job[p], P.op_job[i]
+            if jp == ji or (jp, ji) in seen:
                 continue
-            p = end.get((ed["from"], k - lag))
-            if p is None or s < p[1] - EPS:
-                viol.append(f"edge {ed['from']}{k - lag} -> {n}{k}: starts {s:.2f} before the producer ends")
+            if t[i] < t[p] + c.dur[p, int(combo[p])] - EPS:
+                seen.add((jp, ji))
+                viol.append(f"edge {jp} -> {ji}: starts {float(t[i]):.2f} before the producer ends")
     util = {h: sum(e - s for s, e, _ in busy.get(h, [])) / P.H for h in range(len(P.machines))}
     over = {h: (u - P.cap_m[h]) * P.H for h, u in util.items() if u > P.cap_m[h] + 1e-9}
     ends = [float(t[J["ops"][-1]] + c.dur[J["ops"][-1], int(combo[J["ops"][-1]])]) for jn, J in P.jobs.items()
