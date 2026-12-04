@@ -881,8 +881,15 @@ def schedule_iree_networks(
                     def _best(w):
                         import signal as _sig
                         c = _DC(w); cands = []
-                        for f in (greedy_schedule, greedy_periodic_schedule, greedy_reserved_schedule,
-                                  decomposed_schedule, heft_schedule, heft_edf_schedule):
+                        _pk = (greedy_schedule, greedy_periodic_schedule, greedy_reserved_schedule,
+                               decomposed_schedule, heft_schedule, heft_edf_schedule)
+                        if _dl:
+                            # Under a deadline, cheapest first (the decoder pickers are ~10x
+                            # faster than the greedy loop at 75k ops); ranking is unchanged
+                            # except for exact ties, which the stable sort breaks by this order.
+                            _pk = (heft_schedule, heft_edf_schedule, greedy_reserved_schedule,
+                                   greedy_periodic_schedule, greedy_schedule, decomposed_schedule)
+                        for f in _pk:
                             _left = (_dl * _dl_share - _elapsed()) if _dl else None
                             if _left is not None and _left <= 1.0:
                                 print(f"  warm-best: hint budget spent, skipping {getattr(f, '__name__', f)}", flush=True)
