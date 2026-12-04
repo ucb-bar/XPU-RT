@@ -53,14 +53,15 @@ for k in np.arange(lo, hi + 1e-6, T): axs[0].axvline(k, color="k", ls="--", lw=0
 axs[0].set_title("Executed on the K3, virtual clock (sim time) - what the Isaac run saw", loc="left", fontsize=11)
 axs[0].set_xlabel("ms of sim time (dashed = 20 ms windows)")
 draw(axs[1], lambda e: (wmap(e["ws"]), wmap(e["we"])), wlo, whi)
-for k in K:   # window opens, in the cut wall axis
-    x = wmap(k * T + offk[k])
-    if wlo <= x <= whi: axs[1].axvline(x, color="k", ls="--", lw=0.6)
+for k in np.arange(wlo, whi + 1e-6, T): axs[1].axvline(k, color="k", ls="--", lw=0.6)   # a real 50 Hz board's ticks
 for x, y in cuts:
     xm = wmap(x)
-    if wlo <= xm <= whi: axs[1].axvline(xm, color="red", lw=1.0, alpha=0.6)
-axs[1].set_title("Same entries, real board time (wall clock): dashed = a window opens, red = idle host wait cut out (Isaac physics step, board doing nothing)", loc="left", fontsize=11)
-axs[1].set_xlabel("ms of real board time, idle host waits removed")
+    if wlo <= xm <= whi: axs[1].axvline(xm, color="red", lw=1.2, alpha=0.7)
+for k in K:   # window opens, in the cut wall axis: a marker on top so it doesn't hide the 20 ms grid
+    x = wmap(k * T + offk[k])
+    if wlo <= x <= whi: axs[1].plot([x], [-0.55], marker="v", color="red", ms=7, clip_on=False)
+axs[1].set_title("Same entries, real board time (wall clock): black dashed = every 20 ms of real time (a real 50 Hz tick), red line = idle host wait cut out (Isaac physics step, board doing nothing), red marker = a sim window opens", loc="left", fontsize=11)
+axs[1].set_xlabel("ms of real board time, idle host waits removed (dashed every 20 ms)")
 def dur(n, key):
     v = [key(e) for e in E if e["node"] == n]; return np.percentile(v, 50) if v else float("nan")
 st = ", ".join(f"{n}: virtual p50 {dur(n, lambda e: e['ve'] - e['vs']):.1f} / wall p50 {dur(n, lambda e: e['we'] - e['ws']):.1f} ms"
