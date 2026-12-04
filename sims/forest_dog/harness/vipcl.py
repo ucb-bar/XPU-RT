@@ -131,6 +131,8 @@ ap.add_argument("--vip_model", default=os.environ.get("VIP_MODEL", ""), help="di
 ap.add_argument("--vip_hz", type=float, default=10.0, help="ViPlanner (and its perception) rate")
 ap.add_argument("--vip_goal", type=float, default=5.0, help="goal = centreline point this far (m) ahead of the robot's progress")
 ap.add_argument("--vip_look", type=float, default=1.0, help="path follower lookAheadDistance (m)")
+ap.add_argument("--fast_student", default=None, help="loco-fast: blind fast DiffuseLoco-method student for arms with dog loco 'fast' (go1_forest.FastStudent)")
+ap.add_argument("--fast_ts", default="1,0", help="loco-fast: explicit DDPM chain of the fast student ('' = its 10-step trailing schedule)")
 ap.add_argument("--vip_dump_dir", default=None, help="dump planner inputs / outputs (npz) every --vip_dump_every s")
 ap.add_argument("--vip_dump_every", type=float, default=2.0)
 ap.add_argument("--vip_dump_envs", default="", help="comma list of envs to dump (default all vip envs)")
@@ -363,7 +365,10 @@ FEET = rob.find_bodies('.*_foot')[0]; foot_low = [[] for _ in range(N)]
 _TCK = json.load(open(args.teachers[1:])) if args.teachers.startswith("@") else json.loads(args.teachers)
 TEA = {k: G1P.Teacher(v.split("@")[0], v.split("@")[1] if "@" in v else k, ndev) for k, v in _TCK.items()} if any(d["loco"] == "teacher" for d in DOG) else {}
 STU = G1P.Student(args.student, args.dl_repo, device=ndev, seed=args.dl_seed) if any(d["loco"] == "student" for d in DOG) else None
-ctl = G1F.Loco(rob, N, [d["loco"] for d in DOG], [d["delay"] for d in DOG], TEA, STU, pdev=ndev, seed=args.dl_seed)
+FAST = (G1F.FastStudent(args.fast_student, args.dl_repo, device=ndev, seed=args.dl_seed, ts=[int(x) for x in args.fast_ts.split(",")] if args.fast_ts else None)
+        if any(d["loco"] == "fast" for d in DOG) else None)
+ctl = G1F.Loco(rob, N, [d["loco"] for d in DOG], [d["delay"] for d in DOG], TEA, STU, pdev=ndev, seed=args.dl_seed, fast=FAST)
+GOAL_ARM = torch.tensor([float(a_.get("vip_goal", args.vip_goal)) for a_ in arm_of])     # loco-fast: per-arm planner goal distance (m)
 cmd_log = [[] for _ in range(N)]
 M_KIN = torch.tensor([d["loco"] == "kin" for d in DOG], device=dev)
 kin_pose = torch.cat([_off[:, :3], (_off[:, 3:4] + _y0)], -1).to(dev).clone()    # env-local x, y, z, yaw for the kinematic reference
@@ -394,6 +399,7 @@ if VIPA:
     FOL = VF.Follower(N, maxSpeed=V, lookAheadDistance=args.vip_look)
     for i in range(N):
         if "speed" in arm_of[i]: FOL.vmax[i] = float(arm_of[i]["speed"])      # hard-smoke: per-arm nominal speed
+        if "look" in arm_of[i]: FOL.look[i] = float(arm_of[i]["look"])         # loco-fast: per-arm follower look-ahead
     VSPEC = {i: dict(dict(sem="gt", depth="gt", prompts="p1", dhw=[252, 448], hz=args.vip_hz), **arm_of[i].get("vip", {})) for i in VIP_IDX}
     VSEG, VDEP = {}, {}
     BRD = None
@@ -1172,7 +1178,7 @@ for k in range(S - 1):
                                     inst=(cam_.data.output["instance_id_segmentation_fast"][0].cpu().numpy() if args.vip_inst else 0),
                                     inst_info=(json.dumps(cam_.data.info[0]["instance_id_segmentation_fast"]["idToLabels"]) if args.vip_inst else ""))
             sp_, _ = progress(p[torch.tensor(due)][:, :2])
-            g_ = point_at(sp_ + args.vip_goal).to(ndev)
+            g_ = point_at(sp_ + GOAL_ARM[torch.tensor(due)].to(sp_.device)).to(ndev)
             gw_ = torch.cat([g_, cpos_[:, 2:3]], -1)
             gd_ = gw_ - cpos_; gd_[:, 2] = 0.0
             gcam_ = _qa(_qi(cq_), gd_)

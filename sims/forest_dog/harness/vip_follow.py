@@ -20,6 +20,7 @@ class Follower:
                       noRotAtGoal=noRotAtGoal, autonomyMode=autonomyMode)
         self.speed = np.zeros(n)
         self.vmax = np.full(n, float(maxSpeed))      # per-env maxSpeed (hard-smoke speed sweep: arm key "speed")
+        self.look = np.full(n, float(lookAheadDistance))   # per-env lookAheadDistance (loco-fast: arm key "look")
 
     def compute(self, i, path_w, pos, quat, dt):
         """path_w (N, 3) world (env-local) path of env i, robot base position pos (3,) and quaternion wxyz (4,)."""
@@ -38,7 +39,7 @@ class Follower:
         dis_all = np.linalg.norm(P[:, :2], axis=1)
         order = np.argsort(dis_all, kind="stable")
         sd = dis_all[order].copy()
-        sd[sd > c["lookAheadDistance"]] = 0.0
+        sd[sd > self.look[i]] = 0.0
         j = int(np.argmax(sd)); dis_max = float(sd[j])
         tgt = P[order[j], :2]
         direction_diff = -math.atan2(tgt[1], tgt[0])

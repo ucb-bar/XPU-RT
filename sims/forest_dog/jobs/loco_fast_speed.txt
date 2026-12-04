@@ -1,0 +1,5 @@
+--env forest_ground_v2 --arms @{ARMS} --trail_seed 31000 --pr_split test --reps 1 --speed 1.0 --episode_s 168 --cam_period 0.05 --people 0 --out {RUNS}/hs_31000.jsonl
+--env forest_ground_v2 --arms @{ARMS} --trail_seed 31005 --pr_split test --reps 1 --speed 1.0 --episode_s 168 --cam_period 0.05 --people 0 --out {RUNS}/hs_31005.jsonl
+--env forest_ground_v2 --arms @{ARMS} --trail_seed 31059 --pr_split test --reps 1 --speed 1.0 --episode_s 168 --cam_period 0.05 --people 0 --out {RUNS}/hs_31059.jsonl
+--env forest_ground_v2 --arms @{ARMS} --trail_seed 31002 --pr_split test --reps 1 --speed 1.0 --episode_s 176 --cam_period 0.05 --people 0 --out {RUNS}/hs_31002.jsonl
+--env forest_ground_v2 --arms @{ARMS} --trail_seed 31001 --pr_split test --reps 1 --speed 1.0 --episode_s 181 --cam_period 0.05 --people 0 --out {RUNS}/hs_31001.jsonl
