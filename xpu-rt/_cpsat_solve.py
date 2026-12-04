@@ -382,6 +382,24 @@ def main(inp, outp):
     # Stage 1 gets the whole budget in makespan mode, otherwise half; the slack
     # stage(s) share whatever stage 1 did not use.
     split = float(m.get("stage1_share", 0.5)) if mode != "makespan" else 1.0
+    # hw-suite H12 (opt-in; both keys are absent from the payload unless their env
+    # var is set, so the default path is the cherry-picked c52f7646 behaviour):
+    #   coretime (XPURT_CPSAT_CORETIME=1): stage 3, with cmax and the stage-2 slack
+    #     values held, minimise the core time sum_i width(combo_i) x dur_i.
+    #   stage_split (XPURT_CPSAT_STAGE_SPLIT="a,b,c"): fixed per-stage budgets
+    #     a / b / c x time_limit for makespan / slack (shared by its steps) /
+    #     core time; no rollover between stages. Implied 0.5,0.25,0.25 by
+    #     coretime when unset.
+    # Every stage after the first keeps the incoming plan unless it finds a
+    # strictly better value of its own objective ("improved" / "kept").
+    coretime = bool(int(m.get("coretime", 0)))
+    stage_split = m.get("stage_split")
+    if stage_split is None and coretime:
+        stage_split = [0.5, 0.25, 0.25]
+    if stage_split is not None:
+        stage_split = [float(x) for x in stage_split]
+        split = stage_split[0]
+    x2log = stage_split is not None
 
     def _solver(limit):
         sv = cp_model.CpSolver()
@@ -423,6 +441,15 @@ def main(inp, outp):
         return {"slack_min": min(nrm), "slack_sum": sum(nrm),
                 "slack_abs_min": min(max_end[i] - snap["end"][i] for i in sinks)}
 
+    def _ctime(snap):           # core time of a plan: sum of width x duration (integer us)
+        return sum(len(combo_machines[c]) * dur[i][c]
+                   for i in range(n) for c in range(n_combos)
+                   if snap["lits"][i][c] and dur[i][c] > 0)
+
+    def _x2line(**kw):          # parseable per-stage record (hw-suite H12)
+        if x2log:
+            print("x2stage " + " ".join(f"{k}={v}" for k, v in kw.items()), flush=True)
+
     t0 = time.time()
     solver = _solver(T_total * split)
     status = solver.Solve(model)
@@ -436,7 +463,10 @@ def main(inp, outp):
         out["best_bound"] = solver.BestObjectiveBound()
         stages[-1]["cmax"] = snap["cmax"]
         stages[-1].update(_report(snap))
+    _x2line(stage=1, name="makespan", status=name, result="found" if snap is not None else "none",
+            obj=(snap["cmax"] if snap is not None else "na"), wall=stages[-1]["wall"])
 
+    zmin = None
     if snap is not None and mode != "makespan":
         cap = snap["cmax"] if tol <= 0 else (horizon if tol == float("inf")
                                              else int(snap["cmax"] * (1.0 + tol)))
@@ -447,6 +477,7 @@ def main(inp, outp):
         steps = {"slack_min": ["min"], "slack_sum": ["sum"], "slack_lex": ["min", "sum"]}.get(mode)
         if steps is None:
             raise SystemExit(f"unknown objective_mode {mode!r}")
+        t2 = time.time()
         for k, step in enumerate(steps):
             sl = _slacks(snap)
             _rehint(snap, [(zmin, min(sl.values()))])
@@ -454,20 +485,86 @@ def main(inp, outp):
                 model.Maximize(zmin)
             else:
                 model.Maximize(sum(slack_expr[i] for i in sinks))
-            left = T_total - (time.time() - t0)
+            if stage_split is None:
+                left = T_total - (time.time() - t0)
+            else:
+                left = stage_split[1] * T_total - (time.time() - t2)
             sv = _solver(left / (len(steps) - k))
             ts = time.time()
             st2 = sv.Solve(model)
             rec = {"stage": f"slack_{step}", "status": sv.StatusName(st2),
                    "wall": round(time.time() - ts, 3)}
-            if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-                snap = _snapshot(sv)
-                sl = _slacks(snap)
-                rec.update(cmax=snap["cmax"], bound=sv.BestObjectiveBound(), **_report(snap))
-                if step == "min":       # freeze the min before maximising the sum
-                    model.Add(zmin >= min(sl.values()))
+            if stage_split is None:
+                if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                    snap = _snapshot(sv)
+                    sl = _slacks(snap)
+                    rec.update(cmax=snap["cmax"], bound=sv.BestObjectiveBound(), **_report(snap))
+                    if step == "min":       # freeze the min before maximising the sum
+                        model.Add(zmin >= min(sl.values()))
+            else:
+                # H12: keep the incoming plan unless this step strictly improves its own value.
+                f = (min if step == "min" else sum)
+                before = f(_slacks(snap).values())
+                after = None
+                if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                    cand = _snapshot(sv)
+                    after = f(_slacks(cand).values())
+                    if after > before:
+                        snap = cand
+                rec["result"] = "improved" if (after is not None and after > before) else "kept"
+                rec.update(cmax=snap["cmax"], bound=(sv.BestObjectiveBound() if after is not None else None),
+                           **_report(snap))
+                if step == "min":           # freeze the min (of the plan kept) before the sum
+                    model.Add(zmin >= min(_slacks(snap).values()))
+                _x2line(stage=2, name=f"slack_{step}", status=rec["status"], result=rec["result"],
+                        obj_before=before, obj_after=(after if after is not None else "na"),
+                        unit=unit, wall=rec["wall"])
             stages.append(rec)
         out["objective"] = snap["cmax"]
+    elif stage_split is not None:
+        _x2line(stage=2, name="slack", status="SKIPPED", result="kept",
+                reason=("no stage-1 plan" if snap is None else "objective_mode makespan"))
+
+    if coretime and snap is not None:
+        # Stage 3 (hw-suite H12 (a)): hold cmax and every slack value of the plan
+        # kept by stage 2 (no slack loss), minimise sum_i width x duration.
+        out["stage2_start"] = list(snap["start"])
+        out["stage2_combo"] = [next(c for c in range(n_combos) if snap["lits"][i][c]) for i in range(n)]
+        if mode == "makespan":
+            model.Add(cmax <= snap["cmax"])
+        else:
+            sl = _slacks(snap)
+            model.Add(zmin >= min(sl.values()))
+            model.Add(sum(slack_expr[i] for i in sinks) >= sum(sl.values()))
+        ct_expr = sum(len(combo_machines[c]) * dur[i][c] * combo_lit[i][c]
+                      for i in range(n) for c in range(n_combos)
+                      if combo_lit[i][c] is not None and dur[i][c] > 0)
+        _rehint(snap, [(zmin, min(_slacks(snap).values()))] if zmin is not None else [])
+        model.Minimize(ct_expr)
+        sv = _solver(stage_split[2] * T_total)
+        ts = time.time()
+        st3 = sv.Solve(model)
+        before, after = _ctime(snap), None
+        rec = {"stage": "coretime", "status": sv.StatusName(st3), "wall": round(time.time() - ts, 3)}
+        if st3 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            cand = _snapshot(sv)
+            after = _ctime(cand)
+            if after < before:
+                snap = cand
+        rec["result"] = "improved" if (after is not None and after < before) else "kept"
+        rec.update(cmax=snap["cmax"], coretime_before=before, coretime=_ctime(snap),
+                   bound=(sv.BestObjectiveBound() if after is not None else None), **_report(snap))
+        stages.append(rec)
+        _x2line(stage=3, name="coretime", status=rec["status"], result=rec["result"],
+                obj_before=before, obj_after=(after if after is not None else "na"), wall=rec["wall"])
+        out["objective"] = snap["cmax"]
+    elif coretime:
+        _x2line(stage=3, name="coretime", status="SKIPPED", result="kept", reason="no stage-1 plan")
+    if x2log:
+        post = [r for r in stages[1:] if "result" in r]
+        _x2line(summary=1, improved=sum(r["result"] == "improved" for r in post),
+                kept=sum(r["result"] == "kept" for r in post),
+                coretime_final=(_ctime(snap) if snap is not None else "na"))
 
     wall = time.time() - t0
     out["wall"] = wall
