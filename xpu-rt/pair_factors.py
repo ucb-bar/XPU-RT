@@ -35,7 +35,10 @@ def load(path=None):
 
 
 def _hart(m):
+    """K1 hart number: CPU_P#0-3 -> 0-3 (cluster 0), CPU_E#0-3 -> 4-7 (cluster 1); the table and replay are K1-only"""
     k, i = m.split("#")
+    if k not in ("CPU_P", "CPU_E") or not 0 <= int(i) < 4:
+        raise ValueError(f"pair factors: {m} is not a K1 hart (CPU_P#0-3, CPU_E#0-3); the co-run table is K1-only")
     return int(i) + (0 if k == "CPU_P" else 4)
 
 
