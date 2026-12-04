@@ -12,6 +12,7 @@ scaled by the largest factor of the co-runners that overlap it; overlaps move wh
 `stu_margin_ms` before its window end) and per-hart busy against the cap.
 """
 import collections
+import re
 import json
 import os
 
@@ -21,6 +22,7 @@ OVL = 0.3
 
 
 def canon(net):
+    net = re.sub(r"__c\d+$", "", net)          # k1-optab t9: nav-chain copies <net>__c<k> share their network's factors
     if net.startswith("mpc_"):
         return "mpc"
     return ALIAS.get(net, STANDIN.get(net, net))
