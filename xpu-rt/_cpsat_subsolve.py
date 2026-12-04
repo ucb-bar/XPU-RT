@@ -107,7 +107,20 @@ def main(inp, outp):
         ov = model.NewIntVar(0, horizon, f"over{j}")
         model.Add(ov >= end[j] - H)
         over.append(ov)
-    model.Minimize(sum(v for _, v in late) + sum(over))
+    obj = sum(v for _, v in late) + sum(over)
+    # Makespan as x defines it (_cpsat_solve.py: cmax over the non-periodic ops when restrict_to_nonperiodic, else over
+    # all ops), as a strictly secondary term, on workloads with non-periodic ops only: there x's objective is the
+    # aperiodic jobs' completion. On all-periodic workloads the subsolve keeps the pure lateness objective (periodic ops
+    # are bound by their windows; tables there are unchanged by this).
+    periodic = m.get("periodic") or [True] * n
+    if not all(periodic) and m.get("makespan_secondary", True):
+        targets = [i for i in range(n) if not periodic[i]] if m.get("restrict_to_nonperiodic", True) else list(range(n))
+        cmax = model.NewIntVar(0, horizon, "cmax")
+        for i in targets:
+            model.Add(cmax >= end[i])
+        model.Minimize(obj * (horizon + 1) + cmax)
+    else:
+        model.Minimize(obj)
     if m.get("hint_start"):
         for i, v in enumerate(m["hint_start"]):
             if v is not None:
@@ -140,6 +153,8 @@ def main(inp, outp):
         out["end"] = [sv.Value(x) for x in end]
         out["combo"] = [next(c for c, b in lits[i].items() if b is None or sv.Value(b)) for i in range(n)]
         out["late"] = {str(j): sv.Value(v) for j, v in late if sv.Value(v) > 0}
+        if not all(periodic) and m.get("makespan_secondary", True):
+            out["cmax"] = sv.Value(cmax)
     json.dump(out, open(outp, "w"))
     print(f"subsolve status={out['status']} wall={out['wall']}s obj={out.get('objective')}")
 

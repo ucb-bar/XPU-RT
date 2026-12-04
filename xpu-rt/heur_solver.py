@@ -37,6 +37,7 @@ Configuration (environment; every setting is deterministic: same spec + settings
   XPURT_HEUR_LEAVES     complete structures kept from the search (default 4000)
   XPURT_HEUR_NODES      search node budget per ladder step (default 300000)
   XPURT_HEUR_FALLBACK   heur+cpsat at a step without a passing structure: cpsat (default) | none
+  XPURT_HEUR_SYM        0: keep symmetric twin structures in rank order (default 1: twins after all distinct shapes)
   XPURT_HEUR_SLACK      window slack factor on long-job ends (default 0.01 of the window)
   XPURT_HEUR_DUMP       directory: pickle every ladder step's (workload, spec) for offline work
   XPURT_HEUR_LOG        directory for per-step records (steps.jsonl)
@@ -58,6 +59,7 @@ import numpy as np
 import agent_solver as A
 
 SCALE = 1000
+REJ = collections.Counter()     # finish() rejection reasons (diagnostics)
 # default subsolve settings (K1 grid g3, 2026-12-04): the interleaved 4-subsolver search and the fixed-order search
 # (FIXED_SEARCH) each miss structures the other times correctly (V dp vs V pipe); both are deterministic
 DEFAULT_PORTFOLIO = ({"det": 5.0, "subw": 4, "interleave": True},
@@ -464,41 +466,87 @@ def finish(M, fast, tl, place, disp):
     # overflow: a fast home over the cap moves its last instances to the least-loaded same-width team whose harts are
     # free of long jobs in those instances' windows (rule R2 / hand move 5)
     over = {}
-    for f, F in fast.items():
-        d = M.nets[f]
-        home = F["home"]
-        ex = max(load[h] for h in M.harts[home]) - capH
-        if ex <= 1e-6:
-            continue
-        need = int(np.ceil(ex / d["dur"][home])) + 1
-        alts = [k for k in d["dur"] if M.width[k] == M.width[home] and M.clu[k] != "X" and not (M.harts[k] & M.harts[home])
-                and d["dur"][k] <= d["W"] - d["margin"] + 1e-9]
-        best = None
-        for T in sorted(alts, key=lambda k: (max(load[h] for h in M.harts[k]), M.tname(k))):
-            ks = []
-            for k in sorted(finst[f], reverse=True):
-                if finst[f][k] != home:
+    # a fast home over the cap moves its last instances to another team (rule R2 / hand move 5): same width first, then
+    # wider; another fast network's home is allowed when its load has room (the agent put the MPC tail on the student's
+    # pair and the student's tail on 0123 after the long jobs). Passes repeat until no home is over the cap.
+    for _pass in range(3):
+        moved_any = False
+        for f, F in fast.items():
+            d = M.nets[f]
+            home = F["home"]
+            ex = max(load[h] for h in M.harts[home]) - capH
+            if ex <= 1e-6:
+                continue
+            need = int(np.ceil(ex / d["dur"][home])) + 1
+            alts = [k for k in d["dur"] if M.width[k] >= M.width[home] and M.clu[k] != "X"
+                    and not (M.harts[k] & M.harts[home]) and d["dur"][k] <= d["W"] - d["margin"] + 1e-9]
+            best = None
+            for T in sorted(alts, key=lambda k: (M.width[k], any(M.harts[k] & M.harts[G["home"]] for g, G in fast.items()
+                                                                  if g != f),
+                                                 max(load[h] for h in M.harts[k]), M.tname(k))):
+                ks = []
+                for k in sorted(finst[f], reverse=True):
+                    if finst[f][k] != home:
+                        continue
+                    r = M.release(f, k)
+                    if tl.free(M.harts[T], r, r + d["W"]):
+                        ks.append(k)
+                    if len(ks) >= need:
+                        break
+                if len(ks) < need or not all(load[h] + need * d["dur"][T] <= capH for h in M.harts[T]):
                     continue
-                r = M.release(f, k)
-                if tl.free(M.harts[T], r, r + d["W"]) and not any(
-                        M.harts[T] & M.harts[G["home"]] for g, G in fast.items() if g != f):
-                    ks.append(k)
-                if len(ks) >= need:
+                # instances of other fast networks on T whose windows overlap the moved ones move out of the way
+                # (cascade): to the narrowest free team of at least their width outside T and f's home
+                casc, ok = [], True
+                for g, G in fast.items():
+                    if g == f or not (M.harts[finst[g][next(iter(finst[g]))]] | M.harts[G["home"]]) & M.harts[T]:
+                        continue
+                    dg = M.nets[g]
+                    for k2, T2 in finst[g].items():
+                        if not (M.harts[T2] & M.harts[T]):
+                            continue
+                        r2 = M.release(g, k2)
+                        if not any(_overlap(r2, r2 + dg["W"], M.release(f, k), M.release(f, k) + d["W"]) > 0 for k in ks):
+                            continue
+                        alt = [x for x in dg["dur"] if M.width[x] >= M.width[T2] and M.clu[x] != "X"
+                               and not (M.harts[x] & (M.harts[T] | M.harts[home]))
+                               and dg["dur"][x] <= dg["W"] - dg["margin"] + 1e-9 and tl.free(M.harts[x], r2, r2 + dg["W"])
+                               and not any(M.harts[x] & M.harts[H_["home"]] for h_, H_ in fast.items())
+                               and all(load[h] + dg["dur"][x] <= capH for h in M.harts[x])]
+                        if not alt:
+                            ok = False
+                            break
+                        x = min(alt, key=lambda x: (M.width[x], M.tname(x)))
+                        casc.append((g, k2, T2, x))
+                    if not ok:
+                        break
+                if ok:
+                    best = (T, ks)
                     break
-            if len(ks) >= need and all(load[h] + need * d["dur"][T] <= capH for h in M.harts[T]):
-                best = (T, ks)
-                break
-        if best is None:
-            return None
-        T, ks = best
-        for k in ks:
-            finst[f][k] = T
-            for h in M.harts[home]:
-                load[h] -= d["dur"][home]
-            for h in M.harts[T]:
-                load[h] += d["dur"][T]
-        over[f] = (T, ks)
+            if best is None:
+                REJ["overflow"] += 1
+                return None
+            T, ks = best
+            for g, k2, T2, x in casc:
+                finst[g][k2] = x
+                dg = M.nets[g]
+                for h in M.harts[T2]:
+                    load[h] -= dg["dur"][T2]
+                for h in M.harts[x]:
+                    load[h] += dg["dur"][x]
+                over[g] = (over[g][0], over[g][1] + [k2]) if g in over else (x, [k2])
+            for k in ks:
+                finst[f][k] = T
+                for h in M.harts[home]:
+                    load[h] -= d["dur"][home]
+                for h in M.harts[T]:
+                    load[h] += d["dur"][T]
+            over[f] = (over[f][0], over[f][1] + ks) if f in over else (T, ks)
+            moved_any = True
+        if not moved_any:
+            break
     if any(load[h] > capH + 1e-6 for h in range(M.NH)):
+        REJ["cap"] += 1
         return None
     # co-run factors (only with a table): fast instances at release, long jobs at their block
     worst = {}
@@ -526,6 +574,7 @@ def finish(M, fast, tl, place, disp):
         for (net, k), (T, s, e) in place.items():
             fa = M.factor(net, *corun(net, s, e, M.harts[T]))
             if e + (e - s) * (fa - 1.0) > M.deadline(net, k) + 1e-6:
+                REJ["long co-run"] += 1
                 return None
             worst[(net, k)] = fa
         for f, inst in finst.items():
@@ -535,6 +584,7 @@ def finish(M, fast, tl, place, disp):
                 r = M.release(f, k)
                 fa = M.factor(f, *corun(f, r, r + d["dur"][T], M.harts[T]))
                 if d["dur"][T] * fa + d["margin"] > d["W"] + 1e-6:
+                    REJ[f"fast co-run {f}@{M.tname(T)}"] += 1
                     return None
                 fmax = max(fmax, fa)
             fwin[f] = fmax
@@ -543,6 +593,7 @@ def finish(M, fast, tl, place, disp):
     # absorb fillers between its op groups up to its slack), always within the per-hart cap room
     fill = alloc_fillers(M, tl, place, finst, load)
     if fill is None:
+        REJ["fillers"] += 1
         return None
     maxload = max(load[h] for h in range(M.NH)) / H
     incons = sum(1 for n in M.long if len({M.tname(T) for (n2, _), (T, _, _) in place.items() if n2 == n}) > 1)
@@ -632,6 +683,17 @@ def rank_key(M, leaf):
     risk = sum(max(0.0, v - 1.0) for v in leaf["fwin"].values()) + sum(max(0.0, v - 1.0) for v in leaf["worst"].values())
     return (leaf["nmig"], leaf["incons"], round(risk / 0.02), round(leaf["maxload"] / 0.02), round(leaf["hart_time"], 0),
             sig)
+
+
+def shape_key(M, leaf):
+    """the structure with every team replaced by (cluster, width, cost of each network on it): equal keys are
+    symmetric twins"""
+    def tk(net, T):
+        return (M.clu[T], M.width[T], round(M.nets[net]["dur"][T], 1))
+    a = sorted((n, k, tk(n, T)) for (n, k), (T, _, _) in leaf["place"].items())
+    b = sorted((f, tk(f, F["home"]), tuple(sorted({tk(f, T) for T in leaf["finst"][f].values()})))
+               for f, F in leaf["fast"].items())
+    return json.dumps([a, b], default=str)
 
 
 # ------------------------------------------------------------------------------------------------ proposal
@@ -724,7 +786,8 @@ def _payload(P, allowed, window, st):
     from cpsat_scheduler import build_payload
     key = id(P)
     if key not in _BASE:
-        m = build_payload(P.ctx, time_limit=60.0, restrict_to_nonperiodic=False, workers=1)
+        m = build_payload(P.ctx, time_limit=60.0, restrict_to_nonperiodic=getattr(P, "restrict_to_nonperiodic", True),
+                          workers=1)
         _BASE.clear()
         _BASE[key] = m
     m = dict(_BASE[key])
@@ -862,6 +925,15 @@ def heur_solve(P, step_name=""):
         if k not in seen:
             seen.add(k)
             uniq.append(L)
+    # symmetric twins (the same structure up to swapping teams of equal cluster and width, e.g. 45 <-> 67, whose
+    # costs are identical) go after every distinct shape, so the top K are diverse
+    if _env("XPURT_HEUR_SYM", "1") != "0":
+        shapes, first, twins = set(), [], []
+        for L in uniq:
+            sh = shape_key(M, L)
+            (twins if sh in shapes else first).append(L)
+            shapes.add(sh)
+        uniq = first + twins
     rec.update(n_nodes=S.nodes, n_leaves=len(leaves), n_struct=len(uniq), search_s=round(time.time() - t0, 2))
     print(f"  heur: {step_name}: roles {rec['roles']}; {S.nodes} nodes, {len(uniq)} structures "
           f"in {rec['search_s']} s", flush=True)
@@ -921,7 +993,7 @@ def _log_rec(rec):
         f.write(json.dumps(rec, default=str) + "\n")
 
 
-def make_solver(kind, spec, spec_path, cpsat_fn=None, fallback_fn=None):
+def make_solver(kind, spec, spec_path, cpsat_fn=None, fallback_fn=None, restrict_to_nonperiodic=True):
     """the `_greedy_fn(workload) -> (t, alpha)` of run_xpurt_schedule for `heur` / `heur+cpsat` (as agent_solver)"""
     def _fn(workload):
         name = os.path.splitext(os.path.basename(spec_path))[0]
@@ -931,6 +1003,7 @@ def make_solver(kind, spec, spec_path, cpsat_fn=None, fallback_fn=None):
             with open(os.path.join(dd, name + ".pkl"), "wb") as f:
                 pickle.dump({"workload": workload, "spec": spec}, f)
         P = A.Problem(workload, spec)
+        P.restrict_to_nonperiodic = bool(restrict_to_nonperiodic)     # x's makespan definition for the subsolves
         print(f"  heur solver: {name}: {P.ctx.n} ops, {len(P.jobs)} jobs, {len(P.teams)} teams", flush=True)
         best, rec = heur_solve(P, name)
         _log_rec(rec)
