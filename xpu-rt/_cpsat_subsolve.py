@@ -5,6 +5,7 @@ plus, per operation, `allowed`: the combinations the structure proposal leaves o
 optional extra window [lo, hi]. With the combinations fixed the model is timing only: one interval per (op, allowed
 combination) on every machine of the combination, NoOverlap per machine, precedence + transfer, release.
 
+Aperiodic jobs (no max_end) add their makespan to the objective, weighted below any lateness.
 Deadlines are soft so an infeasible structure still yields a schedule and a measure of how far off it is: each job's
 last operation gets late_j >= end - deadline (>= 0); the objective is the summed lateness. Operations may run past the
 hyperperiod up to `horizon_factor` x H (reported as lateness). With open choices the per-machine cap (cap x H) is a hard
@@ -29,6 +30,8 @@ def main(inp, outp):
     H = int(m["H"])
     horizon = int(H * float(m.get("horizon_factor", 1.5)))
     cap_us = m.get("cap_us")
+    if cap_us is not None and not isinstance(cap_us, list):      # one cap for every machine (older payloads)
+        cap_us = [cap_us] * len(transfer)
 
     model = cp_model.CpModel()
     start, end, lits = [], [], []
@@ -84,7 +87,7 @@ def main(inp, outp):
                     fixed_load[mi] += int(dur[i][allowed[i][0]])
         for mi, terms in enumerate(load_terms):
             if terms:
-                model.Add(fixed_load[mi] + sum(d * b for d, b in terms) <= int(cap_us))
+                model.Add(fixed_load[mi] + sum(d * b for d, b in terms) <= int(cap_us[mi]))
     for i in range(n):
         for p in pred[i]:
             for cp_, bp in lits[p].items():
@@ -103,11 +106,19 @@ def main(inp, outp):
         late.append((j, lv))
     # beyond the hyperperiod also counts (the table is cyclic; nothing may cross H)
     over = []
-    for j in last_of_job:
-        ov = model.NewIntVar(0, horizon, f"over{j}")
-        model.Add(ov >= end[j] - H)
-        over.append(ov)
-    model.Minimize(sum(v for _, v in late) + sum(over))
+    if m.get("H_declared", True):
+        for j in last_of_job:
+            ov = model.NewIntVar(0, horizon, f"over{j}")
+            model.Add(ov >= end[j] - H)
+            over.append(ov)
+    # aperiodic jobs (no deadline): their makespan, below any lateness in weight
+    ap = m.get("aperiodic_last") or []
+    cmax = None
+    if ap:
+        cmax = model.NewIntVar(0, horizon, "cmax_ap")
+        model.AddMaxEquality(cmax, [end[j] for j in ap])
+    W = 1000 if ap else 1
+    model.Minimize(W * (sum(v for _, v in late) + sum(over)) + (cmax if cmax is not None else 0))
     if m.get("hint_start"):
         for i, v in enumerate(m["hint_start"]):
             if v is not None:

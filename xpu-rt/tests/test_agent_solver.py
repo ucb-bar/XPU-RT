@@ -60,11 +60,12 @@ def test_parse_and_selectors():
 
 def test_problem_and_validate():
     P = toy()
-    assert P.teams == ["0", "1", "01", "4", "5", "45"]
+    assert P.teams == ["0", "1", "01", "2", "3", "23"]
+    assert P.cap_m == [0.91] * 4 and P.H_declared and not P.aperiodic
     assert list(P.by_net) == ["per", "long"] and len(P.jobs["long0"]["ops"]) == 3
     al, win, errs, warns = A.validate(P, {"assign": [{"net": "per", "cycle": ["0", "1"]},
-                                                    {"net": "long", "groups": "0-1", "team": "45"},
-                                                    {"net": "long", "groups": 2, "choice": ["4", "5"],
+                                                    {"net": "long", "groups": "0-1", "team": "23"},
+                                                    {"net": "long", "groups": 2, "choice": ["2", "3"],
                                                      "rel_window": [20, None]}]})
     assert not errs and not warns
     assert [al[P.jobs[f"per{k}"]["ops"][0]] for k in range(4)] == [[0], [1], [0], [1]]
@@ -81,7 +82,7 @@ def test_subsolve_and_check():
     if cpsat_available() is None:
         pytest.skip("no ortools interpreter")
     P = toy()
-    al, win, errs, _ = A.validate(P, {"assign": [{"net": "per", "team": "01"}, {"net": "long", "team": "45"}]})
+    al, win, errs, _ = A.validate(P, {"assign": [{"net": "per", "team": "01"}, {"net": "long", "team": "23"}]})
     sub = A.subsolve(P, al, win, time_limit=5)
     assert sub["status"] == "OPTIMAL" and sub["objective"] == 0
     t = np.asarray(sub["start"]) / 1000.0
@@ -92,11 +93,32 @@ def test_subsolve_and_check():
     sub = A.subsolve(P, al, win, time_limit=5)
     chk = A.check(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
     assert not chk["ok"] and chk["over_ms"] and chk["score"] > 0
-    assert "h0 busy" in A.gantt_text(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
+    assert "m0 busy" in A.gantt_text(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
+
+
+def test_aperiodic_makespan():
+    """no hyperperiod, no deadlines (a makespan workload): the subsolve minimises the makespan under the structure"""
+    from cpsat_scheduler import cpsat_available
+    if cpsat_available() is None:
+        pytest.skip("no ortools interpreter")
+    ops, prev = [], None
+    for g in range(3):
+        op = Operation([8, 8, 5, 8, 8, 5], predecessors=[prev] if prev else None, operation_name=f"net0_dispatch_{g}",
+                       job_id=0)
+        ops.append(op)
+        prev = op
+    ops.append(Operation([6, 6, 4, 6, 6, 4], operation_name="aux0_dispatch_0", job_id=1))
+    w = Workload(ops, MACH, np.zeros((4, 4)), job_names=["net0", "aux0"], machine_combinations=COMBOS)
+    P = A.Problem(w, {"networks": {"net": {}, "aux": {}}, "edges": []})
+    assert not P.H_declared and len(P.aperiodic) == 2 and P.cap_m == [1.0] * 4
+    al, win, errs, _ = A.validate(P, {"assign": [{"net": "net", "team": "01"}, {"net": "aux", "team": "23"}]})
+    sub = A.subsolve(P, al, win, time_limit=5)
+    chk = A.check(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
+    assert chk["ok"] and abs(chk["makespan_aperiodic"] - 15.0) < 1e-6
 
 
 def test_generic_naming():
-    """non-K1 machine sets (K3 8 + 8, VENTUNO with an HTP lane): kind letter + core indices, per-machine accounting"""
+    """XPURT_AGENT_NAMING=generic (hw-suite H9 d): kind letter + core indices, per-machine accounting with an HTP lane"""
     mach = ["CPU_P#0", "CPU_P#1", "CPU_E#0", "HTP#0"]
     combos = [["CPU_P#0"], ["CPU_P#1"], ["CPU_P#0", "CPU_P#1"], ["CPU_E#0"], ["HTP#0"]]
     ops = [Operation([6, 6, 4, 7, 2], operation_name=f"per{k}_dispatch_0", job_id=k, min_start_t=10.0 * k,
@@ -105,14 +127,18 @@ def test_generic_naming():
     spec = {"hyperperiod_ms": 40.0, "networks": {"per": {"period": 10.0, "window_duration": 10.0, "num_instances": 4}},
             "edges": []}
     os.environ["XPURT_AGENT_KINDS"] = "CPU_P=X,CPU_E=A"
+    os.environ["XPURT_AGENT_NAMING"] = "generic"
     try:
         P = A.Problem(w, spec)
+        txt = P.serialise()
     finally:
-        del os.environ["XPURT_AGENT_KINDS"]
+        del os.environ["XPURT_AGENT_KINDS"], os.environ["XPURT_AGENT_NAMING"]
     assert P.naming == "generic" and P.teams == ["X0", "X1", "X01", "A0", "H0"]
-    assert "MACHINES: X0-X1 = CPU_P (2); A0-A0 = CPU_E (1); H0-H0 = HTP (1)" in P.serialise()
+    assert "CPU_P: X0=CPU_P#0 X1=CPU_P#1; CPU_E: A0=CPU_E#0; HTP: H0=HTP#0" in txt
     al, win, errs, _ = A.validate(P, {"assign": [{"net": "per", "cycle": ["H0", "X01"]}]})
     assert not errs
     chk = A.check(P, np.array([0.0, 10.0, 20.0, 30.0]), [4, 2, 4, 2])
     assert chk["ok"] and set(chk["util"]) == {0, 1, 2, 3} and abs(chk["util"][3] - 0.1) < 1e-9
     assert "H0 busy 4 ms" in A.gantt_text(P, np.array([0.0, 10.0, 20.0, 30.0]), [4, 2, 4, 2])
+    P2 = A.Problem(w, spec)                       # default naming: machine numbers in the workload's order
+    assert P2.naming == "numbers" and P2.teams == ["0", "1", "01", "2", "3"]
