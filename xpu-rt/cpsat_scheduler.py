@@ -132,6 +132,71 @@ def _penalty_options(ctx) -> list[list[int]]:
     return out
 
 
+def _aper_horizon(ctx, model, mode: str, margin: float, restrict_to_nonperiodic: bool) -> dict:
+    """XPURT_CPSAT_APER_HORIZON: an upper bound for the one-shot (aperiodic)
+    ops' domain that a feasible schedule always fits under, in place of the
+    sum of every op's largest duration.
+
+      worst : H_p + sum over aperiodic ops of their largest remaining option
+              + their largest incoming transfer, where H_p is the last periodic
+              deadline. Every periodic instance is done by H_p, so running the
+              one-shot ops serially after it, each on any option, is feasible
+              whatever the periodic work does to them.
+      greedy: margin x the aperiodic makespan of a feasible list schedule,
+              floored at H_p. The schedule is the warm-start hint when one was
+              integerised (it is feasible in the integer model), else a naive
+              periodic-first list schedule (heft_edf with every periodic op
+              lifted: periodic ops by deadline on their fastest free option,
+              one-shot ops backfilled).
+      auto  : min(worst, greedy), but never below the greedy schedule's own
+              aperiodic makespan, so a feasible solution is always inside.
+    """
+    dur = model["dur"]
+    aper = [i for i in range(ctx.n) if not ctx.periodic[i]]
+    pmax = max((v for v in model["max_end"] if v >= 0), default=0)
+    info = {"mode": mode, "margin": margin, "H_p": pmax / _SCALE}
+    if not aper:
+        info["note"] = "no aperiodic ops; horizon unchanged"
+        return info
+    tr = model["transfer"]
+    tmax = max((max(r) for r in tr), default=0) if tr else 0
+    worst = pmax + sum(max(d for d in dur[i] if d >= 0) + (tmax if ctx.pred[i] else 0)
+                       for i in aper if any(d >= 0 for d in dur[i]))
+    info["worst"] = worst / _SCALE
+    g_end, g_src = None, None
+    if "hint_end" in model:
+        g_end = max(model["hint_end"][i] for i in aper)
+        g_src = "hint"
+    else:
+        try:
+            from metaheuristics import heft_edf_schedule
+            t, al = heft_edf_schedule(ctx.workload, gate=float("inf"),
+                                      restrict_to_nonperiodic=restrict_to_nonperiodic,
+                                      core_time_price=None)
+            placed = _integerize(ctx, t, al, dur)
+            if placed is not None:
+                g_end = max(placed[1][i] for i in aper)
+                g_src = "periodic-first list schedule"
+        except Exception as e:                          # noqa: BLE001
+            info["greedy_error"] = f"{type(e).__name__}: {e}"
+    if g_end is not None:
+        greedy = max(pmax, int(math.ceil(g_end * margin)))
+        info.update(greedy=greedy / _SCALE, greedy_makespan=g_end / _SCALE, greedy_source=g_src)
+    if mode == "worst" or g_end is None:
+        bound = worst
+        if mode != "worst":
+            info["note"] = "no feasible greedy schedule; using worst"
+    elif mode == "greedy":
+        bound = greedy
+    else:
+        bound = min(worst, greedy)
+        if bound < g_end:
+            bound = greedy
+    info["bound"] = bound / _SCALE
+    info["bound_int"] = int(bound)
+    return info
+
+
 def build_payload(ctx, time_limit: float = 60.0,
                   restrict_to_nonperiodic: bool = True, workers: int = 8,
                   random_seed: int = 0, warm_start=None,
@@ -223,6 +288,18 @@ def build_payload(ctx, time_limit: float = 60.0,
                 dropped += 1
         guards["drop_penalty_options"] = {"dropped": dropped, "kept_for_hint": kept_for_hint,
                                           "ops_with_penalty": sum(1 for cs in pen if cs)}
+    _ah = os.environ.get("XPURT_CPSAT_APER_HORIZON")
+    if _ah:
+        mode = _ah.strip().lower()
+        if mode in ("1", "on", "default"):
+            mode = "auto"
+        if mode not in ("auto", "worst", "greedy"):
+            raise ValueError(f"XPURT_CPSAT_APER_HORIZON={_ah!r}: expected auto, worst or greedy")
+        margin = float(os.environ.get("XPURT_CPSAT_APER_HORIZON_MARGIN", "1.2"))
+        info = _aper_horizon(ctx, model, mode, margin, restrict_to_nonperiodic)
+        if "bound_int" in info:
+            model["aper_horizon"] = info["bound_int"]
+        guards["aper_horizon"] = {k: v for k, v in info.items() if k != "bound_int"}
     LAST_GUARDS.clear()
     LAST_GUARDS.update(guards)
     if guards:
@@ -330,6 +407,9 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
         wall=sol["wall"],
         time_limit=float(time_limit),
     )
+    if "horizon" in sol:
+        LAST_SOLVE.update(horizon=sol["horizon"] / _SCALE,
+                          horizon_sum_of_max=sol["horizon_sum_of_max"] / _SCALE)
     if verbose:
         print(f"  cpsat: status={sol['status']} objective={sol['objective'] / _SCALE:.2f} ms "
               f"bound={sol['best_bound'] / _SCALE:.2f} ms wall={sol['wall']:.1f}s")
