@@ -31,6 +31,13 @@ build/emap_bench: tools/emap_bench.c build/libemap.a
 cpu: build/emap_bench_cpu
 build/emap_bench_cpu: tools/emap_bench.c build/o/emap_common_nogpu.o build/o/emap_cpu.o
 	$(CC) $(CFLAGS) -Isrc -o $@ $^ -fopenmp -lm
+# SpacemiT K1 (X60, riscv64; k1-envelope): static CPU-only bench, cross-compiled on the host; the scalar CPU path
+# (no NEON), auto-vectorised for RVV (VLEN 256).   make k1 CROSS=<riscv64 glibc prefix> -> build/k1/emap_bench_cpu
+CROSS ?= riscv64-unknown-linux-gnu-
+K1ARCH := -march=rv64gcv_zvfh_zvl256b -mabi=lp64d
+k1: build/k1/emap_bench_cpu
+build/k1/emap_bench_cpu: tools/emap_bench.c src/emap_common.c src/emap_cpu.c $(HDR)
+	mkdir -p build/k1 && $(CROSS)gcc $(CFLAGS) $(K1ARCH) -fopenmp -DEMAP_NO_GPU -Isrc -static -o $@ tools/emap_bench.c src/emap_common.c src/emap_cpu.c -lm
 clean:
 	rm -rf build
-.PHONY: all cpu clean
+.PHONY: all cpu clean k1

@@ -13,7 +13,7 @@ OCLI := $(if $(OCL),-I$(OCL)/include)
 comma := ,
 OCLL := $(if $(OCL),-L$(OCL)/lib -Wl$(comma)-rpath$(comma)$(OCL)/lib) -lOpenCL
 GEN := build/gmpc_gen_h.h build/gmpc_model_h.h build/gmpc_idx_h.h build/go1_params_h.h build/gmpc_cl.h
-HDR := src/gmpc.h src/gmpc_int.h src/gmpc_idx.h src/gmpc_model.h src/go1_params.h
+HDR := src/gmpc.h src/gmpc_int.h src/gmpc_idx.h src/gmpc_model.h src/go1_params.h src/gmpc_genrvv.h
 all: build/gmpc_bench build/libgmpc.a
 build/%_h.h: src/%.h
 	mkdir -p build && { echo 'static const char $*_h_src[] ='; \
@@ -21,6 +21,10 @@ build/%_h.h: src/%.h
 # the straight-line model blocks (committed; regenerate with `make gen` after editing gmpc_model.h)
 gen: build/trace
 	build/trace > src/gmpc_gen.h
+genrvv: build/trace_rvv
+	build/trace_rvv $(GENRVV_ORDER) $(GENRVV_CAP) > src/gmpc_genrvv.h
+build/trace_rvv: tools/gen/trace_rvv.cc tools/gen/trace_sym.hpp src/gmpc_model.h src/gmpc_idx.h src/go1_params.h
+	mkdir -p build && $(CXX) -O1 -std=c++17 -DGMPC_TRACE -Isrc -Itools/gen -o $@ tools/gen/trace_rvv.cc
 build/trace: tools/gen/trace.cc tools/gen/trace_sym.hpp src/gmpc_model.h src/gmpc_idx.h src/go1_params.h
 	mkdir -p build && $(CXX) -O1 -std=c++17 -DGMPC_TRACE -Isrc -Itools/gen -o $@ tools/gen/trace.cc
 build/gmpc_cl.h: src/gmpc.cl
@@ -37,6 +41,35 @@ build/gmpc_bench: tools/gmpc_bench.c build/libgmpc.a
 	$(CC) $(CFLAGS) -Isrc -o $@ $< build/libgmpc.a $(OCLL) -lpthread -lm
 build/gmpc_bench_cpu: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
 	mkdir -p build && $(CC) $(CFLAGS) -DGMPC_NO_GPU -Isrc -o $@ tools/gmpc_bench.c build/o/gmpc_cpu.o src/gmpc_common.c -lpthread -lm
+# SpacemiT K1 (X60, riscv64; k1-envelope): static CPU-only benches, cross-compiled on the host.
+#   make k1 CROSS=<riscv64 glibc prefix>  -> build/k1/gmpc_bench_cpu_rvv    (GCC generic vectors -> RVV, eight samples per
+#                                            vector = one VLEN-256 register: 1.3-1.4x over four, plan bytes identical)
+#                                            build/k1/gmpc_bench_cpu_scalar (rv64gc: the same source, vectors lowered to scalar)
+#   other variants: build/k1/gmpc_bench_cpu_rvv4 (four samples per vector, as NEON), _rvv4t (+ -mtune=spacemit-x60: slower)
+CROSS ?= riscv64-unknown-linux-gnu-
+K1_rvv4 := -march=rv64gcv_zvfh_zvl256b -mabi=lp64d
+K1_rvv4t := $(K1_rvv4) -mtune=spacemit-x60
+K1_rvv := $(K1_rvv4) -DGMPC_VL=8
+K1_scalar := -march=rv64gc -mabi=lp64d
+# k1-opt2: V = fixed-length RVV register type (GMPC_RVVF): selects / sqrt / floor in registers, vector hmap (gathers)
+K1_rvvf := $(K1_rvv4) -DGMPC_VL=8 -DGMPC_RVVF -mrvv-vector-bits=zvl
+K1_rvvfs := $(K1_rvvf) -DGMPC_RVVF_SCALAR_HMAP
+# k1-opt2: fo_group on the generated straight-line RVV blocks (src/gmpc_genrvv.h; regenerate with `make genrvv`)
+K1_genrvv := $(K1_rvvf) -DGMPC_GENRVV
+K1_genrvvs := $(K1_genrvv) -fno-schedule-insns
+K1_profgen := $(K1_genrvv) -DGMPC_PROF
+K1_profgens := $(K1_genrvvs) -DGMPC_PROF
+K1_genrvvsr := $(K1_genrvvs) -DGMPC_GEN_RCP
+# profiling builds (rdtime per fo_group section, one-thread runs): base and rvvf
+K1_profbase := $(K1_rvv) -DGMPC_PROF
+K1_profrvvf := $(K1_rvvf) -DGMPC_PROF
+k1: build/k1/gmpc_bench_cpu_rvv build/k1/gmpc_bench_cpu_scalar
+# k1-opt2: the generated straight-line RVV build (gmpc_genrvv.h, order 3, cap 24; -fno-schedule-insns): M3 N256 H25 D4
+# 41.2 -> 17.8 ms on 8 harts; plans within the fp32 floor of the fp64 replica, not byte-identical to the rvv build
+k1gen: build/k1/gmpc_bench_cpu_genrvvs
+build/k1/gmpc_bench_cpu_%: tools/gmpc_bench.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
+	mkdir -p build/k1 && $(CROSS)gcc $(CFLAGS) $(K1_$*) -ffp-contract=fast -DGMPC_VEC -DGMPC_NO_GPU -Isrc -c src/gmpc_cpu.c -o build/k1/gmpc_cpu_$*.o
+	$(CROSS)gcc $(CFLAGS) $(K1_$*) -DGMPC_NO_GPU -Isrc -static -o $@ tools/gmpc_bench.c build/k1/gmpc_cpu_$*.o src/gmpc_common.c -lpthread -lm
 ref: build/libgmpc_ref64.so build/libgmpc_ref32.so build/libgmpc_cpu.so
 # host CPU backend for ctypes (scripts/closed_loop.py)
 build/libgmpc_cpu.so: tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
@@ -47,4 +80,4 @@ build/libgmpc_ref32.so: src/gmpc_ref.c $(HDR)
 	mkdir -p build && $(CC) -O2 -shared -fPIC -DREAL=float -ffp-contract=off -Isrc -o $@ $< -lm
 clean:
 	rm -rf build
-.PHONY: all ref clean gen
+.PHONY: all ref clean gen genrvv k1 k1gen

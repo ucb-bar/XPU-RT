@@ -1,4 +1,4 @@
-/* emap CPU backend: NEON (aarch64) back-projection / transform / binning, scalar scatter into per-thread cell
+/* emap CPU backend: NEON (aarch64) / RVV (riscv64, k1-envelope) back-projection / transform / binning, scalar scatter into per-thread cell
  * arrays, OpenMP threads (one parallel region per update; image rows split across threads for the points, grid rows
  * for the other stages). Build: -O3 -fopenmp [-march=armv8.2-a]. Pin with GOMP_CPU_AFFINITY. */
 #define _GNU_SOURCE
@@ -11,6 +11,10 @@
 #if defined(__aarch64__) && !defined(EMAP_SCALAR)
 #include <arm_neon.h>
 #define EMAP_NEON 1
+#endif
+#if defined(__riscv_vector) && !defined(EMAP_SCALAR)
+#include <riscv_vector.h>
+#define EMAP_RVV 1          /* k1-envelope (SpacemiT K1 X60): the NEON row path in RVV (same op order, no fusion) */
 #endif
 
 #define ZNONE (-1e9f)
@@ -66,6 +70,31 @@ static int row_points(const emap *m, const float *P, const float *dep, float yv,
         l = vbslq_s32(vandq_u32(ok, in), l, vm1);
         vst1q_s32(lin + u, l); vst1q_f32(rz + u, wz); vst1q_f32(rv + u, mv);
         cnt -= vaddvq_s32(vreinterpretq_s32_u32(ok));
+    }
+#endif
+#ifdef EMAP_RVV
+    for (size_t vl; u < W; u += vl) {
+        vl = __riscv_vsetvl_e32m2((size_t)(W - u));
+        vfloat32m2_t dz = __riscv_vle32_v_f32m2(dep + u, vl), xr = __riscv_vle32_v_f32m2(m->xr + u, vl);
+        vbool16_t ok = __riscv_vmand_mm_b16(__riscv_vmfgt_vf_f32m2_b16(dz, lo, vl), __riscv_vmflt_vf_f32m2_b16(dz, hi, vl), vl);
+        vfloat32m2_t x = __riscv_vfmul_vv_f32m2(xr, dz, vl), y = __riscv_vfmul_vf_f32m2(dz, yv, vl), z = __riscv_vfneg_v_f32m2(dz, vl);
+#define EMAP_RW(a, b, c, t) __riscv_vfadd_vf_f32m2(__riscv_vfadd_vv_f32m2(__riscv_vfadd_vv_f32m2(__riscv_vfmul_vf_f32m2(x, a, vl), \
+            __riscv_vfmul_vf_f32m2(y, b, vl), vl), __riscv_vfmul_vf_f32m2(z, c, vl), vl), t, vl)
+        vfloat32m2_t wx = EMAP_RW(P[0], P[1], P[2], P[9]), wy = EMAP_RW(P[3], P[4], P[5], P[10]), wz = EMAP_RW(P[6], P[7], P[8], P[11]);
+#undef EMAP_RW
+        /* vfcvt.x.f with the default (round-to-nearest-even) rounding mode = vcvtnq / nearbyintf */
+        vint32m2_t ix = __riscv_vfcvt_x_f_v_i32m2(__riscv_vfadd_vf_f32m2(__riscv_vfdiv_vf_f32m2(__riscv_vfsub_vf_f32m2(wx, c0, vl), resf, vl), half, vl), vl);
+        vint32m2_t iy = __riscv_vfcvt_x_f_v_i32m2(__riscv_vfadd_vf_f32m2(__riscv_vfdiv_vf_f32m2(__riscv_vfsub_vf_f32m2(wy, c1, vl), resf, vl), half, vl), vl);
+        vbool16_t in = __riscv_vmand_mm_b16(__riscv_vmand_mm_b16(__riscv_vmsge_vx_i32m2_b16(ix, 0, vl), __riscv_vmslt_vx_i32m2_b16(ix, n, vl), vl),
+                                            __riscv_vmand_mm_b16(__riscv_vmsge_vx_i32m2_b16(iy, 0, vl), __riscv_vmslt_vx_i32m2_b16(iy, n, vl), vl), vl);
+        vfloat32m2_t r = __riscv_vfsqrt_v_f32m2(__riscv_vfadd_vv_f32m2(__riscv_vfadd_vv_f32m2(__riscv_vfmul_vv_f32m2(x, x, vl),
+                                                __riscv_vfmul_vv_f32m2(y, y, vl), vl), __riscv_vfmul_vv_f32m2(z, z, vl), vl), vl);
+        vfloat32m2_t sv = __riscv_vfmul_vv_f32m2(__riscv_vfmul_vf_f32m2(r, sn, vl), r, vl);
+        vfloat32m2_t mv = __riscv_vfadd_vf_f32m2(__riscv_vfmul_vv_f32m2(sv, sv, vl), 1e-6f, vl);
+        vint32m2_t l = __riscv_vadd_vv_i32m2(__riscv_vmul_vx_i32m2(iy, n, vl), ix, vl);
+        l = __riscv_vmerge_vvm_i32m2(__riscv_vmv_v_x_i32m2(-1, vl), l, __riscv_vmand_mm_b16(ok, in, vl), vl);
+        __riscv_vse32_v_i32m2(lin + u, l, vl); __riscv_vse32_v_f32m2(rz + u, wz, vl); __riscv_vse32_v_f32m2(rv + u, mv, vl);
+        cnt += (int)__riscv_vcpop_m_b16(ok, vl);
     }
 #endif
     for (; u < W; u++) {
@@ -175,6 +204,41 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
 #pragma omp master
         ts[2] = emap_now_ms();
         /* maps: separable windows, rows then columns (clamped = SAME padding with +-inf) */
+#ifdef EMAP_RVV
+        /* k1-envelope: the same windows with the cell index innermost (vectorisable); every cell's max / min runs over
+         * the same elements in the same order as below, so the maps are bit-identical */
+#pragma omp for schedule(static)
+        for (int iy = 0; iy < n; iy++) {
+            const float *f = C->filled + iy * n;
+            float *A = C->t0 + iy * n, *Bm = C->t1 + iy * n, *Dm = C->t2 + iy * n;
+            for (int ix = 0; ix < n; ix++) { A[ix] = -INFINITY; Bm[ix] = -INFINITY; Dm[ix] = INFINITY; }
+            for (int dx = -kf; dx <= kf; dx++) {
+                const int i0 = dx < 0 ? -dx : 0, i1 = dx > 0 ? n - dx : n;
+                for (int ix = i0; ix < i1; ix++) A[ix] = fmaxf_(A[ix], f[ix + dx]);
+            }
+            for (int dx = -ke; dx <= ke; dx++) {
+                const int i0 = dx < 0 ? -dx : 0, i1 = dx > 0 ? n - dx : n;
+                for (int ix = i0; ix < i1; ix++) { Bm[ix] = fmaxf_(Bm[ix], f[ix + dx]); Dm[ix] = fminf_(Dm[ix], f[ix + dx]); }
+            }
+        }
+#pragma omp for schedule(static)
+        for (int iy = 0; iy < n; iy++) {
+            int y0 = iy - kf < 0 ? 0 : iy - kf, y1 = iy + kf >= n ? n - 1 : iy + kf;
+            int e0 = iy - ke < 0 ? 0 : iy - ke, e1 = iy + ke >= n ? n - 1 : iy + ke;
+            float a[n], b[n], d[n];
+            for (int ix = 0; ix < n; ix++) { a[ix] = -INFINITY; b[ix] = -INFINITY; d[ix] = INFINITY; }
+            for (int y = y0; y <= y1; y++) { const float *t = C->t0 + y * n; for (int ix = 0; ix < n; ix++) a[ix] = fmaxf_(a[ix], t[ix]); }
+            for (int y = e0; y <= e1; y++) {
+                const float *t1 = C->t1 + y * n, *t2 = C->t2 + y * n;
+                for (int ix = 0; ix < n; ix++) { b[ix] = fmaxf_(b[ix], t1[ix]); d[ix] = fminf_(d[ix], t2[ix]); }
+            }
+            for (int ix = 0; ix < n; ix++) {
+                const int i = iy * n + ix;
+                float edge = (b[ix] - d[ix]) > 0.04f ? 1.0f : 0.0f, hole = C->filled[i] < a[ix] - 0.15f ? 2.0f : 0.0f;
+                C->fmax[i] = a[ix]; C->cost[i] = edge > hole ? edge : hole;
+            }
+        }
+#else
 #pragma omp for schedule(static)
         for (int iy = 0; iy < n; iy++) {
             const float *f = C->filled + iy * n;
@@ -200,6 +264,7 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
                 C->fmax[i] = a; C->cost[i] = edge > hole ? edge : hole;
             }
         }
+#endif
     }
     C->cur ^= 1;
     double t4 = emap_now_ms();

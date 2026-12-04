@@ -76,12 +76,55 @@ __constant sampler_t GM_SMP = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_CLAMP_TO
 #define UNR
 #define MAPT const float *     /* n x n x 8 interleaved: map A (4), map B (4); see hmap */
 #ifdef GMPC_VEC
+#ifndef GMPC_VL
+#define GMPC_VL 4
+#endif
+#if GMPC_VL == 4
 typedef float V __attribute__((vector_size(16)));
 typedef int VI __attribute__((vector_size(16)));
-typedef float PT;
-#define VLANES 4
 #define VS(x) ((V){(float)(x), (float)(x), (float)(x), (float)(x)})
+#elif GMPC_VL == 8 && defined(__riscv_vector) && defined(GMPC_RVVF)
+/* k1-opt2 (GMPC_RVVF): V = a fixed-length RVV register type (riscv_rvv_vector_bits, GCC >= 14, -mrvv-vector-bits=zvl):
+ * the same operators and expressions as the generic vector below, but lane selects, sqrt and floor are RVV
+ * instructions on registers (no store / reload per call) and V arguments travel in vector registers. Eight samples
+ * per vector, per-sample arithmetic unchanged. */
+#include <riscv_vector.h>
+typedef vfloat32m1_t V __attribute__((riscv_rvv_vector_bits(256)));
+typedef vint32m1_t VI __attribute__((riscv_rvv_vector_bits(256)));
+#define VS(x) ((V){(float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x)})
+#else
+#if GMPC_VL == 8 && !defined(__aarch64__)
+/* k1-envelope opt-in: eight samples per vector (one VLEN-256 RVV register); per-sample arithmetic unchanged */
+typedef float V __attribute__((vector_size(32)));
+typedef int VI __attribute__((vector_size(32)));
+#define VS(x) ((V){(float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x), (float)(x)})
+#else
+#error GMPC_VL must be 4 (or 8 on non-aarch64 builds)
+#endif
+#endif
+typedef float PT;
+#define VLANES GMPC_VL
+#if defined(GMPC_RVVF) && defined(__riscv_vector)
+INL V v_sel_rvv(VI c, V a, V b) { return __riscv_vmerge_vvm_f32m1(b, a, __riscv_vmsne_vx_i32m1_b32(c, 0, 8), 8); }
+#define VSEL(c, a, b) v_sel_rvv((VI)(c), (V)(a), (V)(b))
+#elif defined(__riscv_vector) && !defined(GMPC_RV_GENERIC_SEL)
+/* k1-envelope: GCC 14.3 (SpacemiT toolchain v1.1.2, RVV) miscompiles the generic bitwise select below when an operand is a
+ * negated float: (VI)c & (VI)(-x) becomes a masked INTEGER negate (vneg.v ..., v0.t) of the float bits, so VABS(-3.5)
+ * = 1.25 and every rollout is wrong (found under qemu-riscv64 and in the disassembly). Lane select via vmerge instead:
+ * the same result for comparison masks (all-ones / zero lanes). -DGMPC_RV_GENERIC_SEL restores the generic form. */
+#include <riscv_vector.h>
+static inline V v_sel_rvv(VI c, V a, V b)
+{
+    vbool32_t m = __riscv_vmsne_vx_i32m1_b32(__riscv_vle32_v_i32m1((const int *)&c, VLANES), 0, VLANES);
+    vfloat32m1_t r = __riscv_vmerge_vvm_f32m1(__riscv_vle32_v_f32m1((const float *)&b, VLANES), __riscv_vle32_v_f32m1((const float *)&a, VLANES), m, VLANES);
+    V o;
+    __riscv_vse32_v_f32m1((float *)&o, r, VLANES);
+    return o;
+}
+#define VSEL(c, a, b) v_sel_rvv((VI)(c), (V)(a), (V)(b))
+#else
 #define VSEL(c, a, b) ((V)(((VI)(c) & (VI)(a)) | (~(VI)(c) & (VI)(b))))
+#endif
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #define VSQRT(x) ((V)vsqrtq_f32((float32x4_t)(x)))
@@ -89,9 +132,46 @@ typedef float PT;
 #define VMIN(a, b) ((V)vminq_f32((float32x4_t)(a), (float32x4_t)(b)))
 #define VFLOOR(x) ((V)vrndmq_f32((float32x4_t)(x)))
 #define VABS(x) ((V)vabsq_f32((float32x4_t)(x)))
+#elif defined(GMPC_RVVF) && defined(__riscv_vector)
+INL V v_sqrt(V x) { return __riscv_vfsqrt_v_f32m1(x, 8); }
+INL V v_floor(V x)      /* as the k1-envelope v_floor below (bit-identical to floorf) */
+{
+    V tf = __builtin_convertvector(__builtin_convertvector(x, VI), V);
+    V f = VSEL(tf > x, tf - VS(1), tf);
+    V ax = VSEL(x < VS(0), -x, x);
+    return VSEL((ax < VS(8388608.0f)) & (x != VS(0)), f, x);
+}
+#define VSQRT(x) v_sqrt(x)
+#define VMAX(a, b) VSEL((a) > (b), a, b)
+#define VMIN(a, b) VSEL((a) < (b), a, b)
+#define VFLOOR(x) v_floor(x)
+#define VABS(x) VSEL((x) < VS(0), -(x), x)
+#elif defined(__riscv_vector) && !defined(GMPC_RV_LIBM)
+/* k1-envelope (SpacemiT K1 X60, RVV 1.0): lane-wise sqrt and floor without four scalar libm calls per vector; both
+ * bit-identical to sqrtf / floorf (vfsqrt is correctly rounded; floor via truncation, exact for |x| < 2^23, x itself
+ * otherwise, for +-0, NaN and inf). -DGMPC_RV_LIBM keeps the generic per-lane libm path below. */
+#include <riscv_vector.h>
+INL V v_sqrt(V x)
+{
+    V r;
+    __riscv_vse32_v_f32m1((float *)&r, __riscv_vfsqrt_v_f32m1(__riscv_vle32_v_f32m1((const float *)&x, VLANES), VLANES), VLANES);
+    return r;
+}
+INL V v_floor(V x)
+{
+    V tf = __builtin_convertvector(__builtin_convertvector(x, VI), V);   /* trunc toward zero */
+    V f = VSEL(tf > x, tf - VS(1), tf);
+    V ax = VSEL(x < VS(0), -x, x);
+    return VSEL((ax < VS(8388608.0f)) & (x != VS(0)), f, x);
+}
+#define VSQRT(x) v_sqrt(x)
+#define VMAX(a, b) VSEL((a) > (b), a, b)
+#define VMIN(a, b) VSEL((a) < (b), a, b)
+#define VFLOOR(x) v_floor(x)
+#define VABS(x) VSEL((x) < VS(0), -(x), x)
 #else
-INL V v_sqrt(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = sqrtf(x[i]); return r; }
-INL V v_floor(V x) { V r = x; UNR for (int i = 0; i < 4; i++) r[i] = floorf(x[i]); return r; }
+INL V v_sqrt(V x) { V r = x; UNR for (int i = 0; i < VLANES; i++) r[i] = sqrtf(x[i]); return r; }
+INL V v_floor(V x) { V r = x; UNR for (int i = 0; i < VLANES; i++) r[i] = floorf(x[i]); return r; }
 #define VSQRT(x) v_sqrt(x)
 #define VMAX(a, b) VSEL((a) > (b), a, b)
 #define VMIN(a, b) VSEL((a) < (b), a, b)
@@ -120,6 +200,9 @@ typedef REAL PT;
 #include "gmpc_idx.h"
 
 /* ------------------------------------------------------------------ small math */
+#if defined(GMPC_TRACE) && defined(GMPC_TRACE_SINCOS)
+void sincos_v(V x, V *s, V *c);     /* tools/gen/trace_rvv.cc: an opaque call (g_sincos in the emitted code) */
+#else
 INL void sincos_v(V x, PRIV V *s, PRIV V *c)
 {
     V j = VFLOOR(x * VS(0.63661977236758134) + VS(0.5));
@@ -134,6 +217,7 @@ INL void sincos_v(V x, PRIV V *s, PRIV V *c)
     *s = ss * VSEL(odd > VS(0.5), cp, sp);
     *c = cs * VSEL(odd > VS(0.5), sp, cp);
 }
+#endif
 INL V atan2_v(V y, V x)
 {
     V ax = VABS(x), ay = VABS(y);
@@ -324,17 +408,59 @@ INL void hmap1(MAPT m, CP float *P, HR x, HR y, HR *o)
     if (!(fx == fx)) fx = 0;      /* NaN-safe index (a diverged sample must not read outside the patch) */
     if (!(fy == fy)) fy = 0;
     fx = fx < 0 ? 0 : (fx > lim ? lim : fx); fy = fy < 0 ? 0 : (fy > lim ? lim : fy);
+#if defined(GMPC_VEC) && defined(__riscv) && !defined(GMPC_RV_LIBM)
+    /* k1-envelope: fx, fy are clamped to [0, lim] here, so floor = truncation (+-0 kept as is): no libm call */
+    HR flx = fx == 0 ? fx : (HR)(int)fx, fly = fy == 0 ? fy : (HR)(int)fy;
+#else
     HR flx = floor(fx), fly = floor(fy);
+#endif
     int ix = (int)flx, iy = (int)fly;
     HR tx = fx - flx, ty = fy - fly;
     const float *a = m + 8 * (iy * n + ix), *b = a + 8 * n;
     for (int c = 0; c < 4; c++) o[c] = (a[c] * (1 - tx) + a[8 + c] * tx) * (1 - ty) + (b[c] * (1 - tx) + b[8 + c] * tx) * ty;
 }
+#if defined(GMPC_RVVF) && defined(__riscv_vector) && !defined(GMPC_RVVF_SCALAR_HMAP)
+/* k1-opt2: hmap1's arithmetic on eight lanes at once, the corner values by indexed loads (vluxei32); same expressions
+ * and clamps as hmap1 (floor = truncation after the clamp), so the same bits per lane */
+#ifndef HMAP_ATTR
+#define HMAP_ATTR static inline __attribute__((always_inline))
+#endif
+HMAP_ATTR H4 hmap(MAPT m, CP float *P, V x, V y)
+{
+    int n = (int)PRM(GP_MAPN);
+    float n1 = (float)(n - 1), ir = (float)1 / (float)PRM(GP_MAPRES);
+    /* fma(ir, x - cx, n1 / 2) as hmap1; x - cx by intrinsic so an inlined caller's x = a * b cannot fuse into it */
+    V fx = __riscv_vfmacc_vf_f32m1(VS((float)0.5 * n1), ir, __riscv_vfsub_vf_f32m1(x, PRM(GP_CX), 8), 8);
+    V fy = __riscv_vfmacc_vf_f32m1(VS((float)0.5 * n1), ir, __riscv_vfsub_vf_f32m1(y, PRM(GP_CY), 8), 8);
+    float lim = n1 - (float)1.001;
+    /* hmap1's NaN -> 0 and clamp to [0, lim] as min(max(fx, +0), lim): RVV fmax returns the non-NaN operand (NaN -> 0) and
+     * orders -0 below +0, so fx is never -0 here; hmap1 keeps a -0 but its floor is then -0 too and tx = +0 either way,
+     * ix = 0: the same tx, ix in every case. Then floor = truncation (fx >= 0), no masks. */
+    fx = __riscv_vfmin_vf_f32m1(__riscv_vfmax_vf_f32m1(fx, 0.0f, 8), lim, 8);
+    fy = __riscv_vfmin_vf_f32m1(__riscv_vfmax_vf_f32m1(fy, 0.0f, 8), lim, 8);
+    vint32m1_t ix = __riscv_vfcvt_rtz_x_f_v_i32m1(fx, 8), iy = __riscv_vfcvt_rtz_x_f_v_i32m1(fy, 8);
+    V flx = __riscv_vfcvt_f_x_v_f32m1(ix, 8), fly = __riscv_vfcvt_f_x_v_f32m1(iy, 8);
+    V tx = fx - flx, ty = fy - fly, omtx = 1 - tx, omty = 1 - ty;
+    vuint32m1_t oa = __riscv_vreinterpret_v_i32m1_u32m1(__riscv_vsll_vx_i32m1(__riscv_vmacc_vx_i32m1(ix, n, iy, 8), 5, 8));
+    vuint32m1_t ob = __riscv_vadd_vx_u32m1(oa, 32 * n, 8);
+    V o[4];
+    UNR for (int c = 0; c < 4; c++) {
+        V a0 = __riscv_vluxei32_v_f32m1(m + c, oa, 8), a1 = __riscv_vluxei32_v_f32m1(m + 8 + c, oa, 8);
+        V b0 = __riscv_vluxei32_v_f32m1(m + c, ob, 8), b1 = __riscv_vluxei32_v_f32m1(m + 8 + c, ob, 8);
+        /* hmap1's contraction (GCC -ffp-contract=fast fuses the left product): fma(a0, 1 - tx, a1 tx), then
+         * fma(A, 1 - ty, B ty); written out so the vector build cannot pick the other product */
+        V A = __riscv_vfmacc_vv_f32m1(a1 * tx, a0, omtx, 8), Bv = __riscv_vfmacc_vv_f32m1(b1 * tx, b0, omtx, 8);
+        o[c] = __riscv_vfmacc_vv_f32m1(Bv * ty, A, omty, 8);
+    }
+    H4 r = {o[0], o[1], o[2], o[3]};
+    return r;
+}
+#else
 INL H4 hmap(MAPT m, CP float *P, V x, V y)
 {
     H4 r;
 #ifdef GMPC_VEC
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < VLANES; i++) {
         float o[4];
         hmap1(m, P, x[i], y[i], o);
         r.x[i] = o[0]; r.y[i] = o[1]; r.z[i] = o[2]; r.w[i] = o[3];
@@ -346,6 +472,7 @@ INL H4 hmap(MAPT m, CP float *P, V x, V y)
 #endif
     return r;
 }
+#endif
 #endif
 
 /* ------------------------------------------------------------------ full-order model, per leg */
@@ -683,7 +810,8 @@ INL V fo_reward_leg(int L, CP float *P, MAPT maps, const PRIV V *foot, V t)
 {
     H4 hh = hmap(maps, P, foot[0], foot[1]);
 #if defined(GMPC_TRACE)
-    V phs = tin("PHS");
+    /* L = -1: the lane's own leg (GPU blocks); L >= 0: that leg's phase parameter (k1-opt2 CPU blocks) */
+    V phs = L < 0 ? tin("PHS") : PRM(GP_PH0 + L);
 #else
     V phs = VS(L == 0 ? PRM(GP_PH0) : (L == 1 ? PRM(GP_PH1) : (L == 2 ? PRM(GP_PH2) : PRM(GP_PH3))));
 #endif
@@ -756,8 +884,8 @@ INL void fo_foot_world(int L, const PRIV V *R, const PRIV V *pb, const PRIV V *q
 INL V leg_phase(int L, CP float *P)
 {
 #if defined(GMPC_TRACE)
-    (void)L; (void)P;
-    return tin("PHS");
+    (void)P;
+    return L < 0 ? tin("PHS") : PRM(GP_PH0 + L);     /* L >= 0: k1-opt2 CPU blocks */
 #else
     return VS(L == 0 ? PRM(GP_PH0) : (L == 1 ? PRM(GP_PH1) : (L == 2 ? PRM(GP_PH2) : PRM(GP_PH3))));
 #endif

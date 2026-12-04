@@ -31,6 +31,9 @@
 #include <unistd.h>
 #include "gmpc_int.h"
 #include "gmpc_idx.h"
+#if defined(GMPC_VL) && GMPC_VL != 4
+#error the split backend assumes four samples per CPU group (GMPC_VL 4)
+#endif
 
 void gmpc_cpu_set_spin(struct gmpc *g, double us);
 
