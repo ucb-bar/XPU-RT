@@ -170,6 +170,9 @@ def _aper_horizon(ctx, model, mode: str, margin: float, restrict_to_nonperiodic:
     if "hint_end" in model:
         g_end = max(model["hint_end"][i] for i in aper)
         g_src = "hint"
+    elif ctx.n > int(os.environ.get("XPURT_CPSAT_APER_GREEDY_MAX_OPS", "20000")):
+        info["greedy_skipped"] = (f"no hint and {ctx.n} ops > XPURT_CPSAT_APER_GREEDY_MAX_OPS; "
+                                  f"the list schedule costs minutes at this size")
     else:
         try:
             from metaheuristics import heft_edf_schedule
