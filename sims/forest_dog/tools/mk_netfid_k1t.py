@@ -34,22 +34,28 @@ GOAL = {1.0: 5.0, 1.5: 5.0, 2.0: 6.0}
 
 ap = argparse.ArgumentParser()
 ap.add_argument("out"); ap.add_argument("sched_dir"); ap.add_argument("--rungs", default="a,d,g,h"); ap.add_argument("--speeds", default="1.0,2.0")
-ap.add_argument("--mode", default="E"); ap.add_argument("--prefix", default="t9e_klr")
+ap.add_argument("--mode", default="E"); ap.add_argument("--prefix", default="t9e_klr"); ap.add_argument("--timings", default="nf,k1")
 a = ap.parse_args()
 out = []
 for v in [float(x) for x in a.speeds.split(",")]:
     h = 0.1 * v + v * v / 6.0 + 0.3
     for r in a.rungs.split(","):
         M = json.load(open(os.path.join(a.sched_dir, f"{a.prefix}{r}_v1.0.json")))["modes"][a.mode]
-        assert M["rung"] == f"K1{r}" and M.get("nav_trigger") == "b2b" and M.get("sup_hz", 0) == 0, (r, M.get("rung"))
-        for tm in ("nf", "k1"):
+        assert M["rung"] == f"K1{r}" and (M.get("nav_trigger") == "b2b" and M.get("sup_hz", 0) == 0 or M.get("nav_trigger") == "chains"), (r, M.get("rung"))
+        for tm in a.timings.split(","):
             if tm == "nf":
                 tim = dict(hz=5.0, npu_ms=100.0, yolo_ms=0.565); dog = dict(loco="fast")
+            elif M.get("nav_trigger") == "chains":      # amendment 8c: t9c V N-chain epoch (support job not modelled: no consumer here)
+                ch = [[float(c["rel_ms"]), round(float(c["plan_ms"]) - float(c["rel_ms"]), 2)] for c in M["nav_chains"]]
+                H = float(M.get("A_eff_ms") or M["nav_H_ms"])
+                tim = dict(hz=round(1e3 * len(ch) / H, 4), npu_ms=float(M["nav_lat_ms"]), yolo_ms=float(M["nav_lat_ms"]), chains=ch, H_ms=H,
+                           chain_yolo_ms="plan")
+                dog = dict(loco="fast", stu_hz=float(M["stu_hz"]), delay=int(round(float(M["stu_ms"]) / 20.0)))
             else:
                 A = float(M["nav_lat_ms"])
                 tim = dict(hz=round(1e3 / A, 4), npu_ms=A, yolo_ms=float(M["yolo_lat_ms"]))
                 dog = dict(loco="fast", stu_hz=float(M["stu_hz"]), delay=int(round(float(M["stu_ms"]) / 20.0)))
-            out.append(dict(name=f"k1{r}_{tm}_v{v}", plan="vip", persons="none", dog=dog, pp=1,
+            out.append(dict(name=f"k1{r}_{tm}{a.mode.lower() if a.mode != 'E' and tm != 'nf' else ''}_v{v}", plan="vip", persons="none", dog=dog, pp=1,
                             safety=dict(SAFETY, halt_m=round(h, 3), slow_m=round(2 * h, 3)), speed=v,
                             vip=dict(NETS[r], dscale="ground", **tim), vip_goal=GOAL[v],
                             k1t=dict(table=f"{a.prefix}{r}_v1.0.json", mode=a.mode, timing=tm)))

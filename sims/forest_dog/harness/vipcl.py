@@ -444,6 +444,25 @@ if VIPA:
         if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VP.ClipSegMulti(ndev, sk_[1]) if sk_[0] == "clipseg" else VR.ClipSegLR(ndev, sk_[2], sk_[1]) if sk_[0] == "clipseg_lr" else VP.SegformerCS(ndev)
         if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VR.DAV2F(ndev, hw=dk_[1]) if dk_[0] == "dav2_fp32" else VP.DAV2(ndev, hw=dk_[1])
     VIP_EVERY = {i: max(1, int(round(1.0 / float(VSPEC[i]["hz"]) / args.sim_dt))) for i in VIP_IDX}
+    # netfid-k1t (amendment 8c): N-chain navigation epochs (k1-optab t9c V tables). vip.chains = [[rel_ms, lat_ms], ...] within
+    # an epoch of vip.H_ms repeated back to back from t = 0: chain k takes a frame at rel_ms and its plan reaches the follower
+    # lat_ms later; vip.chain_yolo_ms = the YOLO observation latency (a number, or "plan" = the chain's own latency).
+    # Arms without vip.chains keep the periodic VIP_EVERY / npu_ms path unchanged.
+    VCH = {}
+    for i in VIP_IDX:
+        if VSPEC[i].get("chains"):
+            H_ = max(1, int(round(float(VSPEC[i]["H_ms"]) / 1e3 / args.sim_dt)))
+            VCH[i] = (H_, {int(round(float(r_) / 1e3 / args.sim_dt)) % H_: float(l_) for r_, l_ in VSPEC[i]["chains"]}, VSPEC[i].get("chain_yolo_ms", "plan"))
+    if VCH: print(f"[vipcl] N-chain navigation epochs (H steps, {{release step: plan ms}}, yolo) per env {VCH}", flush=True)
+    CAPLAT = {i: [] for i in VIP_IDX}      # plan latency chosen at each capture (FIFO, for lat_applied_ms)
+
+    def _plat(i, k_):
+        return VCH[i][1][k_ % VCH[i][0]] if i in VCH else LATM[i][0]
+
+    def _ylat(i, k_):
+        if i not in VCH: return LATM[i][1]
+        y_ = VCH[i][2]
+        return _plat(i, k_) if y_ == "plan" else float(y_)
     vip_path = {i: None for i in VIP_IDX}; vip_cmd = {i: (0.0, 0.0) for i in VIP_IDX}
     VIPLOG = {i: dict(plan=[], ms=dict(seg=0.0, dep=0.0, vip=0.0), n=0, fear_max=0.0, spec={k_: v_ for k_, v_ in VSPEC[i].items() if not k_.endswith("_key")}) for i in VIP_IDX}
     _PAL = torch.tensor(VS.PALETTE, dtype=torch.float32, device=ndev)
@@ -1078,7 +1097,7 @@ for k in range(S - 1):
         vf[i] = c3[0]; vlat[i] = c3[1]; om_tot[i] = c3[2]
     # ---- ViPlanner arms: perception + planner at VSPEC hz (zero delay), path follower at 50 Hz
     if VIPA and t >= 0.3:
-        due = [i for i in VIP_IDX if not done[i] and k % VIP_EVERY[i] == 0]
+        due = [i for i in VIP_IDX if not done[i] and ((k % VCH[i][0]) in VCH[i][1] if i in VCH else k % VIP_EVERY[i] == 0)]
         if due:
             cam_ = uenv.scene["fpv_camera"]; dv_ = camera_rgb().device
             sel_ = torch.tensor(due, device=dv_)
@@ -1143,7 +1162,7 @@ for k in range(S - 1):
                         if due[j] in LATM:      # modelled latency: the observation (made from this frame) applies yolo_ms later
                             def _obs(i=due[j], rgb_=RGB_[j:j + 1].clone(), d_=Duse[j:j + 1].clone(), tf_=t, K_=_K):
                                 GATE.observe(tf_, [i], rgb_, d_, K_)
-                            BPEND[due[j]].append((t + LATM[due[j]][1] / 1e3, "gate", _obs))
+                            BPEND[due[j]].append((t + _ylat(due[j], k) / 1e3, "gate", _obs))
                 elif jj_:      # board: detect now (board), apply the observation when the chain up to YOLO has run
                     _K = cam_.data.intrinsic_matrices[0].cpu().numpy()
                     for j in jj_:
@@ -1203,7 +1222,8 @@ for k in range(S - 1):
                 for j, m_ in enumerate(VIPM.take_ms()): _bl[j]["vip"] = m_
             for j, i in enumerate(due):
                 if BRD is None and i in LATM:      # modelled latency: plan reaches the follower npu_ms after capture
-                    BPEND[i].append((t + LATM[i][0] / 1e3, "plan", pwn_[j]))
+                    _pl = _plat(i, k); CAPLAT[i].append(_pl)
+                    BPEND[i].append((t + _pl / 1e3, "plan", pwn_[j]))
                 elif BRD is None:
                     vip_path[i] = pwn_[j]
                 else:      # the plan reaches the follower after the board's chain time (seg + depth + YOLO + planner)
@@ -1232,7 +1252,8 @@ for k in range(S - 1):
                 if kind_ == "plan": vip_path[i] = v_
                 if kind_ == "plan" and i in LATM:      # applied delay: release step - capture (sim ms), first 200 plans
                     _la = VIPLOG[i].setdefault("lat_applied_ms", [])
-                    if len(_la) < 200: _la.append(round(1e3 * (t - (tr_ - LATM[i][0] / 1e3)), 2))
+                    _pl = CAPLAT[i].pop(0) if CAPLAT[i] else LATM[i][0]
+                    if len(_la) < 200: _la.append(round(1e3 * (t - (tr_ - _pl / 1e3)), 2))
                 else: v_()
     if VIPA and k % ctl_every == 0:
         pn_v = p.cpu().numpy(); qn_v = q.cpu().numpy()
