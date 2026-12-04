@@ -989,12 +989,15 @@ def schedule_iree_networks(
                     import agent_solver
                     _greedy_fn = agent_solver.make_solver(
                         "agent+cpsat", spec=networks_data, spec_path=networks_json_path,
-                        cpsat_fn=_cp, fallback_fn=_greedy_fn)
+                        cpsat_fn=_cp, fallback_fn=_greedy_fn,
+                        restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic)
             elif candidate.split(":")[0] == "agent":
                 # Opt-in (2026-12-04): structure proposals from a Claude Code session, timed by a structure-fixed
                 # CP-SAT subsolve and checked here (xpu-rt/agent_solver.py).
                 import agent_solver
-                _greedy_fn = agent_solver.make_solver("agent", spec=networks_data, spec_path=networks_json_path)
+                _greedy_fn = agent_solver.make_solver(
+                    "agent", spec=networks_data, spec_path=networks_json_path,
+                    restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic)
             else:
                 _greedy_fn = greedy_schedule
 
