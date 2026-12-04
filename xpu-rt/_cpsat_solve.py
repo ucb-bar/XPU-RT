@@ -201,7 +201,65 @@ def main(inp, outp):
 
     # Precedence, including the transfer cost between the predecessor's
     # combination and this op's.
-    for i in range(n):
+    #
+    # XPURT_CPSAT_LEAN_PREC=1 (opt-in, sched_regression 2026-12-04): the same
+    # feasible set with far fewer rows. The transfer charged on an edge depends
+    # only on the two combinations' first machines, and machines with identical
+    # transfer rows and columns are interchangeable for it. So each op gets one
+    # boolean per such machine class (the sum of its combination literals of
+    # that class), the edge gets one unconditional row with the cheapest
+    # transfer, and one reified row only for each (class, class) pair whose
+    # transfer is dearer than that. The default encoding states n_combos^2
+    # reified rows per edge (900 on a 30-combination K3 payload).
+    lean = os.environ.get("XPURT_CPSAT_LEAN_PREC", "0") not in ("0", "", "off")
+    if lean:
+        cls_of_m, reps = [], []
+        for a_ in range(n_machines):
+            sig = (tuple(transfer[a_]), tuple(transfer[x][a_] for x in range(n_machines)))
+            for k_, r_ in enumerate(reps):
+                if r_ == sig:
+                    cls_of_m.append(k_)
+                    break
+            else:
+                reps.append(sig)
+                cls_of_m.append(len(reps) - 1)
+        n_cls = len(reps)
+        rep_m = [cls_of_m.index(k_) for k_ in range(n_cls)]
+        combo_cls = [cls_of_m[first_machine[c]] for c in range(n_combos)]
+        cls_lit = []
+        for i in range(n):
+            row = []
+            for k_ in range(n_cls):
+                members = [combo_lit[i][c] for c in range(n_combos)
+                           if combo_lit[i][c] is not None and combo_cls[c] == k_]
+                if not members:
+                    row.append(None)
+                elif len(members) == sum(1 for b in combo_lit[i] if b is not None):
+                    row.append(True)        # every usable combination is in this class
+                elif len(members) == 1:
+                    row.append(members[0])
+                else:
+                    kb = model.NewBoolVar(f"k{i}_{k_}")
+                    model.Add(kb == sum(members))
+                    row.append(kb)
+            cls_lit.append(row)
+        for i in range(n):
+            for p in pred[i]:
+                pairs = [(ki, kp) for ki in range(n_cls) if cls_lit[i][ki] is not None
+                         for kp in range(n_cls) if cls_lit[p][kp] is not None]
+                if not pairs:
+                    continue
+                tts = {(ki, kp): transfer[rep_m[kp]][rep_m[ki]] for ki, kp in pairs}
+                lo_tt = min(tts.values())
+                model.Add(start[i] >= end[p] + lo_tt)
+                for (ki, kp), tt in tts.items():
+                    if tt > lo_tt:
+                        enf = [x for x in (cls_lit[i][ki], cls_lit[p][kp]) if x is not True]
+                        if enf:
+                            model.Add(start[i] >= end[p] + tt).OnlyEnforceIf(enf)
+                        else:
+                            model.Add(start[i] >= end[p] + tt)
+    for i in (range(0) if lean else range(n)):
         for p in pred[i]:
             # The per-(combination, combination) rows below are all guarded by
             # OnlyEnforceIf, so until every pair is decided the relaxation sees
@@ -322,6 +380,13 @@ def main(inp, outp):
         # being thrown away.
         if hinted == n:
             model.AddHint(cmax, max(he[i] for i in targets))
+            if lean:
+                # The machine-class booleans are model variables too; an
+                # unhinted one makes the hint incomplete (see above).
+                for i in range(n):
+                    for k_, kb in enumerate(cls_lit[i]):
+                        if kb is not None and kb is not True and not any(kb is combo_lit[i][c] for c in range(n_combos)):
+                            model.AddHint(kb, 1 if combo_cls[hc[i]] == k_ else 0)
         print(f"cpsat hint: {hinted}/{n} operations hinted"
               + (" + objective" if hinted == n else " (incomplete: objective not hinted)"))
 
