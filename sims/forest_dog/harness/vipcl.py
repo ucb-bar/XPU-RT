@@ -486,6 +486,25 @@ if VIPA:
     LATM = {i: (float(VSPEC[i]["npu_ms"]), float(VSPEC[i].get("yolo_ms", 0.565))) for i in VIP_IDX if VSPEC[i].get("npu_ms") is not None}
     assert not (LATM and args.board), "modelled latency (vip.npu_ms) is for GPU runs"
     if LATM: print(f"[vipcl] modelled latency (plan ms, yolo ms) per env {LATM}", flush=True)
+    # netfid amendment 9: rose-lite schedule walk (vip.walk = {"sched": t9c json, "mode": "E" | "V", "t0": 0.3}). Each nav job
+    # (depth / post / seg / YOLO / planner) samples its inputs at its planned start and publishes at its planned end (nav_walk.py
+    # over case-k1's shared rose_walk.RoseWalk, ROSE_WALK_DIR). Walk envs leave the periodic / chain path (due) entirely.
+    VWALK = {}
+    if any(VSPEC[i].get("walk") for i in VIP_IDX):
+        sys.path.append(os.path.dirname(os.path.abspath(__file__))); import nav_walk as NWK
+        if os.environ.get("ROSE_WALK_DIR"): sys.path.insert(0, os.environ["ROSE_WALK_DIR"])
+        import rose_walk as RWK
+        assert BRD is None, "schedule walk is for GPU runs"
+        for i in VIP_IDX:
+            w_ = VSPEC[i].get("walk")
+            if not w_: continue
+            assert i not in LATM and i not in VCH, "walk arms take no npu_ms / chains"
+            assert VSPEC[i]["dep_key"] is not None and VSPEC[i]["sem"] in ("lraspp", "clipseg_lr", "none"), VSPEC[i]
+            mw_ = json.load(open(os.path.expandvars(w_["sched"])))["modes"][w_["mode"]]["walk"]
+            roles_ = {j_["role"] for j_ in mw_["jobs"]}
+            VWALK[i] = dict(mw=mw_, t0=float(w_.get("t0", 0.3)), has_post="post" in roles_, needs_seg=VSPEC[i]["sem"] != "none")
+        print(f"[vipcl] schedule walk on envs {sorted(VWALK)}: " + "; ".join(f"{i}: {VSPEC[i]['walk']['mode']} epoch {VWALK[i]['mw'].get('epoch_ms')} ms, "
+              f"roles {sorted({j_['role'] for j_ in VWALK[i]['mw']['jobs']})}" for i in sorted(VWALK)), flush=True)
     BLOG = {i: dict(lat_ms=[], ms=dict(seg=0.0, dep=0.0, yolo=0.0, vip=0.0, par=0.0), n=0, concurrent=True) for i in VIP_IDX} if BRD is not None else {}
     VDUMP = [int(x_) for x_ in args.vip_dump_envs.split(",") if x_ != ""] or VIP_IDX
     _vdump_next = {i: 0.0 for i in VIP_IDX}
@@ -1098,9 +1117,88 @@ for k in range(S - 1):
                     FSN_REC["drv"].append((drv[1], drv[0])); FSN_REC["net"].append((net_out[1], net_out[0]))
     for i, c3 in fsn_cmd.items():
         vf[i] = c3[0]; vlat[i] = c3[1]; om_tot[i] = c3[2]
+    # ---- netfid amendment 9: schedule-walk envs (one env per call; inputs at job start, outputs at job end)
+    if VIPA and VWALK and t >= 0.3:
+        for i in VWALK:
+            if done[i]: continue
+            W_ = VWALK[i]
+            if "nw" not in W_:
+                class _CB:
+                    def __init__(s_, i): s_.i = i
+                    def _frame(s_):
+                        cam_ = uenv.scene["fpv_camera"]; i = s_.i
+                        rgb_ = camera_rgb()[i:i + 1].to(ndev)
+                        if rgb_.dtype != torch.uint8: rgb_ = (rgb_.float() * (255.0 if rgb_.float().max() <= 1.5 else 1.0)).clamp(0, 255).to(torch.uint8)
+                        cq1 = q[i:i + 1].to(ndev).float(); cp1 = p[i:i + 1].to(ndev).float() + _qa(cq1, torch.tensor([_cp], device=ndev, dtype=torch.float32))
+                        return rgb_, cq1, cp1, cam_.data.intrinsic_matrices[0].cpu().numpy()
+                    def depth_start(s_, ts):
+                        i = s_.i; rgb_, cq1, cp1, K_ = s_._frame(); t0_ = _vt()
+                        D_ = VDEP[VSPEC[i]["dep_key"]](rgb_)[0]
+                        VIPLOG[i]["ms"]["dep"] += 1e3 * (_vt() - t0_)
+                        return dict(D=D_, cq=cq1, cp=cp1, t=t, K=K_)
+                    def post(s_, d_):      # metric scale from the camera height at the depth frame's capture (A1, dscale ground)
+                        i = s_.i
+                        if VSPEC[i].get("dscale", "ground") != "ground" or d_.get("scaled"): return d_
+                        _c = d_["cp"][0].cpu().numpy(); _hc = float(_c[2] - sinfo.ground_z(np.array([_c[0]]), np.array([_c[1]]))[0])
+                        _sc = VP.ground_scale(d_["D"].cpu().numpy(), d_["K"], quat_R(d_["cq"].cpu())[0].numpy(), _hc)
+                        if len(VIPLOG[i].setdefault("dscale", [])) < 3000: VIPLOG[i]["dscale"].append(round(_sc, 4))
+                        return dict(d_, D=d_["D"] * _sc, scaled=True)
+                    def seg_start(s_, ts):
+                        i = s_.i; rgb_, _, _, _ = s_._frame(); t0_ = _vt()
+                        C_ = VSEG[VSPEC[i]["sem_key"]](rgb_)[0]
+                        VIPLOG[i]["ms"]["seg"] += 1e3 * (_vt() - t0_)
+                        return dict(C=C_, t=t)
+                    def yolo_start(s_, ts):
+                        i = s_.i
+                        if GATE is None or i not in GATE.spec: return None
+                        rgb_, _, _, K_ = s_._frame(); sp1 = GATE.spec[i]
+                        return dict(rgb=rgb_, boxes=GATE.dets[sp1["det"]](rgb_, sp1["conf"]), t=t, K=K_)
+                    def yolo_end(s_, o_, dav_, ts):
+                        i = s_.i
+                        if o_ is None or dav_ is None: return
+                        det_ = GATE.dets[GATE.spec[i]["det"]]; det_.prefetched = o_["boxes"]
+                        GATE.observe(o_["t"], [i], o_["rgb"], dav_["D"][None], o_["K"])
+                        W_ = VWALK[i]; W_.setdefault("yolo_age_ms", [])
+                        if len(W_["yolo_age_ms"]) < 3000: W_["yolo_age_ms"].append(round(1e3 * (t - o_["t"]), 1))
+                    def plan_start(s_, ts, dav_, sav_):
+                        i = s_.i; cq1, cp1 = dav_["cq"], dav_["cp"]
+                        D1 = dav_["D"][None]
+                        C1 = sav_["C"][None] if sav_ is not None else torch.zeros_like(D1, dtype=torch.long)
+                        S1 = _PAL[C1.long()].permute(0, 3, 1, 2)
+                        sp1, _ = progress(p[i:i + 1, :2])      # goal from the robot's pose now, in the depth frame's camera pose
+                        g1 = point_at(sp1 + GOAL_ARM[i:i + 1].to(sp1.device)).to(ndev)
+                        gd1 = torch.cat([g1, cp1[:, 2:3]], -1) - cp1; gd1[:, 2] = 0.0
+                        gc1 = _qa(_qi(cq1), gd1)
+                        k1_ = VSPEC[i].get("planner", "vip"); k1_ = k1_ + "@q8" if VSPEC[i].get("backend", "fp32") == "q8" and k1_ in ("vip", "vip_lite") else k1_
+                        t0_ = _vt()
+                        if k1_ == "vip": a_, b_, c_ = VIPM.plan(D1[:, None], S1, gc1)
+                        elif k1_ == "vip@q8": a_, b_, c_ = VPLAN["vip@q8"].plan(D1[:, None], S1, gc1)
+                        elif k1_ in ("vip_lite", "vip_lite@q8"):
+                            shw_ = tuple(VSPEC[i].get("shw", [180, 320])); key_ = ("lite", shw_) if k1_ == "vip_lite" else ("lite@q8", shw_)
+                            if key_ not in VPLAN:
+                                VPLAN[key_] = VLT.LiteVIP(VIPM, shw_) if k1_ == "vip_lite" else Q8E.Q8LiteVIP(VIPM, Q8E.params_path("q8lite", args.vipl_q8_dir), shw_)
+                            a_, b_, c_ = VPLAN[key_].plan(D1[:, None], S1, gc1)
+                        elif k1_ == "geoplan":
+                            if "geo" not in VPLAN: VPLAN["geo"] = VLT.GeoPlanner(VIPM)
+                            _hg = [float(cp1[0, 2].item() - sinfo.ground_z(np.array([cp1[0, 0].item()]), np.array([cp1[0, 1].item()]))[0])]
+                            a_, b_, c_ = VPLAN["geo"].plan(D1, dav_["K"], [quat_R(cq1.cpu())[0].numpy()], _hg, gc1)
+                        else:
+                            raise ValueError(f"unknown planner {k1_}")
+                        pw1 = (_qa(cq1[:, None, :].repeat(1, b_.shape[1], 1), b_) + cp1[:, None, :])[0].cpu().numpy()
+                        L_ = VIPLOG[i]; L_["n"] += 1; L_["ms"]["vip"] += 1e3 * (_vt() - t0_); fn1 = float(c_.view(-1)[0])
+                        L_["fear_max"] = max(L_["fear_max"], fn1); kp1 = a_[0].cpu().numpy(); gn1 = gc1[0].cpu().numpy()
+                        if len(L_["plan"]) < 3000:
+                            L_["plan"].append((round(t, 2), [round(float(v_), 2) for v_ in gn1], round(fn1, 3), [[round(float(v_), 2) for v_ in r_[:2]] for r_ in kp1]))
+                        return dict(pw=pw1, t_dep=dav_["t"], t_sem=(sav_["t"] if sav_ is not None else None), t=t)
+                    def plan_end(s_, o_, ts):
+                        i = s_.i; vip_path[i] = o_["pw"]; L_ = VIPLOG[i]
+                        for k_, v_ in (("walk_age_dep_ms", t - o_["t_dep"]), ("walk_lat_plan_ms", t - o_["t"])) + ((("walk_age_sem_ms", t - o_["t_sem"]),) if o_["t_sem"] is not None else ()):
+                            if len(L_.setdefault(k_, [])) < 3000: L_[k_].append(round(1e3 * v_, 1))
+                W_["nw"] = NWK.NavWalk(RWK.RoseWalk(W_["mw"], W_["t0"]), _CB(i), W_["has_post"], W_["needs_seg"])
+            W_["nw"].step(t - dt, t)
     # ---- ViPlanner arms: perception + planner at VSPEC hz (zero delay), path follower at 50 Hz
     if VIPA and t >= 0.3:
-        due = [i for i in VIP_IDX if not done[i] and ((k % VCH[i][0]) in VCH[i][1] if i in VCH else k % VIP_EVERY[i] == 0)]
+        due = [i for i in VIP_IDX if not done[i] and i not in VWALK and ((k % VCH[i][0]) in VCH[i][1] if i in VCH else k % VIP_EVERY[i] == 0)]
         if due:
             cam_ = uenv.scene["fpv_camera"]; dv_ = camera_rgb().device
             sel_ = torch.tensor(due, device=dv_)
@@ -1509,7 +1607,7 @@ with open(args.out, "a") as fo:
                                  hfov_deg=math.degrees(HFOV), fm=FMCFG if bool(M_FMIMG[i] | M_E2E[i]) else None,
                                  fm_dz=fm_diag[i]["dz"], fm_pdet=fm_diag[i]["pdet"],
                                  e2e=E2E[i].log if i in E2E else None, env=i,
-                                 vip=(dict(VIPLOG[i], unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
+                                 vip=(dict(VIPLOG[i], walk=(dict(VWALK[i]["nw"].log, yolo_age_ms=VWALK[i].get("yolo_age_ms", [])) if i in VWALK and "nw" in VWALK[i] else None), unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
                                            mae_yaw=fsn_stat[i]["ey"] / max(1, fsn_stat[i]["n"]),
                                            mae_speed=fsn_stat[i]["ev"] / max(1, fsn_stat[i]["n"]),
                                            ms_per_tick=fsn_stat[i]["ms"] / max(1, fsn_stat[i]["n"])) if i in FSN else None))) + "\n")
