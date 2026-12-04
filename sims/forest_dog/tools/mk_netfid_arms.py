@@ -14,6 +14,8 @@ Arms (perception -> planner):
   vlite    DA-V2 154x266 + CLIPSeg@160 p4 -> ViPlanner-lite (semantic encoder on 180x320)
   geoplan  DA-V2 98x168 -> GeoPlan (geometric planner, no semantics)
   oracle   ground-truth z-depth + ground-truth semantics -> ViPlanner
+Staged (amendment 4): fd128 FastDepth-128 96x160 (sim fine-tuned) + CLIPSeg@160 -> ViPlanner; lrs DA-V2 154x266 +
+LR-ASPP-S@180x320 -> ViPlanner; k1f FastDepth-128 96x160 + LR-ASPP-S@180x320 -> ViPlanner-lite.
 """
 import argparse, json
 
@@ -25,6 +27,11 @@ ARMS = {
     "vlite": dict(sem="clipseg_lr", depth="dav2_fp32", dhw=[154, 266], seg_size=160, prompts="p4", planner="vip_lite", shw=[180, 320]),
     "geoplan": dict(sem="none", depth="dav2_fp32", dhw=[98, 168], planner="geoplan"),
     "oracle": dict(sem="gt", depth="gt"),
+    # staged networks (PREDECLARE amendment 4; vip_netfid.py, snapshots in $NETFID_NETS)
+    "fd128": dict(sem="clipseg_lr", depth="nn_fastdepth128", dhw=[96, 160], dckpt="fd128.pt", seg_size=160, prompts="p4"),
+    "lrs": dict(sem="lraspp", seg_arch="small", seg_ckpt="seg_small.pt", seg_hw=[180, 320], depth="dav2_fp32", dhw=[154, 266]),
+    "k1f": dict(sem="lraspp", seg_arch="small", seg_ckpt="seg_small.pt", seg_hw=[180, 320], depth="nn_fastdepth128", dhw=[96, 160],
+                dckpt="fd128.pt", planner="vip_lite", shw=[180, 320]),
 }
 SAFETY = dict(det="yolov8n@320", conf=0.25, corridor_m=0.45, hold_s=0.5)
 GOAL = {1.0: 5.0, 1.5: 5.0, 2.0: 6.0, 2.5: 7.0}
@@ -39,7 +46,7 @@ def interp(tab, v):
 
 
 ap = argparse.ArgumentParser()
-ap.add_argument("out"); ap.add_argument("--arms", default=",".join(ARMS)); ap.add_argument("--speeds", default="1.0,2.0")
+ap.add_argument("out"); ap.add_argument("--arms", default="top,d266,d168,noseg,vlite,geoplan,oracle"); ap.add_argument("--speeds", default="1.0,2.0")
 ap.add_argument("--hz", type=float, default=5.0); ap.add_argument("--lat_ms", type=float, default=100.0)
 a = ap.parse_args()
 out = []

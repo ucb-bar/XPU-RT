@@ -63,6 +63,8 @@ Each arm (JSON dict) x rep is one env. Arm keys:
 Recording (--record_dir): every env, rec_hz, JPEG 320x240 + pose + GT persons; written as one npz per job.
 """
 import argparse, json, math, os, sys, time
+import faulthandler as _fh, signal as _sig
+_fh.register(_sig.SIGUSR1, all_threads=True)      # netfid: run_jobs.sh sends SIGUSR1 to a hung job -> Python stacks of all threads in its log
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # XPU-RT port (sims/forest_dog): roots come from the environment (see sims/forest_dog/env.example.sh).
@@ -412,14 +414,19 @@ if VIPA:
         if sp_["sem"] == "clipseg": VSPEC[i]["sem_key"] = ("clipseg", sp_["prompts"])
         elif sp_["sem"] == "clipseg_lr": VSPEC[i]["sem_key"] = ("clipseg_lr", sp_["prompts"], int(sp_.get("seg_size", 352)))      # vip_rungs.py
         elif sp_["sem"] == "segformer": VSPEC[i]["sem_key"] = ("segformer",)
+        elif sp_["sem"] == "lraspp": VSPEC[i]["sem_key"] = ("lraspp", sp_.get("seg_arch", "small"), sp_.get("seg_ckpt", "seg_small.pt"), tuple(sp_.get("seg_hw", [180, 320])))      # netfid
         else: VSPEC[i]["sem_key"] = None
-        VSPEC[i]["dep_key"] = (sp_["depth"], tuple(sp_["dhw"])) if sp_["depth"] in ("dav2", "dav2_fp32") else None
+        VSPEC[i]["dep_key"] = (sp_["depth"], tuple(sp_["dhw"])) if sp_["depth"] in ("dav2", "dav2_fp32") else (sp_["depth"], tuple(sp_["dhw"]), sp_["dckpt"]) if sp_["depth"].startswith("nn_") else None      # netfid: nn_<net>
         sk_, dk_ = VSPEC[i]["sem_key"], VSPEC[i]["dep_key"]
         if BRD is not None:
             assert sk_ is None or sk_[0] == "clipseg", "board runs CLIPSeg only"
             if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VB.BoardClipSeg(BRD, sk_[1], dev=ndev)
             if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VB.BoardDAV2(BRD, hw=dk_[1], dev=ndev)
             continue
+        if sk_ is not None and sk_ not in VSEG and sk_[0] == "lraspp":
+            import vip_netfid as VN; VSEG[sk_] = VN.LRASPPSeg(ndev, sk_[1], sk_[2], sk_[3])
+        if dk_ is not None and dk_ not in VDEP and dk_[0].startswith("nn_"):
+            import vip_netfid as VN; VDEP[dk_] = VN.NNDepth(ndev, dk_[0][3:], dk_[2], dk_[1])
         if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VP.ClipSegMulti(ndev, sk_[1]) if sk_[0] == "clipseg" else VR.ClipSegLR(ndev, sk_[2], sk_[1]) if sk_[0] == "clipseg_lr" else VP.SegformerCS(ndev)
         if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VR.DAV2F(ndev, hw=dk_[1]) if dk_[0] == "dav2_fp32" else VP.DAV2(ndev, hw=dk_[1])
     VIP_EVERY = {i: max(1, int(round(1.0 / float(VSPEC[i]["hz"]) / args.sim_dt))) for i in VIP_IDX}

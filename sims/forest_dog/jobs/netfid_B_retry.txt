@@ -1,0 +1,2 @@
+--env forest_ground_v2 --arms @{ARMSDIR}/netfid_B_hi.json --trail_seed 31003 --pr_split test --reps 1 --rep0 0 --speed 1.0 --episode_s 70 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/nfB_31003_r0_hi.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/netfid_B_hi.json --trail_seed 31028 --pr_split test --reps 1 --rep0 0 --speed 1.0 --episode_s 70 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/nfB_31028_r0_hi.jsonl
