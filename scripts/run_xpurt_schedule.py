@@ -303,7 +303,7 @@ def schedule_iree_networks(
     """
     _SOLVERS = ("milp", "milp_native", "greedy", "greedy_periodic",
                 "greedy_reserved", "decomposed", "heft", "heft_edf", "pso",
-                "sa", "cpsat", "agent", "agent+cpsat", "auto")
+                "sa", "cpsat", "agent", "agent+cpsat", "heur", "heur+cpsat", "auto")
     if solver not in _SOLVERS:
         raise ValueError(f"solver must be one of {_SOLVERS}, got {solver!r}")
     solver_used = solver
@@ -891,7 +891,7 @@ def schedule_iree_networks(
                         _w, time_limit=_tl, warm_start=ws,
                         restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic,
                         verbose=effective_solver_verbosity > 0)
-            elif candidate.split(":")[0] in ("cpsat", "agent+cpsat"):
+            elif candidate.split(":")[0] in ("cpsat", "agent+cpsat", "heur+cpsat"):
                 from cpsat_scheduler import cpsat_schedule
                 _cp = functools.partial(
                     cpsat_schedule, time_limit=cfg["cpsat_time_limit"],
@@ -990,6 +990,18 @@ def schedule_iree_networks(
                     _greedy_fn = agent_solver.make_solver(
                         "agent+cpsat", spec=networks_data, spec_path=networks_json_path,
                         cpsat_fn=_cp, fallback_fn=_greedy_fn)
+                if candidate.split(":")[0] == "heur+cpsat":
+                    # Opt-in (2026-12-04): the rule-based structure solver's best checker-passing table is CP-SAT's
+                    # hint (as agent+cpsat); where no structure passes, this candidate is plain `cpsat`.
+                    import heur_solver
+                    _greedy_fn = heur_solver.make_solver(
+                        "heur+cpsat", spec=networks_data, spec_path=networks_json_path,
+                        cpsat_fn=_cp, fallback_fn=_greedy_fn)
+            elif candidate.split(":")[0] == "heur":
+                # Opt-in (2026-12-04): deterministic rule-based structure proposals (xpu-rt/heur_solver.py), timed by
+                # the agent solver's structure-fixed CP-SAT subsolve and checked by its checker; no LLM.
+                import heur_solver
+                _greedy_fn = heur_solver.make_solver("heur", spec=networks_data, spec_path=networks_json_path)
             elif candidate.split(":")[0] == "agent":
                 # Opt-in (2026-12-04): structure proposals from a Claude Code session, timed by a structure-fixed
                 # CP-SAT subsolve and checked here (xpu-rt/agent_solver.py).
@@ -1599,7 +1611,7 @@ if __name__ == "__main__":
         default="milp",
         choices=["milp", "milp_native", "greedy", "greedy_periodic",
                  "greedy_reserved", "decomposed", "heft", "heft_edf", "pso",
-                 "sa", "cpsat", "agent", "agent+cpsat", "auto"],
+                 "sa", "cpsat", "agent", "agent+cpsat", "heur", "heur+cpsat", "auto"],
         help="Scheduling algorithm. 'milp' (default) is the global cvxpy/mosek "
              "solver. 'greedy' is a list-scheduling heuristic with iterative "
              "periodic-instance refinement — fast, no external solver needed, "

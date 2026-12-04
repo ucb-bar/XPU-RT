@@ -117,6 +117,10 @@ def main(inp, outp):
     sv.parameters.max_time_in_seconds = float(m.get("time_limit", 30))
     sv.parameters.num_search_workers = int(m.get("workers", 4))
     sv.parameters.random_seed = int(m.get("random_seed", 0))
+    if m.get("det_time"):
+        # heur solver (opt-in): a deterministic-time limit (with one worker) makes the result independent of host load;
+        # the wall limit above stays as a safety net only
+        sv.parameters.max_deterministic_time = float(m["det_time"])
     t0 = time.time()
     st = sv.Solve(model)
     out = {"status": sv.StatusName(st), "wall": round(time.time() - t0, 3)}
