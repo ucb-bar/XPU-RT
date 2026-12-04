@@ -442,6 +442,16 @@ def main(inp, outp):
         # reliable way to tell a used hint from a silently-discarded one.
         if os.environ.get("CPSAT_LOG"):
             sv.parameters.log_search_progress = True
+        # XPURT_CPSAT_PARAMS (opt-in; unset = unchanged; port of 4e7f653 into the staged solver, every stage):
+        # SatParameters in text format merged over the above, e.g. "cp_model_probing_level:0".
+        _extra = os.environ.get("XPURT_CPSAT_PARAMS")
+        if _extra:
+            if hasattr(sv.parameters, "merge_text_format"):      # ortools >= 9.13 (pybind parameters)
+                sv.parameters.merge_text_format(_extra)
+            else:
+                from google.protobuf import text_format
+                text_format.Merge(_extra, sv.parameters)
+            print(f"cpsat params: {_extra}")
         return sv
 
     def _snapshot(sv):
