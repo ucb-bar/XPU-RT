@@ -150,6 +150,9 @@ typedef struct xw_table {
     _Atomic uint32_t *done;             /* done[e] = epoch + 1 */
     _Atomic uint64_t *wmask;            /* walker slots waiting on entry e */
     _Atomic uint32_t *drop;             /* drop[job] = epoch + 1 */
+    _Atomic uint32_t *wsent;            /* wsent[e] = epoch + 1 once publish() has sent its wakes (wake classification) */
+    _Atomic int64_t *wsent_ns;          /* the time publish() finished sending them */
+    _Atomic int64_t *wbeg_ns;           /* the time publish() started sending them */
     int64_t t0, H;
     xw_rec *rec[XW_MAXW];               /* per walker slot, preallocated: masters x epochs */
     int nrec[XW_MAXW], caprec[XW_MAXW];
@@ -171,6 +174,12 @@ typedef struct xw_config {
     int64_t kill_after_ns;              /* watchdog: abort if not drained this long after stop (10 s) */
     size_t stack_bytes;                 /* walker stacks (64 MiB on Linux) */
     int inline_single;                  /* one walker and no threads (Spike + pk): run it on the calling thread */
+    int team_spin_only;                 /* fork / join waits inside a team entry never sleep (they spin): for kernels run
+                                           with interrupts masked (the codegen executor's IRQ guard), where the master
+                                           must not block in the scheduler (the generated walker's pool polled too) */
+    int64_t watch_poll_ns;              /* main loop: wake every this many ns to check the stop / kill times (100 ms);
+                                           0 = sleep until the walkers finish or the next stop / kill time */
+    uint32_t quiet_mask;                /* bit t: no RESULT / MMSTAT lines for table t (an untimed warm-up table) */
 } xw_config;
 void xw_config_default(xw_config *c);
 

@@ -8,6 +8,7 @@
 #include <zephyr/version.h>
 
 #include "xw.h"
+#include "xw_os.h"
 #include "xw_exec_codegen.h"
 #include "xw_exec_synth.h"
 
@@ -51,7 +52,9 @@ static void check_done(void *c, int t, const xw_table *T)
     printf("XWCHECK table=%s records=%d missing=%d order_violations=%d early_releases=%d not_run=%d "
            "max_gate_lag_us=%lld\n", D->path, n, missing, order, early, notrun, (long long)(maxlag / 1000));
     if (missing || order || early || notrun) g_fail++;
+#ifdef CONFIG_XW_TEST_PRINT_TRACE
     xw_trace_print(T, g_tcount + t);
+#endif
 }
 
 /* ---- codegen toy models: "generated" dispatch functions whose kernels split through modelblaster_pool -------------- */
@@ -140,14 +143,22 @@ int main(void)
     xw_synth_add(&S, "sc", 4, 6000);
     xw_exec ex;
     xw_synth_exec(&S, &ex);
-    const xw_table_desc *sd[3] = {&t_synth_cyclic, &t_synth_lanes, &t_oneshot};
-    xw_table *st[3];
-    for (int i = 0; i < 3; i++)
+    /* the lane table repeated CONFIG_XW_TEST_LANE_REPEAT times (C635 wake classification sample) */
+#ifndef CONFIG_XW_TEST_LANE_REPEAT
+#define CONFIG_XW_TEST_LANE_REPEAT 1
+#endif
+    enum { NT = 2 + CONFIG_XW_TEST_LANE_REPEAT };
+    const xw_table_desc *sd[NT];
+    sd[0] = &t_synth_cyclic;
+    for (int i = 0; i < CONFIG_XW_TEST_LANE_REPEAT; i++) sd[1 + i] = &t_synth_lanes;
+    sd[NT - 1] = &t_oneshot;
+    xw_table *st[NT];
+    for (int i = 0; i < NT; i++)
         if (!(st[i] = xw_table_bind(sd[i], &ex, &pf, &cfg))) { printf("bind %d failed\n", i); g_fail++; }
-    if (!g_fail && xw_run(st, 3, &ex, &pf, &cfg, &hk)) g_fail++;
+    if (!g_fail && xw_run(st, NT, &ex, &pf, &cfg, &hk)) g_fail++;
     for (int i = 0; i < S.n; i++)
         if (S.m[i].bad) g_fail++;
-    g_tcount = 3;
+    g_tcount = NT;
 
     /* 2. codegen: toy models, MMTABLE 3 impl per entry (toy: impl 0 / 1 alternating per job) */
     static const xw_cg_model cgm[3] = {
@@ -184,5 +195,8 @@ int main(void)
                                         .lists = bad_lists};
     if (xw_table_bind(&bad_t, &cex, &pf, &cfg)) { printf("bad impl table accepted\n"); g_fail++; }
     printf("XW_ZEPHYR_TEST %s fails=%d\n", g_fail ? "FAIL" : "PASS", g_fail);
+#ifdef CONFIG_XW_TEST_HTIF_EXIT
+    xw_os_abort(g_fail ? 1 : 0);
+#endif
     return 0;
 }

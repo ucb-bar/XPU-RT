@@ -1,7 +1,10 @@
 /* xw_exec_codegen.c -- codegen executor (see xw_exec_codegen.h) */
 #include "xw_exec_codegen.h"
+#include "xw_os.h"
 
 #include <string.h>
+
+int xw_cg_irq_guard;
 
 static int cg_model_index(void *ctx, const char *name)
 {
@@ -51,12 +54,18 @@ static void cg_run(void *ctx, const xw_call *c)
 #if defined(__riscv)
         if (m->fence) __asm__ volatile("fence rw,rw" ::: "memory");
 #endif
-        fn[u](st);
+        if (g->irq_guard) {
+            const unsigned long k = xw_os_irq_lock();
+            fn[u](st);
+            xw_os_irq_unlock(k);
+        } else
+            fn[u](st);
 #if defined(__riscv)
         if (m->fence) __asm__ volatile("fence rw,rw" ::: "memory");
 #endif
         xw_breath();
     }
+    if (m->entry_end) m->entry_end(st, c);
     if (m->job_end && c->u0 < (m->job_units ? m->job_units : m->n_units) &&
         c->u1 >= (m->job_units ? m->job_units : m->n_units))
         m->job_end(st, c);
@@ -65,6 +74,7 @@ static void cg_run(void *ctx, const xw_call *c)
 void xw_codegen_exec(xw_codegen *cg, xw_exec *ex)
 {
     memset(ex, 0, sizeof *ex);
+    xw_cg_irq_guard = cg->irq_guard;
     ex->ctx = cg;
     ex->model_index = cg_model_index;
     ex->model_for_kind = cg_model_for_kind;

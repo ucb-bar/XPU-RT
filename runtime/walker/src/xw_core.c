@@ -33,6 +33,7 @@ void xw_config_default(xw_config *c)
     c->grace_s = 5.0;
     c->kill_after_ns = 10000000000LL;
     c->stack_bytes = 64u << 20;
+    c->watch_poll_ns = 100000000;
 }
 
 static const xw_config *G;          /* the running configuration */
@@ -134,6 +135,20 @@ struct xw_team {
 
 typedef struct {
     uint64_t spins_ok, futex_waits, wakes, safety_to, lost_suspect, forks, fork_sleeps, breaths;
+    /* lost_suspect split (C635): late = the publisher had stamped the entry but not yet sent its wakes when the
+     * safety timeout fired (a delayed wake); sent = the wakes had been sent before the timeout and this walker still
+     * slept through to the timeout (a lost wake at the OS layer) */
+    uint64_t lost_late, lost_sent, lost_sent_edge;   /* sent: wakes sent >= safety / 2 before the timeout fired;
+                                                        sent_edge: within safety / 2 of it (the wake and the timeout
+                                                        crossed: a race at the timeout, not a lost wake) */
+    int64_t lost_sent_max_ns;                       /* longest time a sent wake went unanswered before the timeout */
+    int64_t lost_edge_max_ns;                       /* the same for sent_edge (< safety / 2) */
+    /* deadline test (C635 gate 4): the waiter's timeout cannot fire before tp + safety (tp = just before it parked;
+     * Zephyr rounds timeouts up), and a wake broadcast while it is parked returns 0, not a timeout. So for a timeout
+     * with the wakes sent: cross = the wakes started at or after tp + safety (the timeout fired first: not lost);
+     * pre = the wakes had all been sent before tp + safety (a lost wake); straddle = the wake loop spans tp + safety */
+    uint64_t dl_cross, dl_pre, dl_straddle;
+    int64_t dl_pre_max_ns, dl_cross_min_ns;         /* pre: max (tp + safety - wsent); cross: min (wbeg - tp - safety) */
     double cpu_ms;
 } xw_cnt;
 
@@ -191,7 +206,7 @@ void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void
     if (d == need) return;
     const int64_t t0 = xw_os_now_ns();
     while ((d = atomic_load_explicit(&T->ndone, memory_order_acquire)) != need) {
-        if (xw_os_now_ns() - t0 < G->team_spin_ns) { xw_os_relax(); continue; }
+        if (G->team_spin_only || xw_os_now_ns() - t0 < G->team_spin_ns) { xw_os_relax(); continue; }
         atomic_store_explicit(&T->msleep, 1, memory_order_seq_cst);
         d = atomic_load_explicit(&T->ndone, memory_order_seq_cst);
         if (d != need) { fx_wait(&T->ndone, d, G->safety_ns); tc->fork_sleeps++; }
@@ -223,7 +238,7 @@ static int team_serve(xw_team *T, int wid, uint32_t tok)
         if (g == seen) {
             t0 = xw_os_now_ns();
             while ((g = atomic_load_explicit(&T->gen, memory_order_acquire)) == seen) {
-                if (xw_os_now_ns() - t0 < G->team_spin_ns) { xw_os_relax(); continue; }
+                if (G->team_spin_only || xw_os_now_ns() - t0 < G->team_spin_ns) { xw_os_relax(); continue; }
                 atomic_fetch_add_explicit(&T->nsleep_gen, 1, memory_order_seq_cst);
                 g = atomic_load_explicit(&T->gen, memory_order_seq_cst);
                 if (g == seen) { fx_wait(&T->gen, seen, G->safety_ns); tc->futex_waits++; }
@@ -375,6 +390,9 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
     T->done = xw_os_calloc((size_t)d->nent + 1, sizeof(uint32_t));
     T->wmask = xw_os_calloc((size_t)d->nent + 1, sizeof(uint64_t));
     T->drop = xw_os_calloc((size_t)d->njobs + 1, sizeof(uint32_t));
+    T->wsent = xw_os_calloc((size_t)d->nent + 1, sizeof(uint32_t));
+    T->wsent_ns = xw_os_calloc((size_t)d->nent + 1, sizeof(int64_t));
+    T->wbeg_ns = xw_os_calloc((size_t)d->nent + 1, sizeof(int64_t));
     T->H = (int64_t)(d->hyper_ms * 1e6);
     return T;
 }
@@ -384,6 +402,7 @@ static void publish(xw_table *T, int e, uint32_t v)
 {
     atomic_store_explicit(&T->done[e], v, memory_order_seq_cst);
     uint64_t m = atomic_load_explicit(&T->wmask[e], memory_order_seq_cst);
+    atomic_store_explicit(&T->wbeg_ns[e], xw_os_now_ns(), memory_order_relaxed);
     while (m) {
         const int h = __builtin_ctzll(m);
         m &= m - 1;
@@ -391,6 +410,8 @@ static void publish(xw_table *T, int e, uint32_t v)
         xw_os_wake32(&g_w[h].wword);
         tc->wakes++;
     }
+    atomic_store_explicit(&T->wsent_ns[e], xw_os_now_ns(), memory_order_relaxed);
+    atomic_store_explicit(&T->wsent[e], v, memory_order_seq_cst);
 }
 
 static void wait_done(xw_table *T, xw_walker *me, int e, uint32_t need)
@@ -404,9 +425,34 @@ static void wait_done(xw_table *T, xw_walker *me, int e, uint32_t need)
         const uint32_t w = atomic_load_explicit(&me->wword, memory_order_seq_cst);
         if (atomic_load_explicit(&T->done[e], memory_order_seq_cst) >= need) break;
         me->cnt.futex_waits++;
+        const int64_t tp = xw_os_now_ns();
         if (fx_wait(&me->wword, w, G->safety_ns) < 0) {
             me->cnt.safety_to++;
-            if (atomic_load_explicit(&T->done[e], memory_order_seq_cst) >= need) me->cnt.lost_suspect++;
+            /* read wsent before done: wsent >= need implies done >= need, so "sent" is never over-counted */
+            const uint32_t ws = atomic_load_explicit(&T->wsent[e], memory_order_seq_cst);
+            const int64_t wns = atomic_load_explicit(&T->wsent_ns[e], memory_order_relaxed), tto = xw_os_now_ns();
+            const int64_t wbg = atomic_load_explicit(&T->wbeg_ns[e], memory_order_relaxed), dl = tp + G->safety_ns;
+            if (atomic_load_explicit(&T->done[e], memory_order_seq_cst) >= need) {
+                me->cnt.lost_suspect++;
+                if (ws < need) me->cnt.lost_late++;
+                else if (ws == need && tto - wns >= G->safety_ns / 2) {
+                    me->cnt.lost_sent++;
+                    if (tto - wns > me->cnt.lost_sent_max_ns) me->cnt.lost_sent_max_ns = tto - wns;
+                } else {
+                    me->cnt.lost_sent_edge++;
+                    if (ws == need && tto - wns > me->cnt.lost_edge_max_ns) me->cnt.lost_edge_max_ns = tto - wns;
+                }
+                if (ws == need) {
+                    if (wbg >= dl) {
+                        if (!me->cnt.dl_cross || wbg - dl < me->cnt.dl_cross_min_ns) me->cnt.dl_cross_min_ns = wbg - dl;
+                        me->cnt.dl_cross++;
+                    } else if (wns < dl) {
+                        me->cnt.dl_pre++;
+                        if (dl - wns > me->cnt.dl_pre_max_ns) me->cnt.dl_pre_max_ns = dl - wns;
+                    } else
+                        me->cnt.dl_straddle++;
+                }
+            }
         }
     }
     atomic_fetch_and_explicit(&T->wmask[e], ~(1ull << me->slot), memory_order_seq_cst);
@@ -700,7 +746,12 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                     fflush(stdout);
                     xw_os_abort(3);
                 }
-                xw_os_wait32(&g_fin, f, 100000000);
+                int64_t to = cfg->watch_poll_ns;
+                if (to <= 0) {             /* block until the walkers finish or the next stop / kill time */
+                    const int64_t nxt = stop_at && !atomic_load(&g_stop) ? stop_at : kill_at;
+                    to = nxt ? (nxt - now > 1000000 ? nxt - now : 1000000) : 0;
+                }
+                xw_os_wait32(&g_fin, f, to);
             }
             atomic_store(&g_fin, 0);
         }
@@ -713,6 +764,11 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                 const int s = T->rec[h][r].status;
                 nrun += s == 0; nskip += s == 1; ndrop += s == 2; nstop += s == 3;
             }
+        if (cfg->quiet_mask >> t & 1) {
+            for (int h = 0; h < XW_MAXW; h++)
+                if (g_used[h]) memset(&g_w[h].cnt, 0, sizeof g_w[h].cnt);
+            continue;
+        }
         printf("RESULT mm table=%s entries=%d epochs=%d hyper_ms=%.3f records_run=%llu skipped=%llu dropped_jobs=%llu "
                "stopped=%llu stop_raised=%d shed=%d fifo=%d\n", D->path, D->nent, D->epochs, D->hyper_ms,
                (unsigned long long)nrun, (unsigned long long)nskip, (unsigned long long)ndrop,
@@ -727,6 +783,17 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                    (unsigned long long)c->wakes, (unsigned long long)c->safety_to, (unsigned long long)c->lost_suspect,
                    (unsigned long long)c->forks, (unsigned long long)c->fork_sleeps, (unsigned long long)c->breaths,
                    c->cpu_ms);
+            if (c->lost_suspect)
+                printf("MMWAKE hart=%d lane=%d lost_wake_suspects=%llu late=%llu sent_edge=%llu sent=%llu "
+                       "sent_max_us=%lld sent_edge_max_us=%lld\n", g_w[h].hart, g_w[h].lane, (unsigned long long)c->lost_suspect,
+                       (unsigned long long)c->lost_late, (unsigned long long)c->lost_sent_edge,
+                       (unsigned long long)c->lost_sent, (long long)(c->lost_sent_max_ns / 1000),
+                       (long long)(c->lost_edge_max_ns / 1000));
+            if (c->lost_suspect)
+                printf("MMDEADLINE hart=%d lane=%d cross=%llu pre=%llu straddle=%llu cross_min_us=%lld pre_max_us=%lld\n",
+                       g_w[h].hart, g_w[h].lane, (unsigned long long)c->dl_cross, (unsigned long long)c->dl_pre,
+                       (unsigned long long)c->dl_straddle, (long long)(c->dl_cross_min_ns / 1000),
+                       (long long)(c->dl_pre_max_ns / 1000));
             memset(&g_w[h].cnt, 0, sizeof g_w[h].cnt);
         }
     }

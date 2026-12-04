@@ -32,8 +32,11 @@ typedef struct {
     void (*bind)(void *state, void *pool, const xw_call *c);
     /* optional: called once per job before its first unit (input staging; FireSim: nothing) */
     void (*job_begin)(void *state, const xw_call *c);
-    /* optional: called after the job's last unit ran (u1 == n_units): output checks (instance 0 vs the golden) */
+    /* optional: called after the entry that runs unit job_units - 1 (a job whose last dispatch is its only output
+     * writer); a job with several output heads on parallel branches uses entry_end and counts its units instead */
     void (*job_end)(void *state, const xw_call *c);
+    /* optional: called after every entry of the model (e.g. count a job's completed units) */
+    void (*entry_end)(void *state, const xw_call *c);
     uint32_t kinds;                     /* bit k: hart kind k may run it (0 = every non-accelerator kind) */
     int fence;                          /* 1: fence rw,rw around every dispatch (K1 static walker) */
 } xw_cg_model;
@@ -41,7 +44,16 @@ typedef struct {
 typedef struct {
     int n;
     const xw_cg_model *m;
+    /* IRQ guard (FireSim / Zephyr, the generated walker's XPURT_IRQ_GUARD): every dispatch function runs with
+     * interrupts masked on its hart (xw_os_irq_lock), and so does every helper slice of a team entry (the pool shim).
+     * A timer interrupt in the middle of a vector kernel can return with a scalar register corrupted (store fault at a
+     * garbage address, seen on FireSim rvv yolov8_nano_sh). Set xw_config.team_spin_only with it: the master then
+     * never blocks in the scheduler with interrupts masked. */
+    int irq_guard;
 } xw_codegen;
+
+/* the guard flag the pool shim reads (set by xw_codegen_exec from cg->irq_guard) */
+extern int xw_cg_irq_guard;
 
 void xw_codegen_exec(xw_codegen *cg, xw_exec *ex);
 #endif

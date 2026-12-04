@@ -41,6 +41,23 @@ build with a new label, and the old results stay the record of the walker they r
      no release tick. So every presented K1 XPU-RT cell needs a rerun: the primary rows (k1a26 / k1a41 families, ~10
      cells x 3 seeds), the shard cells (A34), and the k1a41 per-dispatch-impl cells (MMTABLE 3 impl replaces
      `--impl-backends`).
+   - Board A/B (2026-12-01, k1a27 3net / control_mix / tight_loop_hot builds, static walker vs this route, 3 + 3
+     interleaved, then again with one warm epoch): outputs identical in every run, 0 order violations, per-master-hart
+     order identical on the measured epoch (one hart differs on control_mix: 5 run-ahead skips of the static walker),
+     makespan within 0.02-0.05 ms. Resolved (rerun after the fix below): misses 0 / 2 / 7-8 canonical vs 0 / 2-3 / 6
+     static walker, makespans equal within 0.03 ms. The cause was the driver's inputs, not the walker: the first
+     drivers linked the cell's `ros_objs`, the ROS 2 arm's objects, whose yolov8 model was built without
+     MODELBLASTER_USE_POOL (serial). The walker builds compile model.c with the pool path; the k1a27sh candidates'
+     objects (the same model sources) have it. tools/xw_codegen_main.py now refuses objects without the pool path.
+     First-round record: more deadline misses with the canonical walker (3net 7 vs 0, control_mix 15
+     vs 2-3, tight_loop_hot 7-8 vs 6, the same count in every run). Single-hart dispatches cost the same; gang dispatches
+     take 2.2-2.3x longer in total. Ruled out: wake latency (100 us / 1 ms spins change nothing) and run-ahead (5 skips).
+     Found: hart 0 leads 57 gang entries per epoch, all of them dispatches that call a pool-parallel kernel
+     (parallel_conv2d_s8_pc_sharded: forks only when `pool != NULL && N == 1 && threads > 1`), but the canonical
+     walker counts only 18 forks per epoch there (also under qemu), so about two thirds of the gang dispatches run
+     single-threaded on the master. Next: count, per dispatch, the pool the kernel sees (shim instrumentation; the
+     garden cross toolchain used for these builds was removed on 2026-12-01, rebuild needs the SpacemiT toolchain from
+     scripts/setup_spacemit_toolchain.sh), then fix the codegen executor's pool binding.
    - Next: generate the driver from the build (ingest emits the model glue next to the table) instead of reading
      symbols from objects; per-dispatch impls (k1a41: rvv / ime tables) as the MMTABLE 3 impl field.
 5. **FireSim / Chipyard (Zephyr).** The executor is `exec/codegen` with the generated models. Steps:
@@ -62,6 +79,13 @@ build with a new label, and the old results stay the record of the walker they r
    - Reruns: every presented FireSim XPU-RT cell (14 singleton + 9 A28 shard cells). Semantics change for gangs
      (walker-thread teams instead of pool helpers + hart mutexes), gating (roots, not `dispatch_id 0`), waits
      (stamps + parking lot instead of `k_sem`), and priorities. The micro-ROS arm does not change.
+   - Status (branch canon-firesim, 2026-12-03/04): done. App `apps/zephyr_codegen` (7c45a8fe..0163fc51); gates 1-2 on
+     Spike, gate 3 on the U250 (3net_quad shard = legacy walker, 46.318 vs 46.318 ms; 3net_hetero +1.9 % from Gemmini
+     per-channel conv kernel cycles, not the walker: TODO_gaps C844), gate 4 (late vs lost wakes) on the U250 with the
+     MMDEADLINE test (cc9f7c56): 0 lost wakes. FireSim keeps one-shot with an untimed warm pre-pass in both arms (Q608).
+     Rerun on F2 (canonical 0163fc51, micro-ROS warm 60ea9c49), 2 runs per cell, all deterministic (r1 = r2): 27 Fig 5.10
+     rows + perception_heavy quad / rvvpair + bimodal hetero / quad / rvvpair (heft_edf plans); 75k-entry tables need a
+     96 MiB kernel heap (CONFIG_HEAP_MEM_POOL_SIZE), the walker allocates one team per entry.
 
 ## Reruns at a glance
 
@@ -114,4 +138,5 @@ Provenance that records old names (Fig 5.10 binaries and md5s, tracker rows, not
 
 - Whether FireSim keeps one-shot or moves to static-cyclic (warm + measured epochs, as K3 / VENTUNO).
 - Late vs lost wake check on Zephyr hardware (lane tables showed safety timeouts with the need met under qemu
-  TCG: delayed wakes under priority preemption are expected; confirm on FireSim).
+  TCG: delayed wakes under priority preemption are expected; confirm on FireSim). Done on FireSim (C635): every
+  suspect is a timeout that fired before the wake was sent (MMDEADLINE cross), 0 lost wakes.
