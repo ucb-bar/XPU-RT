@@ -181,13 +181,16 @@ GML := $(if $(GM),$(GM)/build/libgmpc.a)
 EMF := $(if $(EM),-DXK_EMAP -I$(EM)/src)
 EML := $(if $(EM),$(EM)/build/libemap.a -fopenmp)
 SPF := $(if $(SP),-DXK_SPEECH -I$(XW)/../speech/src)
+# suite-ports: SU=<libsuite_units dir with build/libsu_vq.a (native gcc)> adds the su model form (imu_ekf, vio_fe, map_backend)
+SUF := $(if $(SU),-DXK_SU -I$(SU)/include)
+SUL := $(if $(SU),$(SU)/build/libsu_vq.a)
 xwcomma := ,
 SPL := $(if $(SP),-Wl$(xwcomma)--start-group $(shell find $(SP) -name '*.a' 2>/dev/null) -Wl$(xwcomma)--end-group -lstdc++ -lgomp)
 ventuno_a9: build/xw_interp_vqa9
 	$(call alias,vqa9)
 build/xw_interp_vqa9: $(DEPS) build/o_a9/.done
-	gcc $(COMMON) $(VQA9F) $(GMF) $(G16F) $(EMF) $(SPF) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) \
-	  $(XW)/exec/interp/xw_gwarm.c $(XWSRC) $(GML) $(EML) $(SPL) $(VQA9L) $(G16L)
+	gcc $(COMMON) $(VQA9F) $(GMF) $(G16F) $(EMF) $(SPF) $(SUF) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(ADAPT) \
+	  $(XW)/exec/interp/xw_gwarm.c $(XWSRC) $(GML) $(EML) $(SPL) $(SUL) $(VQA9L) $(G16L)
 legacy_vqa9: build/legacy_vqa9
 build/legacy_vqa9: $(DEPS) build/o_a9/.done
 	gcc $(COMMON) $(VQA9F) -o $@ $(ISRC) $(dir $(NEOND))neon_stub.c $(VQD)/xk_qnn.c $(LEGACY) $(VQA9L)
