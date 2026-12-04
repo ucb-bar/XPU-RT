@@ -12,7 +12,9 @@ Payload (all times integer nanoseconds):
   transfer[c][d]  hand-off time from an op on combo c to a successor on combo d
   fixed[m]        [start, end) blocks machine m is busy with pinned periodic work
   ub              upper bound on every end (the hint's makespan)
-  hint            {"start": [...], "combo": [...]} (optional)
+  hint            {"start": [...], "combo": [...], "flex": [...]} (optional)
+  flex            switch mode: [release, [[combo, block], ...]] per periodic instance whose core is a
+                  decision (the instance runs back to back from its release on the chosen core)
   time_limit, phase2_time_limit, workers, seed
 
 Phase 1 minimises the aperiodic makespan. Phase 2 (if phase2_time_limit > 0) keeps the
@@ -60,6 +62,25 @@ def solve(p: dict) -> dict:
                         per_mach[mm].append(iv)
                 m.AddExactlyOne(li.values())
             s.append(si); e.append(ei); lits.append(li)
+        # switch mode: periodic instances whose core is a decision (fixed start = release)
+        flits = []
+        for k, (r, fopts) in enumerate(p.get("flex", [])):
+            fl = {}
+            if len(fopts) == 1:
+                c, d = fopts[0]
+                iv = m.NewIntervalVar(r, d, r + d, f"P{k}")
+                fl[c] = None
+                for mm in combo_machines[c]:
+                    per_mach[mm].append(iv)
+            else:
+                for c, d in fopts:
+                    b = m.NewBoolVar(f"y{k}_{c}")
+                    iv = m.NewOptionalIntervalVar(r, d, r + d, b, f"P{k}_{c}")
+                    fl[c] = b
+                    for mm in combo_machines[c]:
+                        per_mach[mm].append(iv)
+                m.AddExactlyOne(fl.values())
+            flits.append(fl)
         for mm in range(n_mach):
             fx = [m.NewIntervalVar(a, b - a, b, f"F{mm}_{k}")
                   for k, (a, b) in enumerate(p["fixed"][mm]) if a < ub]
@@ -88,6 +109,11 @@ def solve(p: dict) -> dict:
                 for c, b in lits[i].items():
                     if b is not None:
                         m.AddHint(b, 1 if c == hint["combo"][i] else 0)
+            for k, fl in enumerate(flits):
+                for c, b in fl.items():
+                    if b is not None:
+                        m.AddHint(b, 1 if c == hint["flex"][k] else 0)
+        m._flits = flits
         return m, s, e, lits, mk
 
     def run(m, tl):
@@ -98,6 +124,10 @@ def solve(p: dict) -> dict:
         t0 = time.time()
         st = sol.Solve(m)
         return sol, st, time.time() - t0
+
+    def read_flex(sol, flits):
+        return [next(iter(fl)) if len(fl) == 1 else next(c for c, b in fl.items() if sol.Value(b))
+                for fl in flits]
 
     def read(sol, s, lits):
         start = [int(sol.Value(x)) for x in s]
@@ -114,19 +144,21 @@ def solve(p: dict) -> dict:
     proto = m.Proto()
     n_vars = len(proto.variables)
     n_bools = sum(1 for li in lits for b in li.values() if b is not None)
+    n_flex_bools = sum(1 for fl in m._flits for b in fl.values() if b is not None)
     sol, st, wall1 = run(m, p["time_limit"])
     out = {"phase1_status": sol.StatusName(st), "phase1_wall_s": wall1,
-           "n_vars": n_vars, "n_presence_bools": n_bools, "n_constraints": len(proto.constraints)}
+           "n_vars": n_vars, "n_presence_bools": n_bools, "n_flex_bools": n_flex_bools, "n_constraints": len(proto.constraints)}
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         out["ok"] = False
         return out
     best_mk = int(sol.Value(mk))
     out.update(ok=True, makespan=best_mk, bound=int(sol.BestObjectiveBound()))
     out["start"], out["combo"] = read(sol, s, lits)
+    out["flex"] = read_flex(sol, m._flits)
     tl2 = float(p.get("phase2_time_limit", 0) or 0)
     edges = [(j, i) for i, ps in enumerate(p["preds"]) for j in ps]
     if tl2 > 0 and edges and any(len(o) > 1 for o in p["opts"]):
-        m2, s2, e2, lits2, mk2 = build({"start": out["start"], "combo": out["combo"]})
+        m2, s2, e2, lits2, mk2 = build({"start": out["start"], "combo": out["combo"], "flex": out["flex"]})
         m2.Add(mk2 <= best_mk)
         cross = []
         for (j, i) in edges:
@@ -152,6 +184,7 @@ def solve(p: dict) -> dict:
         out.update(phase2_status=sol2.StatusName(st2), phase2_wall_s=wall2)
         if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             out["start"], out["combo"] = read(sol2, s2, lits2)
+            out["flex"] = read_flex(sol2, m2._flits)
             out["handoff_edges"] = int(sol2.ObjectiveValue())
             out["makespan"] = max(out["start"][i] + dict(map(tuple, p["opts"][i]))[out["combo"][i]]
                                   for i in range(n))

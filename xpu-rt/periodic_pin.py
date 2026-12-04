@@ -28,6 +28,15 @@ Algorithm:
      are skipped.
   4. Rank affinities by (periodic misses, aperiodic makespan, all-ops end); return the best.
 
+Switch mode (XPURT_PIN_SWITCH=1, a further opt-in on top of the pin): after the pinned
+solve, each periodic INSTANCE may take any of its network's pin candidates (still whole,
+phase-locked at its release, dispatches back to back), so the periodic network can step
+aside while an aperiodic dispatch that is fastest on its core runs there. The hint is the
+same insertion HEFT, which commits the instances an aperiodic dispatch overlaps to another
+core as it places that dispatch; CP-SAT then gets one bool per instance released before the
+hint's makespan (later instances stay on the best pinned core). The better of pin and
+switch (misses, then aperiodic makespan) is returned.
+
 Returns (t, alpha) like every other solver; the provenance (per-affinity results, model
 size, wall times) goes to `LAST_RESULT`.
 
@@ -36,6 +45,7 @@ Env:
   XPURT_PIN_PHASE2_S    hand-off minimisation time limit, s (default 30; 0 = off)
   XPURT_PIN_AFFINITY    force an affinity, e.g. "mlp_control_sa=CPU_P#0"
   XPURT_CPSAT_WORKERS   CP-SAT workers (default 4)
+  XPURT_PIN_SWITCH      1 = also try switch mode (per-instance core) and keep the better
   XPURT_PIN_DUMP        debug: write each affinity's CP-SAT payload to <prefix>.<k>.json
 """
 from __future__ import annotations
@@ -197,6 +207,7 @@ def periodic_pin_schedule(workload, time_limit: float = 60.0,
         cand[net] = sorted(ok or [])
         if not cand[net]:
             raise RuntimeError(f"periodic_pin: no single core runs every dispatch of {net}")
+    cand_all = {k: list(v) for k, v in cand.items()}   # switch mode keeps every candidate
     forced = os.environ.get("XPURT_PIN_AFFINITY", "")
     for kv in filter(None, (x.strip() for x in forced.split(","))):
         net, m = kv.split("=")
@@ -216,6 +227,15 @@ def periodic_pin_schedule(workload, time_limit: float = 60.0,
             r = max([lb[j] for j in preds[i] if j in lb] + [0])
             lb[i] = r + min(dur_ns[i].values())
         return max(lb.values()) if lb else 0
+
+    succ = {i: [] for i in aper}
+    for i in aper:
+        for p in preds[i]:
+            if p in succ:
+                succ[p].append(i)
+    rank = {}
+    for i in reversed(_topo(aper, preds)):
+        rank[i] = np.mean(list(dur_ns[i].values())) + max([rank[s_] for s_ in succ[i]] + [0])
 
     results = []
     best = None
@@ -259,15 +279,6 @@ def periodic_pin_schedule(workload, time_limit: float = 60.0,
             continue
         # 3a. insertion-based HEFT on the residual capacity (hint / fallback)
         t_h = time.time()
-        mean = {i: np.mean(list(dur_ns[i].values())) for i in aper}
-        rank = {}
-        succ = {i: [] for i in aper}
-        for i in aper:
-            for p in preds[i]:
-                if p in succ:
-                    succ[p].append(i)
-        for i in reversed(_topo(aper, preds)):
-            rank[i] = mean[i] + max([rank[s] for s in succ[i]] + [0])
         hs, hc, he = {}, {}, {}
         done = set()
         ready_list = [i for i in aper if not any(p in aloc for p in preds[i])]
@@ -331,15 +342,26 @@ def periodic_pin_schedule(workload, time_limit: float = 60.0,
         key = (misses, mk, all_end)
         if best is None or key < best["key"]:
             best = {"key": key, "periodic_misses": misses, "aperiodic_ms": mk / _NS,
-                    "t": t.copy(), "c": cidx.copy(), "rec": rec}
+                    "t": t.copy(), "c": cidx.copy(), "rec": rec, "pin": pin}
+    pin_best = best
+    switch_rec = None
+    if os.environ.get("XPURT_PIN_SWITCH") == "1" and aper:
+        sw = _switch_solve(ops, n, combos, combo_m, ctr, preds, inst, jn, pnames, cand_all,
+                           best["pin"], aper, aopts, dur_ns, aloc, succ, rank, mode,
+                           time_limit, tl2, workers, verbose)
+        switch_rec = sw["rec"]
+        if (sw["misses"], sw["mk"]) < (best["periodic_misses"], best["aperiodic_ms"] * _NS):
+            best = {"key": None, "periodic_misses": sw["misses"], "aperiodic_ms": sw["mk"] / _NS,
+                    "t": sw["t"], "c": sw["c"], "rec": switch_rec}
     alpha = np.zeros((n, n_combo))
     alpha[np.arange(n), best["c"]] = 1.0
     LAST_RESULT.clear()
-    LAST_RESULT.update(chosen=best["rec"], affinities=results, wall_s=time.time() - T0,
+    LAST_RESULT.update(chosen=best["rec"], affinities=results, switch=switch_rec,
+                       returned="switch" if best is not pin_best else "pin", wall_s=time.time() - T0,
                        aperiodic_ops=len(aper), periodic_ops=len(periodic), mode=mode,
                        time_limit_s=time_limit, phase2_time_limit_s=tl2, workers=workers)
     if verbose:
-        print(f"  periodic_pin: chose {best['rec']['affinity']} aperiodic={best['aperiodic_ms']:.3f} ms "
+        print(f"  periodic_pin: returned {LAST_RESULT['returned']} {best['rec'].get('affinity')} aperiodic={best['aperiodic_ms']:.3f} ms "
               f"misses={best['periodic_misses']} wall={LAST_RESULT['wall_s']:.1f}s", flush=True)
     return best["t"], alpha
 
@@ -364,3 +386,176 @@ def _topo(idx: list[int], preds: list[list[int]]) -> list[int]:
     if len(out) != len(idx):
         raise RuntimeError("periodic_pin: dependency cycle")
     return out
+
+
+def _switch_solve(ops, n, combos, combo_m, ctr, preds, inst, jn, pnames, cand, pin,
+                  aper, aopts, dur_ns, aloc, succ, rank, mode, time_limit, tl2, workers, verbose):
+    """Per-instance core choice (see the module docstring, "Switch mode")."""
+    T0 = time.time()
+    n_mach = 1 + max(m for cm in combo_m for m in cm)
+    order = sorted(inst, key=lambda j: (_ceil_ns(ops[inst[j][0]].min_start_t or 0.0), j))
+    rel, D, netof = {}, {}, {}
+    for j in order:
+        net = _network_of(jn[j], pnames)
+        netof[j] = net
+        r = _ceil_ns(ops[inst[j][0]].min_start_t or 0.0)
+        last = inst[j][-1]
+        dl = _floor_ns(ops[last].max_end_t) if ops[last].max_end_t is not None else None
+        opts = []
+        for c in [pin[net]] + [c for c in cand[net] if c != pin[net]]:
+            d = sum(_ceil_ns(ops[i].processing_times[c]) for i in inst[j])
+            if dl is None or r + d <= dl:
+                opts.append((c, d))
+        rel[j] = r
+        D[j] = opts or [(pin[net], sum(_ceil_ns(ops[i].processing_times[pin[net]]) for i in inst[j]))]
+    rel_list = sorted((rel[j], j) for j in order)
+    rel_r = [x for x, _ in rel_list]
+    dmax = {j: max(d for _, d in D[j]) for j in order}
+    DMAX = max(dmax.values())
+    busy = _Busy(n_mach)
+    commit = {}
+
+    def free(m, a, b):
+        k = bisect.bisect_left(busy.s[m], b) - 1
+        return not (k >= 0 and busy.e[m][k] > a)
+
+    def overl(s0, e0):
+        lo = bisect.bisect_left(rel_r, s0 - DMAX)
+        hi = bisect.bisect_left(rel_r, e0)
+        for k in range(lo, hi):
+            r, j = rel_list[k]
+            if r + dmax[j] > s0 and j not in commit:
+                yield j
+
+    def place(mset, ready, d):
+        s0 = ready
+        if d == 0:
+            return busy.earliest(mset, s0, d), []
+        while True:
+            s0 = busy.earliest(mset, s0, d)
+            plan, bad = [], None
+            for j in overl(s0, s0 + d):
+                pick = None
+                for c, dj in D[j]:
+                    a, b = rel[j], rel[j] + dj
+                    ms = combo_m[c]
+                    if any(m in mset for m in ms) and a < s0 + d and b > s0:
+                        continue
+                    if not all(free(m, a, b) for m in ms):
+                        continue
+                    if any(pm in ms and pa < b and pb > a for _, pms, pa, pb, _ in plan for pm in pms):
+                        continue
+                    pick = (j, ms, a, b, c)
+                    break
+                if pick is None:
+                    bad = j
+                    break
+                plan.append(pick)
+            if bad is None:
+                return s0, plan
+            s0 = max(s0 + 1, rel[bad] + dmax[bad])
+
+    t_h = time.time()
+    hs, hc, he = {}, {}, {}
+    done = set()
+    ready_list = [i for i in aper if not any(p in aloc for p in preds[i])]
+    while ready_list:
+        ready_list.sort(key=lambda i: -rank[i])
+        i = ready_list.pop(0)
+        bestf = None
+        for c in aopts[i]:
+            r = max([he[p] + ctr[hc[p]][c] for p in preds[i] if p in he] + [0])
+            s0, plan = place(combo_m[c], r, dur_ns[i][c])
+            f = s0 + dur_ns[i][c]
+            if bestf is None or f < bestf[0]:
+                bestf = (f, s0, c, plan)
+        f, s0, c, plan = bestf
+        for j, ms, a, b, cj in plan:
+            commit[j] = cj
+            for m in ms:
+                busy.add(m, a, b)
+        hs[i], hc[i], he[i] = s0, c, f
+        for m in combo_m[c]:
+            busy.add(m, s0, f)
+        done.add(i)
+        for s_ in succ[i]:
+            if all(p in done or p not in aloc for p in preds[s_]):
+                ready_list.append(s_)
+    misses = 0
+    for j in order:
+        if j in commit:
+            continue
+        for c, dj in D[j]:
+            if all(free(m, rel[j], rel[j] + dj) for m in combo_m[c]):
+                commit[j] = c
+                for m in combo_m[c]:
+                    busy.add(m, rel[j], rel[j] + dj)
+                break
+        else:
+            commit[j] = D[j][0][0]
+            misses += 1
+    hint_mk = max(he.values())
+    rec = {"mode": "switch", "default_affinity": {nt: combos[c][0] for nt, c in pin.items()},
+           "hint_ms": hint_mk / _NS, "hint_wall_s": time.time() - t_h, "hint_unplaceable_instances": misses}
+    starts, chosen, flex_c = hs, hc, dict(commit)
+    mk = hint_mk
+    if mode == "cpsat":
+        flex_j = [j for j in order if rel[j] < hint_mk]
+        fixed = [[] for _ in range(n_mach)]
+        for j in order:
+            if rel[j] >= hint_mk:
+                d = dict(D[j])[commit[j]]
+                for m in combo_m[commit[j]]:
+                    fixed[m].append([rel[j], rel[j] + d])
+        payload = {
+            "opts": [[[c, dur_ns[i][c]] for c in aopts[i]] for i in aper],
+            "preds": [[aloc[p] for p in preds[i] if p in aloc] for i in aper],
+            "combo_machines": combo_m, "transfer": ctr, "fixed": fixed,
+            "flex": [[rel[j], [[c, d] for c, d in D[j]]] for j in flex_j],
+            "ub": int(hint_mk),
+            "hint": {"start": [hs[i] for i in aper], "combo": [hc[i] for i in aper],
+                     "flex": [commit[j] for j in flex_j]},
+            "time_limit": time_limit, "phase2_time_limit": tl2, "workers": workers, "seed": 0,
+        }
+        rec["flex_instances_in_model"] = len(flex_j)
+        if os.environ.get("XPURT_PIN_DUMP"):
+            with open(os.environ["XPURT_PIN_DUMP"] + ".switch.json", "w") as f:
+                json.dump(payload, f)
+        r = _solve_payload(payload)
+        rec["cpsat"] = {k: v for k, v in r.items() if k not in ("start", "combo", "flex")}
+        if r.get("ok"):
+            starts = {i: r["start"][aloc[i]] for i in aper}
+            chosen = {i: r["combo"][aloc[i]] for i in aper}
+            for j, c in zip(flex_j, r["flex"]):
+                flex_c[j] = c
+            mk = r["makespan"]
+    t = np.zeros(n)
+    cidx = np.zeros(n, dtype=int)
+    for i in aper:
+        t[i] = starts[i] / _NS
+        cidx[i] = chosen[i]
+    per_core = {}
+    for j in order:
+        c = flex_c[j]
+        a = rel[j]
+        for i in inst[j]:
+            t[i] = a / _NS
+            cidx[i] = c
+            a += _ceil_ns(ops[i].processing_times[c])
+        lab = combos[c][0]
+        per_core[lab] = per_core.get(lab, 0) + 1
+    split = {}
+    for i in aper:
+        lab = "+".join(combos[chosen[i]])
+        split[lab] = split.get(lab, 0) + 1
+    switches = sum(1 for a, b in zip(order, order[1:]) if flex_c[a] != flex_c[b])
+    rec.update(aperiodic_ms=mk / _NS, periodic_misses=misses, aperiodic_split=split,
+               periodic_instances_per_core=per_core, periodic_core_switches=switches,
+               handoff_edges=sum(1 for i in aper for p in preds[i] if p in aloc and chosen[p] != chosen[i]),
+               wall_s=time.time() - T0)
+    if verbose:
+        cp = rec.get("cpsat", {})
+        print(f"  periodic_pin [switch]: hint={hint_mk / _NS:.3f} cpsat={cp.get('phase1_status')}/"
+              f"{cp.get('phase2_status')} aperiodic={mk / _NS:.3f} ms split={split} "
+              f"instances={per_core} switches={switches} vars={cp.get('n_vars')}", flush=True)
+    return {"misses": misses, "mk": mk, "t": t, "c": cidx, "rec": rec}
