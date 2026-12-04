@@ -67,7 +67,7 @@ def retime(dispatches, spec, table, iters=8, key="factor"):
         job = str(d["job_name"])
         n = _net_of(job, names)
         g = int(str(k).rsplit("_dispatch_", 1)[1]) if "_dispatch_" in str(k) else int(d.get("id", 0))
-        rows.append({"key": k, "job": job, "net": n, "inst": int(job[len(n):]) if n else 0, "g": g,
+        rows.append({"key": k, "job": job, "net": n, "inst": int(job[len(n):] or 0) if n else 0, "g": g,
                      "harts": [_hart(m) for m in str(d["hardware_target"]).split("+")],
                      "s0": float(d["start_time"]), "d0": float(d["duration"]),
                      "rel_us": d.get("release_us")})
