@@ -41,6 +41,8 @@ DA2_PROF = f"{XPU}/data/k3_mmkopt/profile_iso.json"; DA2_GROUPS = f"{XPU}/data/k
 def _da2():
     p = json.load(open(DA2_PROF))["profile"]["da2"]
     return {k: {w: p[k][w] for w in ("1", "2", "4", "8")} for k in ("X", "A")}, json.load(open(DA2_GROUPS))["da2"]["groups"]
+MODES["M3D"] = dict(table="m4_M3_mpc_hi.table", H=500.0, nets={"stu": 20.0, "map": 500.0, "mpc": 20.0, "da2": 500.0}, model={"mpc": "mpc3"},
+                    prof={"mpc": MPC3}, da2=True)
 MODES["M2D"] = dict(table="m3_M2_mpc_lo.table", H=500.0, nets={"stu": 20.0, "map": 500.0, "mpc": 20.0, "da2": 500.0}, model={"mpc": "mpc2"},
                     da2=True)
 
