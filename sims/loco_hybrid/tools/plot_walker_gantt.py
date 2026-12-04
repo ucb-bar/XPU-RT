@@ -16,9 +16,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 
-COL = {"stu": "#CC79A7", "mpc": "#0072B2", "map": "#009E73", "over": "#D55E00"}
+COL = {"stu": "#CC79A7", "mpc": "#0072B2", "map": "#009E73", "over": "#D55E00", "da2": "#E69F00"}
 LAB = {"stu": "student (stairs 1b fp16 transformer, 2 steps)", "mpc": "gmpc sampling MPC (8-thread team)",
-       "map": "elevation map (emap, 1 thread)", "over": "MPC past its 20 ms period"}
+       "map": "elevation map (emap, 1 thread)", "over": "MPC past its 20 ms period",
+       "da2": "Depth Anything V2 (280x378 mixed int8/fp16, op groups)"}
 MODEC = ["#f0f0f0", "#d9d9d9", "#fde0b6", "#c6dbef", "#9ecae1"]
 MODEN = ["M0_blind", "M0_look", "M1_watch", "M2_mpc_lo", "M3_mpc_hi"]
 
@@ -143,10 +144,10 @@ def main():
     axs[1].set_xlabel("time (s) from the run's t0" + ("  =  K3 virtual time (sim time)" if a.trace else ""))
     med = lambda v: sorted(v)[len(v) // 2] if v else 0
     ms = ", ".join(f"{n} {miss.get(n, 0)}/{nrel[n]}" + (f" (+{shed[n]} dropped)" if shed.get(n) else "") +
-                   f" [resp p50 {med(resp.get(n, [])):.1f} ms]" for n in ("stu", "map", "mpc") if n in nrel)
+                   f" [resp p50 {med(resp.get(n, [])):.1f} ms]" for n in ("stu", "map", "mpc", "da2") if n in nrel)
     fig.suptitle(f"{a.title}, {a.t0:.1f}-{a.t0 + a.win:.1f} s\ndeadline misses over the whole run (response > period): {ms}", x=0.01, ha="left", fontsize=13)
-    hs = [Patch(color=COL[k], label=LAB[k]) for k in ("stu", "map", "mpc", "over")]
-    if a.plain_mpc: hs = hs[:3]
+    ks = [k for k in ("stu", "map", "mpc", "da2") if k in nrel or k != "da2"] + ([] if a.plain_mpc else ["over"])
+    hs = [Patch(color=COL[k], label=LAB[k]) for k in ks]
     axs[0].legend(handles=hs,
                   loc="lower left", bbox_to_anchor=(0, 1.06), ncol=4, frameon=False, fontsize=10.5)
     fig.tight_layout(); fig.savefig(a.out, dpi=120); print("wrote", a.out, "|", ms)
