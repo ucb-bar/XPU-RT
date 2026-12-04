@@ -87,13 +87,16 @@ ref: build/legacy_ref_host
 build/legacy_ref_host: $(MBSTAMP) $(ISRC) $(LEGACY) $(REFD)/kern_stub.c
 	mkdir -p build && gcc $(COMMON) -o $@ $(ISRC) $(LEGACY) $(REFD)/kern_stub.c -lm -lpthread
 
+# suite-ports: SU=<units dir> adds the su model form (libsu_k1_shim.a: OpenMP regions on the walker team)
+SUF := $(if $(SU),-DXK_SU -I$(SU)/include)
+SUL := $(if $(SU),$(SU)/build/k1/libsu_k1_shim.a)
 k3: build/xw_interp_k3
 	$(call alias,k3)
 build/xw_interp_k3: $(DEPS) $(K3D)/kern_opt.c $(K3D)/kern_attn.c $(K3D)/kern_f16.c
 	$(call RVOBJ,k3,)
-	$(CROSS)gcc $(COMMON) -march=rv64gcv_zicbop_zicboz -mabi=lp64d -static -DMODELBLASTER_PLATFORM_LINUX \
+	$(CROSS)gcc $(COMMON) $(SUF) -march=rv64gcv_zicbop_zicboz -mabi=lp64d -static -DMODELBLASTER_PLATFORM_LINUX \
 	  -DMODELBLASTER_AI_CPUS=\"8-15\" -o $@ $(CORE) $(S8REF) $(S8K3) $(K3D)/kern_opt.c $(ADAPT) $(RT)/mb_placement.c \
-	  build/o_k3/*.o build/o_k3/xw/*.o -lm -lpthread
+	  build/o_k3/*.o build/o_k3/xw/*.o $(SUL) -lm -lpthread
 
 spike: build/xw_interp_spike
 	$(call alias,spike)

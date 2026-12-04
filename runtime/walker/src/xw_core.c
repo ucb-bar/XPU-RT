@@ -13,6 +13,7 @@
 
 #include <stdio.h>
 #include <string.h>
+int (*xw_nunits_fn)(int model);   /* (suite-ports) set by the executor: units of a model (table U1 -1) */
 
 #ifndef XW_TLS
 #define XW_TLS __thread
@@ -417,6 +418,7 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
         if (pf->accel[r->kind] && e->ncpu != 1) return bind_fail(cfg, "accelerator entry wider than one lane", path);
         r->model = ex->model_for_kind(ex->ctx, T->node_model[e->node], pf->letter[r->kind]);
         r->impl = e->impl;
+        if (e->u1 == -1 && xw_nunits_fn) ((xw_entry_desc *)e)->u1 = xw_nunits_fn(r->model);   /* (suite-ports) U1 -1 = the job end */
         const char *why = ex->check_entry(ex->ctx, r->model, r->kind, pf->accel[r->kind], e->impl, e->u0, e->u1);
         if (why) return bind_fail(cfg, why, path);
         r->start_ns = (int64_t)(e->start_ms * 1e6);
