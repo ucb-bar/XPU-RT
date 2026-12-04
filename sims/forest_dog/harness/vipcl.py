@@ -405,6 +405,7 @@ if VIPA:
         if sp_["sem"] == "clipseg": VSPEC[i]["sem_key"] = ("clipseg", sp_["prompts"])
         elif sp_["sem"] == "clipseg_lr": VSPEC[i]["sem_key"] = ("clipseg_lr", sp_["prompts"], int(sp_.get("seg_size", 352)))      # vip_rungs.py
         elif sp_["sem"] == "segformer": VSPEC[i]["sem_key"] = ("segformer",)
+        elif sp_["sem"] == "lraspp": VSPEC[i]["sem_key"] = ("lraspp", sp_.get("seg_arch", "small"), sp_["seg_ckpt"], tuple(sp_.get("seg_hw", (180, 320))))      # k1-lightrung2 segmenter
         else: VSPEC[i]["sem_key"] = None
         VSPEC[i]["dep_key"] = (sp_["depth"], tuple(sp_["dhw"])) if sp_["depth"] in ("dav2", "dav2_fp32") else None
         sk_, dk_ = VSPEC[i]["sem_key"], VSPEC[i]["dep_key"]
@@ -413,6 +414,8 @@ if VIPA:
             if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VB.BoardClipSeg(BRD, sk_[1], dev=ndev)
             if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VB.BoardDAV2(BRD, hw=dk_[1], dev=ndev)
             continue
+        if sk_ is not None and sk_ not in VSEG and sk_[0] == "lraspp":
+            import vip_light as VLs; VSEG[sk_] = VLs.LRSeg(ndev, sk_[1], sk_[2], sk_[3])
         if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VP.ClipSegMulti(ndev, sk_[1]) if sk_[0] == "clipseg" else VR.ClipSegLR(ndev, sk_[2], sk_[1]) if sk_[0] == "clipseg_lr" else VP.SegformerCS(ndev)
         if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VR.DAV2F(ndev, hw=dk_[1]) if dk_[0] == "dav2_fp32" else VP.DAV2(ndev, hw=dk_[1])
     VIP_EVERY = {i: max(1, int(round(1.0 / float(VSPEC[i]["hz"]) / args.sim_dt))) for i in VIP_IDX}

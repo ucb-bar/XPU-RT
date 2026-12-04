@@ -114,3 +114,25 @@ class GeoPlanner:
         kp = torch.as_tensor(np.stack(kps), device=self.v.dev)
         path = self.v.traj.TrajGeneratorFromPFreeRot(kp, step=0.1)
         return kp, path, torch.as_tensor(np.array(fe, np.float32)[:, None], device=self.v.dev)
+
+
+class LRSeg:
+    """k1-lightrung2: the fixed-class LR-ASPP MobileNetV3 segmenter (7 classes: ViPlanner's 6 + tall_grass, trained on sim
+    frames, /scratch2/dima/k1_lightrung/seg) at input HxW (the K1 plan size), argmax -> ViPlanner class index (tall_grass ->
+    terrain), nearest-upsampled to the camera size. rgb uint8 [B, H, W, 3] (device tensor) -> class index [B, H, W] (long)."""
+
+    def __init__(self, dev, arch, ckpt, hw=(180, 320)):
+        import os, sys
+        sys.path.insert(0, os.environ.get("SEGNET_DIR", "/scratch2/dima/k1_lightrung/seg"))
+        import seg_net as S
+        self.m = S.SegNet(arch, pretrained=False).to(dev).eval()
+        self.m.load_state_dict(torch.load(ckpt, map_location="cpu"))
+        self.lut = torch.tensor(S.TO_VIP, device=dev); self.hw = tuple(hw)
+
+    @torch.no_grad()
+    def __call__(self, rgb):
+        H, W = rgb.shape[1:3]
+        x = F.interpolate(rgb.permute(0, 3, 1, 2).float() / 255.0, size=self.hw, mode="bilinear", align_corners=False)
+        c = self.m(x).argmax(1)
+        c = F.interpolate(c[:, None].float(), size=(H, W), mode="nearest")[:, 0].long()
+        return self.lut[c]
