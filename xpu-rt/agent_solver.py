@@ -33,6 +33,13 @@ Configuration (environment; run_xpurt_schedule.py sets these from its --agent-* 
   XPURT_AGENT_KINDS     generic naming: kind -> letter, e.g. "CPU_P=X,CPU_E=A" (default P / E / H / G)
   XPURT_AGENT_CALL_LOG  per-call JSONL log (default <XPURT_AGENT_RUNS>/calls.jsonl)
   XPURT_SOLVE_LOCK      flock(2) path held around each CP-SAT subprocess (subsolve and final solve) only
+  XPURT_AGENT_IMPROVE   1 = improvement loop (opt-in, solver_sweep 2026-12-04): a checker-feasible table does not end the step;
+                        rounds continue while the outer-chain makespan A (max end of the one-shot jobs' ops; all ops when
+                        none) improves; the step stops after XPURT_AGENT_ROUNDS rounds or XPURT_AGENT_PATIENCE rounds without a
+                        feasible improvement of A (> 0.05 %). Every feedback states A, the best A so far and the objective.
+  XPURT_AGENT_SEED_TABLE  (improvement loop) an XPU-RT schedule (dispatches) of the same spec, e.g. CP-SAT warm-best's final
+                        table: shown to the agent as a REFERENCE (its A, checker result and Gantt), context only; it is never
+                        returned as the agent's table.
 Reproducibility: responses are cached per (problem hash, model, prompt hash) and round; a rerun replays them.
 """
 from __future__ import annotations
@@ -530,6 +537,44 @@ def dispatches(P, t, combo):
     return D
 
 
+def outer_A(P, t, combo):
+    """outer-chain makespan of a table: max end over the one-shot (aperiodic) jobs' ops (job name = network name); all ops if none"""
+    c = P.ctx
+    ends = [float(t[i]) + float(c.dur[i, int(combo[i])]) for i in range(c.n) if P.op_job[i] in P.nets]
+    if not ends:
+        ends = [float(t[i]) + float(c.dur[i, int(combo[i])]) for i in range(c.n)]
+    return max(ends)
+
+
+def seed_reference(P, path):
+    """XPURT_AGENT_SEED_TABLE -> (t, combo, chk, A, text) or None: the reference table mapped onto P's ops / teams"""
+    try:
+        D = json.load(open(path))["dispatches"]
+    except Exception as e:
+        print(f"  agent: seed table {path} unreadable ({e})", flush=True)
+        return None
+    c = P.ctx
+    cmap = {"+".join(sorted(str(m) for m in cb)): k for k, cb in enumerate(c.combos)}
+    t = np.zeros(c.n); combo = [0] * c.n; hit = 0
+    for i, op in enumerate(c.ops):
+        d = D.get(op.operation_name)
+        if d is None:
+            continue
+        k = cmap.get("+".join(sorted(str(d["hardware_target"]).split("+"))))
+        if k is None:
+            continue
+        t[i] = float(d["start_time"]); combo[i] = k; hit += 1
+    if hit < c.n:
+        print(f"  agent: seed table covers {hit}/{c.n} ops; not used", flush=True)
+        return None
+    chk = check(P, t, combo)
+    A = outer_A(P, t, combo)
+    txt = (f"REFERENCE TABLE (a known table of this exact problem from another solver, given as context; beat its A "
+           f"if you can): outer-chain makespan A = {A:.2f} ms, checker " + ("FEASIBLE" if chk["ok"] else "NOT feasible")
+           + f", max util {chk['max_util']:.3f}\nGANTT:\n" + gantt_text(P, t, combo))
+    return t, combo, chk, A, txt
+
+
 # ------------------------------------------------------------------------------------------------ checker
 def check(P, t, combo):
     """overlap per hart, [0, H], windows, group order, frame edges (lag), per-hart cap; planned misses (util_cap);
@@ -728,7 +773,18 @@ def agent_solve(P, step_name):
     rounds = int(_env("XPURT_AGENT_ROUNDS", "6"))
     patience = int(_env("XPURT_AGENT_PATIENCE", "2"))
     hist, best, stale = [], None, 0
-    srec = {"step": step_name, "key": key, "dir": sdir, "rounds": [], "status": "no table"}
+    improve = _env("XPURT_AGENT_IMPROVE") == "1"
+    seed_txt = ""
+    if improve:
+        key += "-imp"                                           # own cache: improvement-loop responses differ
+        if _env("XPURT_AGENT_SEED_TABLE"):
+            sr = seed_reference(P, _env("XPURT_AGENT_SEED_TABLE"))
+            if sr:
+                seed_txt = sr[4]
+                print(f"  agent: improvement loop, reference A {sr[3]:.2f} ms ({'feasible' if sr[2]['ok'] else 'infeasible'})", flush=True)
+        cache = os.path.join(_runs_dir(), "cache", key)
+        os.makedirs(cache, exist_ok=True)
+    srec = {"step": step_name, "key": key, "dir": sdir, "rounds": [], "status": "no table", "improve": improve}
     t0 = time.time()
     previous = rec.get("previous_step")
     step_usd = float(_env("XPURT_AGENT_STEP_USD", "inf"))
@@ -738,7 +794,14 @@ def agent_solve(P, step_name):
             srec["status"] = "step budget" if best is None or not best["chk"]["ok"] else srec["status"]
             print(f"  agent: step budget ${step_usd:g} used (${spent:.2f})", flush=True)
             break
-        prompt = _prompt(problem_txt, _history_text(hist, best), previous)
+        htxt = _history_text(hist, best)
+        if improve:
+            goal = ("OBJECTIVE (improvement mode): first a checker-FEASIBLE table, then the smallest outer-chain makespan A "
+                    "(the end of the one-shot outer chain in the hyperperiod). Every round is scored; keep proposing "
+                    "changes that lower A while staying feasible."
+                    + (f" Best feasible A so far: {best['A']:.2f} ms (round {best['round']})." if best is not None and best["chk"]["ok"] else ""))
+            htxt = "\n\n".join(x for x in (goal, seed_txt, htxt) if x)
+        prompt = _prompt(problem_txt, htxt, previous)
         open(os.path.join(sdir, f"round{rnd}.prompt.md"), "w").write(prompt)
         cf = os.path.join(cache, f"round{rnd}.json")
         cached = None
@@ -802,6 +865,9 @@ def agent_solve(P, step_name):
             elif sub:
                 errs = [f"subsolve {sub['status']}: no schedule (e.g. your windows leave no room)"]
         fb = feedback(P, rnd, prop, errs, warns, sub, chk, gtxt)
+        A_r = outer_A(P, np.asarray(sub["start"], dtype=float) / SCALE, sub["combo"]) if chk else None
+        if improve and chk:
+            fb = fb.replace("\n", f"\nOUTER-CHAIN MAKESPAN A = {A_r:.2f} ms\n", 1) if "\n" in fb else fb + f"\nOUTER-CHAIN MAKESPAN A = {A_r:.2f} ms"
         open(os.path.join(sdir, f"round{rnd}.feedback.md"), "w").write(fb)
         score = chk["score"] if chk else float("inf")
         h = {"round": rnd, "proposal": prop, "feedback": fb, "score": score, "note": str(prop.get("notes", ""))}
@@ -810,11 +876,29 @@ def agent_solve(P, step_name):
                   late_ms=chk["late_ms"] if chk else None, max_util=chk["max_util"] if chk else None,
                   n_late=len(chk["late"]) if chk else None, planned_misses=chk["planned_misses"] if chk else None)
         srec["rounds"].append(rr)
+        rr["A_ms"] = round(A_r, 4) if A_r is not None else None
         print(f"  agent r{rnd}: {rr['status']} score={score:.1f} " + (f"max_util={chk['max_util']:.3f}" if chk else
-                                                                       "; ".join(errs)[:200]), flush=True)
+                                                                       "; ".join(errs)[:200])
+              + (f" A={A_r:.2f}" if A_r is not None else ""), flush=True)
+        if improve:
+            # feasible beats infeasible; among feasible, smaller A (> 0.05 % better); among infeasible, smaller score
+            def _key(sc, ok, A):
+                return (0, A) if ok else (1, sc)
+            if chk is not None and (best is None or (_key(score, chk["ok"], A_r) < _key(best["score"], best["chk"]["ok"], best["A"])
+                                                     and not (chk["ok"] and best["chk"]["ok"] and A_r > best["A"] * (1 - 5e-4)))):
+                best = dict(h, t=np.asarray(sub["start"], dtype=float) / SCALE, combo=list(sub["combo"]), chk=chk, A=A_r)
+                stale = 0
+            else:
+                stale += 1
+            if best is not None and best["chk"]["ok"]:
+                srec["status"] = "feasible"
+            if stale >= patience and best is not None and best["chk"]["ok"]:
+                srec["status"] = "feasible, no further improvement"
+                break
+            continue
         improved = chk is not None and (best is None or (score, chk["max_util"]) < (best["score"], best["chk"]["max_util"]))
         if improved:
-            best = dict(h, t=np.asarray(sub["start"], dtype=float) / SCALE, combo=list(sub["combo"]), chk=chk)
+            best = dict(h, t=np.asarray(sub["start"], dtype=float) / SCALE, combo=list(sub["combo"]), chk=chk, A=A_r)
             stale = 0
         else:
             stale += 1
@@ -829,7 +913,7 @@ def agent_solve(P, step_name):
     srec["tokens"] = {k: sum(r.get(k) or 0 for r in srec["rounds"])
                       for k in ("input_tokens", "output_tokens", "cache_read", "cache_write")}
     if best is not None:
-        srec.update(best_round=best["round"], best_score=best["score"], feasible=bool(best["chk"]["ok"]),
+        srec.update(best_round=best["round"], best_score=best["score"], feasible=bool(best["chk"]["ok"]), best_A=best.get("A"),
                     max_util=best["chk"]["max_util"], planned_misses=best["chk"]["planned_misses"],
                     n_dispatches=best["chk"]["n_dispatches"])
         if srec["status"] == "no table":
