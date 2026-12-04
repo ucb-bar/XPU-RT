@@ -1,0 +1,297 @@
+[
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "fast"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h10_fast_v1.0",
+"speed": 1.0,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 10
+},
+"vip_goal": 5.0,
+"look": 1.0
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "fast"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h10_fast_v1.5",
+"speed": 1.5,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 10
+},
+"vip_goal": 5.0,
+"look": 1.0
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "fast"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h10_fast_v2.0",
+"speed": 2.0,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 10
+},
+"vip_goal": 6.0,
+"look": 1.2
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "fast"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h10_fast_v2.5",
+"speed": 2.5,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 10
+},
+"vip_goal": 7.0,
+"look": 1.5
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "fast"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_fast_v1.0",
+"speed": 1.0,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+},
+"vip_goal": 5.0,
+"look": 1.0
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "fast"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_fast_v1.5",
+"speed": 1.5,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+},
+"vip_goal": 5.0,
+"look": 1.0
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "fast"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_fast_v2.0",
+"speed": 2.0,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+},
+"vip_goal": 6.0,
+"look": 1.2
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "fast"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_fast_v2.5",
+"speed": 2.5,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+},
+"vip_goal": 7.0,
+"look": 1.5
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_base_v1.2",
+"speed": 1.2,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+}
+}
+]

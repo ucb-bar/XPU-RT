@@ -1,0 +1,1 @@
+--env forest_ground_v2 --arms @{ARMSDIR}/forest_speed_v1.5.json --trail_seed 31000 --pr_split test --reps 1 --speed 1.5 --episode_s 53 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/smoke_31000_v1.5.jsonl --video_envs 4 --chase 1 --video_dir {RUNS}/video
