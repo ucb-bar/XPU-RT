@@ -1,5 +1,8 @@
 # Rule-based structure solver (`--solver heur | heur+cpsat`, opt-in)
 
+**Status: preliminary, evaluation in progress.** The rules were mined from, and tuned on, K1 workloads (4 + 4 harts).
+On other device models the rules may find no structure; `heur+cpsat` then runs the regular CP-SAT path.
+
 `xpu-rt/heur_solver.py` is a deterministic version of the agent solver (`xpu-rt/agent_solver.py`), with no LLM at
 solve time. It proposes the same kind of structure the agent proposes: a team per network, instance or op-group range,
 rotations, short single-hart choice lists and windows. The rules behind the proposals were mined from the agent's K1
@@ -51,9 +54,13 @@ python scripts/run_xpurt_schedule.py --networks-json spec.json --solver heur+cps
     --cpsat-time-limit 60 --profiled
 ```
 
-- **Any spec and device model.** Machines are numbered from the spec's `hardware.machines`: `cpu_p` first, then
-  `cpu_e`, then any other kinds in the spec's order. K1 team names are unchanged ("0123"). With more than 10 machines,
-  team names are '.'-separated ("8.9.10.11").
+- **Any spec and device model.** Machines are numbered as the agent solver numbers them, in the workload's machine
+  order (K1: CPU_P#0-3 = 0-3, CPU_E#0-3 = 4-7, so K1 team names stay "0123"). With more than 10 machines, team names
+  are '-'-joined ("8-9-10-11").
+- **Known limits.** The structure model pairs frame-edge instances by index (instance k - lag), so an edge between
+  networks of different rates is not modelled in the block timeline (the subsolve and the checker still enforce the
+  workload's own edges). On `examples/solvers/k3_three_net.json` (K3, a 5 Hz -> 50 Hz edge) `heur` finds no structure
+  and `heur+cpsat` returns the CP-SAT schedule.
 - **Other boards (K3, VENTUNO, FireSim).** Use the same command, with the board's usual environment
   (`XPURT_GEN_ROOT`, `XPURT_CODEGEN_CONTRACT`, ...).
   - Leave `XPURT_PAIR_FACTORS` unset: the factor table and its replay are K1-only.

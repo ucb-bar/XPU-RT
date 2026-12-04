@@ -117,6 +117,82 @@ and its plot to `plots/<workload>[_<solver>]_profiled.png`.
 | `milp_native` | the same MILP as `milp`, built directly against MOSEK's Optimizer API instead of through cvxpy | when you want a MIP start: cvxpy silently discards one, this accepts it. Warm-started from HEFT by default. Better than `milp` cold (90.9 vs 112.3 ms on a 242-op instance) but its best result only ties the heuristic that seeded it |
 | `cpsat` | OR-Tools CP-SAT: interval variables + one `AddNoOverlap` per machine | the exact method that actually scales — beats MOSEK at every size measured (212, 242 and 271 ops) and still solves at 677 where the MILP cannot finish building. Needs `ortools` in `python3`, or `XPURT_CPSAT_PYTHON` pointing at an interpreter that has it |
 | `auto` | runs all six constructive pickers and ranks them on (missed periodic windows, whether the refinement loop converged, makespan, total schedule length) | **recommended** — a few seconds even on the largest workloads here. It optimises for a *valid* schedule, so it will give up a little makespan to stop missing deadlines: 10/11 valid against 3-8 for any single picker, and it warns when no candidate is valid |
+| `agent`, `agent+cpsat` | an LLM (Claude Code CLI) proposes the table's structure (which team runs what), a structure-fixed CP-SAT subsolve times it and a checker scores it, for a few rounds; `agent+cpsat` then hands the best passing table to CP-SAT as a hint | opt-in preview; see [Structure solvers](#structure-solvers-and-cp-sat-opt-ins-preview) |
+| `heur`, `heur+cpsat` | the same loop with rule-based structure proposals instead of the LLM; deterministic | opt-in preview, **preliminary, evaluation in progress** |
+
+#### Structure solvers and CP-SAT opt-ins (preview)
+
+Everything in this section is opt-in: a solve that sets none of these flags or variables gives the same schedule as
+before (the utilisation cap is the one default: on for VENTUNO Q specs, as on main's VENTUNO branch). `examples/solvers/README.md` runs each of them on an in-repo spec (`examples/solvers/k3_three_net.json`).
+
+The CP-SAT path (`cpsat`, `agent+cpsat`, `heur+cpsat`, and the structure-fixed subsolves of `agent` / `heur`) ignores
+`--core-time-price`; only HEFT, PSO and SA implement it. The structure solvers follow
+`scheduler.restrict_makespan_to_nonperiodic` (default on): in a spec that mixes periodic and aperiodic jobs, the
+subsolves minimise lateness first and then the makespan over the non-periodic ops, the makespan `cpsat` minimises.
+All-periodic specs are solved for feasibility only, as before.
+
+##### Agent solver: `--solver agent | agent+cpsat`
+
+An LLM proposes only the *structure* of a time-triggered table: a team (machine combination) per network, instance or
+op-group range, rotations over instances, short choice lists and optional windows. XPU-RT times each proposal exactly
+with a structure-fixed CP-SAT subsolve, checks it (overlap, windows, group order, frame edges, per-machine cap, planned
+misses) and returns the result to the model for the next round. `agent` returns the best table that passes the checker;
+`agent+cpsat` gives it to CP-SAT as a hint, so the final solve can only improve on it, and runs plain `cpsat` where the
+agent finds nothing feasible. Any spec and device model works.
+
+```bash
+XPURT_AGENT_PROMPT=examples/solvers/agent_prompt_generic.md XPURT_AGENT_RUNS=$HOME/xpurt_agent_runs \
+python scripts/run_xpurt_schedule.py --networks-json spec.json --solver agent+cpsat --profiled \
+    --cpsat-time-limit 60 --agent-model opus --agent-max-usd 2 --agent-rounds 4
+```
+
+- Needs the `claude` CLI on `PATH` (logged in, or `ANTHROPIC_API_KEY`). Each call is an isolated session with no
+  tools. `XPURT_AGENT_DRY=1` writes the problem text and makes no call.
+- Settings: `XPURT_AGENT_MODEL` (default `opus`), `XPURT_AGENT_MAX_USD` (hard budget per solve, default 5),
+  `XPURT_AGENT_ROUNDS` (6), `XPURT_AGENT_PATIENCE` (2), `XPURT_AGENT_STEP_USD`, `XPURT_AGENT_SUB_S` /
+  `XPURT_AGENT_SUB_WORKERS`, `XPURT_AGENT_NAMING`, `XPURT_AGENT_REP`, `XPURT_AGENT_NO_CACHE`, `XPURT_SOLVE_LOCK`;
+  the `--agent-*` flags set the main ones.
+- Determinism: model calls are not deterministic, but every response is cached per (problem, model alias, prompt) and
+  round under `$XPURT_AGENT_RUNS/cache/`. A rerun replays the cache at no cost and gives the same table.
+- Cost and records: `$XPURT_AGENT_RUNS/calls.jsonl` logs model id, tokens and the CLI's cost per call;
+  `ledger.jsonl` and the schedule's `metadata.agent_solver` hold the per-solve totals. With `opus`, one round costs
+  about $0.07 on the example and a median $0.23 per call (max $0.88) on larger 8-core workloads.
+- Keep `XPURT_AGENT_RUNS` outside the repository: it holds prompts and transcripts.
+
+Details: [docs/agent_solver.md](docs/agent_solver.md).
+
+##### Heuristic structure solver: `--solver heur | heur+cpsat` (preliminary, evaluation in progress)
+
+A deterministic version of the agent solver without an LLM. Rules mined from the agent's transcripts on K1 workloads
+generate fixed-team structures, which are ranked by a block-timeline / cap model; the top ones are timed by the same
+subsolve under a deterministic setting portfolio and checked by the same checker. `heur+cpsat` hints CP-SAT with the
+best passing structure and runs plain `cpsat` where none passes.
+
+```bash
+XPURT_HEUR_BATCH=1 python scripts/run_xpurt_schedule.py --networks-json spec.json --solver heur+cpsat \
+    --cpsat-time-limit 60 --profiled
+```
+
+- Settings: `XPURT_HEUR_K` (structures subsolved per step, 16), `XPURT_HEUR_BATCH` (parallel subsolves, 4),
+  `XPURT_HEUR_PORTFOLIO` (subsolve settings; default interleaved 4-subsolver search + `FIXED_SEARCH`, deterministic
+  time 5 each), `XPURT_HEUR_LOG` (per-step records). Threads = `XPURT_HEUR_BATCH` x the setting's subsolvers.
+- Determinism: the same spec and settings give the same table on any host and at any `XPURT_HEUR_BATCH`.
+- Tuned on K1 (4 + 4 harts) workloads. On other device models the rules may find no structure (as on the example);
+  `heur+cpsat` then returns the `cpsat` schedule.
+
+Details: [docs/heur_solver.md](docs/heur_solver.md).
+
+##### CP-SAT and planner opt-ins
+
+| setting | effect |
+|---|---|
+| `--util-cap off\|CAP\|kind=CAP,...`, spec `hardware.util_cap` | per-device modelled-utilisation cap (busy time / hyperperiod per machine). On by default for VENTUNO Q device-model specs (`hardware.profile.target` `qcs8275`, 0.91), off for every other target. Above the cap the solve tries the spec's `scheduler.fidelity_ladder` steps in order and writes the first within the cap, or exits 3. The record goes to `<schedule>.util_cap.json`. `hardware.util_cap_no_miss: true` also rejects a step whose plan has late jobs |
+| `XPURT_CPSAT_UTILCAP=cap,hyperperiod_ms` | the same cap as hard rows inside the CP-SAT solve |
+| `XPURT_CPSAT_HINTS=a.json,b.json` | with `XPURT_CPSAT_WARM=best`: external schedules in XPU-RT's output format join the warm-start candidates; ops a file does not cover take the best constructive placement. `XPURT_HINT_DEBUG=1` prints why a hint op is dropped |
+| `XPURT_CPSAT_PHASE=MAX_MS:GRID_MS[:net1,net2]` | a release phase (0..MAX on a GRID grid) per periodic network as a CP-SAT decision variable: each instance's window shifts by its network's phase. Default: every network with >= 2 instances. `XPURT_CPSAT_PHASE_HYPER` bounds shifted ends |
+| `XPURT_PAIR_FACTORS=table.json` | K1 only: a measured pairwise co-run slowdown table. The util-cap ladder replays each schedule with the factors of overlapping co-runners and rejects a step with late jobs (`XPURT_PAIR_STU_MARGIN_MS`, `XPURT_PAIR_PROP`). The agent and heuristic checkers include the same replay |
+| spec edge `"lag": L` | pipelined frames: between same-rate networks, instance i feeds instance i + L |
+| `XPURT_SHARD_EXTRA_WIDTHS=3[,..]` | shard mode: also offer every contiguous core window of those (non-power-of-two) widths. The profile must have entries at those widths |
 
 #### What the MILP already prunes, and where it still runs out
 

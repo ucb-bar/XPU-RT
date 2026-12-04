@@ -1666,7 +1666,8 @@ if __name__ == "__main__":
     parser.add_argument("--agent-patience", type=int, default=None,
                         help="(agent / agent+cpsat) stop a step after K rounds without improvement; default 2.")
     parser.add_argument("--agent-prompt", default=None,
-                        help="(agent / agent+cpsat) prompt template file, kept outside the repo (XPURT_AGENT_PROMPT).")
+                        help="(agent / agent+cpsat) prompt template file, e.g. "
+                             "examples/solvers/agent_prompt_generic.md (XPURT_AGENT_PROMPT).")
     parser.add_argument("--agent-runs", default=None,
                         help="(agent / agent+cpsat) directory for transcripts / cache / records (XPURT_AGENT_RUNS).")
     parser.add_argument(

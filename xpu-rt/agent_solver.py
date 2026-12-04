@@ -19,7 +19,8 @@ no improvement in K rounds. `agent` returns that table; `agent+cpsat` hands it t
 only improve on it) and, at a step where the agent found nothing feasible, runs the regular CP-SAT path.
 
 Configuration (environment; run_xpurt_schedule.py sets these from its --agent-* flags):
-  XPURT_AGENT_PROMPT    prompt template (required; kept outside the repo). Placeholders: {problem} {history} {previous}
+  XPURT_AGENT_PROMPT    prompt template (required; examples/solvers/agent_prompt_generic.md fits any board).
+                        Placeholders: {problem} {history} {previous}
   XPURT_AGENT_RUNS      directory for transcripts, call log, cache, per-solve records (required; outside the repo)
   XPURT_AGENT_MODEL     Claude Code model alias (default opus)        XPURT_AGENT_EFFORT  --effort level (optional)
   XPURT_AGENT_MAX_USD   hard $ budget per solve (process; default 5)  XPURT_AGENT_ROUNDS  rounds per step (default 6)
@@ -90,7 +91,8 @@ def _runs_dir():
 def _template():
     p = _env("XPURT_AGENT_PROMPT")
     if not p or not os.path.exists(p):
-        raise RuntimeError("agent solver: set XPURT_AGENT_PROMPT to the prompt template (kept outside the repo)")
+        raise RuntimeError("agent solver: set XPURT_AGENT_PROMPT to the prompt template "
+                           "(e.g. examples/solvers/agent_prompt_generic.md)")
     return open(p).read()
 
 
