@@ -1443,6 +1443,16 @@ def schedule_iree_networks(
         combo_impls=combo_impls,
     )
     _overrun_eps = float(os.environ.get("XPURT_RELEASE_OVERRUN_MARGIN") or 0.0)
+    if str(solver).startswith("agent"):
+        # agent solver (opt-in): model, prompt hash, cost, tokens and the transcript record of this solve
+        import agent_solver
+        _ag = agent_solver.summary()
+        if _ag is not None:
+            with open(json_output_path) as f:
+                _out = json.load(f)
+            _out.setdefault("metadata", {})["agent_solver"] = _ag
+            with open(json_output_path, "w") as f:
+                json.dump(_out, f, indent=2)
     if _price_policy is not None or _overrun_eps > 0.0:
         # What the schedule was solved with. Absent on a solve without these
         # options, so such a schedule is the file it always was.

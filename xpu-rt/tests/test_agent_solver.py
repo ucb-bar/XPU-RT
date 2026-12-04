@@ -60,11 +60,12 @@ def test_parse_and_selectors():
 
 def test_problem_and_validate():
     P = toy()
-    assert P.teams == ["0", "1", "01", "4", "5", "45"]
+    assert P.teams == ["0", "1", "01", "2", "3", "23"]
+    assert P.cap_m == [0.91] * 4 and P.H_declared and not P.aperiodic
     assert list(P.by_net) == ["per", "long"] and len(P.jobs["long0"]["ops"]) == 3
     al, win, errs, warns = A.validate(P, {"assign": [{"net": "per", "cycle": ["0", "1"]},
-                                                    {"net": "long", "groups": "0-1", "team": "45"},
-                                                    {"net": "long", "groups": 2, "choice": ["4", "5"],
+                                                    {"net": "long", "groups": "0-1", "team": "23"},
+                                                    {"net": "long", "groups": 2, "choice": ["2", "3"],
                                                      "rel_window": [20, None]}]})
     assert not errs and not warns
     assert [al[P.jobs[f"per{k}"]["ops"][0]] for k in range(4)] == [[0], [1], [0], [1]]
@@ -81,7 +82,7 @@ def test_subsolve_and_check():
     if cpsat_available() is None:
         pytest.skip("no ortools interpreter")
     P = toy()
-    al, win, errs, _ = A.validate(P, {"assign": [{"net": "per", "team": "01"}, {"net": "long", "team": "45"}]})
+    al, win, errs, _ = A.validate(P, {"assign": [{"net": "per", "team": "01"}, {"net": "long", "team": "23"}]})
     sub = A.subsolve(P, al, win, time_limit=5)
     assert sub["status"] == "OPTIMAL" and sub["objective"] == 0
     t = np.asarray(sub["start"]) / 1000.0
@@ -92,4 +93,25 @@ def test_subsolve_and_check():
     sub = A.subsolve(P, al, win, time_limit=5)
     chk = A.check(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
     assert not chk["ok"] and chk["over_ms"] and chk["score"] > 0
-    assert "h0 busy" in A.gantt_text(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
+    assert "m0 busy" in A.gantt_text(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
+
+
+def test_aperiodic_makespan():
+    """no hyperperiod, no deadlines (a makespan workload): the subsolve minimises the makespan under the structure"""
+    from cpsat_scheduler import cpsat_available
+    if cpsat_available() is None:
+        pytest.skip("no ortools interpreter")
+    ops, prev = [], None
+    for g in range(3):
+        op = Operation([8, 8, 5, 8, 8, 5], predecessors=[prev] if prev else None, operation_name=f"net0_dispatch_{g}",
+                       job_id=0)
+        ops.append(op)
+        prev = op
+    ops.append(Operation([6, 6, 4, 6, 6, 4], operation_name="aux0_dispatch_0", job_id=1))
+    w = Workload(ops, MACH, np.zeros((4, 4)), job_names=["net0", "aux0"], machine_combinations=COMBOS)
+    P = A.Problem(w, {"networks": {"net": {}, "aux": {}}, "edges": []})
+    assert not P.H_declared and len(P.aperiodic) == 2 and P.cap_m == [1.0] * 4
+    al, win, errs, _ = A.validate(P, {"assign": [{"net": "net", "team": "01"}, {"net": "aux", "team": "23"}]})
+    sub = A.subsolve(P, al, win, time_limit=5)
+    chk = A.check(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
+    assert chk["ok"] and abs(chk["makespan_aperiodic"] - 15.0) < 1e-6
