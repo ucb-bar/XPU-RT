@@ -1,6 +1,6 @@
 #!/bin/bash
-# garden: pwrun.sh NAME TABLE [WALKER FLAGS] : one warm-primitive run (tabs/pw/TABLE.table) with board power, one arbiter job
-N=$1; TB=$2; shift 2; FL="$*"; W=/scratch2/dima/vq_integ; T=pw_$N
+# host: pwrun.sh NAME TABLE [WALKER FLAGS] : one warm-primitive run (tabs/pw/TABLE.table) with board power, one arbiter job
+N=$1; TB=$2; shift 2; FL="$*"; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_integ; T=pw_$N
 cat > $W/batch/$T.in <<B
 set -u
 export ADSP_LIBRARY_PATH="\$D/skel_def;\$ADSP_LIBRARY_PATH"

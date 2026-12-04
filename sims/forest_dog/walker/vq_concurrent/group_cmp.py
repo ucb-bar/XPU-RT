@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """per-entry duration and start lateness, run A vs run B on the same table: where does a tail come from?"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import csv, sys, statistics as st
-sys.path.insert(0, "/scratch2/dima/vq_concurrent/xpurt/runtime/walker/tools")
+sys.path.insert(0, os.path.join(os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..")), "runtime", "walker", "tools"))
 import xw_table as xt
 def load(run, table, node=None):
     T = xt.read_table(table); E = {e["id"]: e for e in T["ents"]}; nodes = [n["name"] for n in T["nodes"]]
-    rows = list(csv.DictReader(open(f"/scratch2/dima/vq_concurrent/out/runs/{run}.0.csv"))); t0 = int(rows[0]["t0_ns"])
+    rows = list(csv.DictReader(open(f"{STUDY_ROOT}/vq_concurrent/out/runs/{run}.0.csv"))); t0 = int(rows[0]["t0_ns"])
     D, L = [], []
     for r in rows:
         ep = int(r["epoch"]); e = E[int(r["entry"])]

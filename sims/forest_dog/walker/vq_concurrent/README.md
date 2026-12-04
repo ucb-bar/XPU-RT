@@ -1,7 +1,7 @@
 # vq-concurrent (2026-12-02): dynamic-workload components together on the VENTUNO Q
 
-Work folder /scratch2/dima/vq_concurrent (tabs/, out/, results/); these are its generator, analysis and arbiter job
-scripts (board access through Sam's arbiter only).
+Work folder $XPURT_STUDY_ROOT/vq_concurrent (default ~/xpurt_studies; tabs/, out/, results/); these are its generator,
+analysis and arbiter job scripts (board access through the board arbiter, `$ARBITER`, only).
 
 - Measurement A: SmolVLA action-chunk events (walker `hchunk` model) beside the forest_dog NPU chain (YOLO, DA-V2 +
   CLIPSeg -> ViPlanner at 10 Hz, DiffuseLoco student at 50 Hz) at perception rungs R0 / R2 / R3 / R5; XPU-RT gap-fit

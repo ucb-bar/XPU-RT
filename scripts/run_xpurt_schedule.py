@@ -921,7 +921,7 @@ def schedule_iree_networks(
                             except Exception as _x:
                                 print(f"  cpsat warm-best picker {f.__name__}: failed ({_x})", flush=True)
                                 continue
-                        # k1-gran (Dima 2026-12-04), opt-in: XPURT_CPSAT_HINTS=a.json,b.json -- external schedules in
+                        # k1-gran (2026-12-04), opt-in: XPURT_CPSAT_HINTS=a.json,b.json -- external schedules in
                         # the XPU-RT output format (e.g. hand-built tables re-expressed on this workload's op groups)
                         # join the seed set; ops a hint does not cover take the best constructive picker's placement
                         for _hp in [x for x in os.environ.get("XPURT_CPSAT_HINTS", "").split(",") if x]:

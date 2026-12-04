@@ -21,7 +21,7 @@ Cost model of an NPU group (a contiguous op range run as one htp range):
       0.005 ms and per-cut cost 0.01 ms (polled, C542 / C543) are inside the measurement)
     + --h-call-ms / --h-cut-ms only when the group times are not in-walker numbers (e.g. summed per-op DSP times)
     + --h-preempt-ms on every group after a cut (optional preemption-cost model: a cut is a point where another job may
-      take the NPU; Kris's QNN context switch measurement is ~4.4 ms; our htp kind does not switch contexts, so the
+      take the NPU; a QNN context switch measurement is ~4.4 ms; our htp kind does not switch contexts, so the
       default is 0 and the option is a sensitivity knob, charged conservatively to every cut).
 A kind offers a network only if it implements the same cut (same group count) as every other kind of that network;
 a kind with a different group count is marked unsupported (XPU-RT's sentinel) for that network.

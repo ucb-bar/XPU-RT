@@ -6,9 +6,11 @@ cam_R[9] (row-major, camera -> world), fallback height, depth[H*W] (z-depth, m).
 per frame on the four map configurations (for the accuracy check).
   python record.py --out DIR [--course stairs:0.7,rubble:0.7] [--sizes 106x60,212x120,424x240]
 Run with the controller venv (mujoco + EGL)."""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import argparse, os, sys, struct, math
 os.environ.setdefault("MUJOCO_GL", "egl")
-sys.path.insert(0, os.environ.get("LH_STUDY", "/scratch2/dima/loco_hybrid/ctrl/rbtrain/studies/loco_hybrid"))
+sys.path.insert(0, os.environ.get("LH_STUDY", f"{STUDY_ROOT}/loco_hybrid/ctrl/rbtrain/studies/loco_hybrid"))
 import numpy as np, mujoco
 import terrain as T, plant as PL
 

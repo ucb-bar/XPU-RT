@@ -5,11 +5,12 @@ form), and the fused GPU YOLOv8n (grun, AOCL_CNN=1, HM 1 / 0). Each: back-to-bac
 released at its period (student 20 ms, YOLO 100 ms: 60 / 25 epochs, 3 warm), single model per table.
 Writes tabs/prof/*.txt and tabs/prof*.models; prints the run list."""
 import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import sys
-W = "/scratch2/dima/vq_integ"
-sys.path.insert(0, f"{W}/XPU-RT/runtime/walker/tools")
+W = f"{STUDY_ROOT}/vq_integ"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))                  # runtime/walker/tools
 import xw_table as xt  # noqa: E402
-D = "/home/arduino/dima_vq_integ"
+D = "/home/arduino/xpurt_vq_integ"
 U = {"stu": 373, "yolog": 152}       # units: 1 + 2 x (184 ops + 2 glue); 1 + 151 ops
 os.makedirs(f"{W}/tabs/prof", exist_ok=True)
 
@@ -30,7 +31,7 @@ env HTP_HOIST=
 model stu ddpm 1 0 {M}/ft3/pk {M}/ft3/win_ft3_ddpm2.bin {M}/ft3/sched_ft3_ddpm2.bin {M}/ft3/temb.bin
 """)
 for hm in (1, 0):
-    open(f"{W}/tabs/prof_yolo_hm{hm}.models", "w").write(f"""# vq-integ: fused GPU YOLOv8n (vq-gpu-yolo, Kris's 192x320 export), AOCL_CNN_HM={hm}
+    open(f"{W}/tabs/prof_yolo_hm{hm}.models", "w").write(f"""# vq-integ: fused GPU YOLOv8n (vq-gpu-yolo, the forest_dog 192x320 export), AOCL_CNN_HM={hm}
 env AOCL_CNN=1 AOCL_CNN_HM={hm}
 model yolog@G grun {M}/yolo/pk {M}/yolo/in1.bin
 """)

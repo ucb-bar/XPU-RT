@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hard-smoke Smoke 1 (2026-12-02, PRELIMINARY): NPU contention on the VENTUNO Q when the task gets harder.
-(The study's generator, /scratch2/dima/hard_smoke/board/code/gen_hard.py, kept here for vq_cap_shed/gen_cap.py; only the
+(The study's generator, hard_smoke/board/code/gen_hard.py in the study folder, kept here for vq_cap_shed/gen_cap.py; only the
 xw_table import path differs. Its profiles are read from the study folder.)
 
 Workload per config (one NPU, hyperperiod 200 ms):
@@ -22,19 +22,20 @@ Arms (same as vq-concurrent):
   gen_hard.py tabs CFG ...   board tables + models files for the chosen configs -> tabs/
 CFG = <rung>_<navHz>_<sup> e.g. R0_15_S10, R2_20_B5, R0_10_none.
 """
-import json
 import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
+import json
 import statistics as st
 import sys
 
-W = "/scratch2/dima/hard_smoke/board"
-C = "/scratch2/dima/vq_concurrent"
+W = f"{STUDY_ROOT}/hard_smoke/board"
+C = f"{STUDY_ROOT}/vq_concurrent"
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # this tree's xw_table (same as vq-concurrent's)
 import xw_table as xt  # noqa: E402
 
 H = 200.0
 STU_MS = 0.73
-LV = "/home/arduino/dima_loco_vision"
+LV = "/home/arduino/xpurt_loco_vision"
 
 
 def profop(path):
@@ -347,8 +348,8 @@ def table_base(path, J, epochs, warm, comment):
     xt.write_table(path, H, epochs, warm, 0.0, node_list(J), len(J), ents, comment=comment)
 
 
-CLIPL = {"R0": "model clip@H hrun /home/arduino/dima_vq_kern_clip/clip/pk /home/arduino/dima_vq_kern_clip/clip/in1.bin",
-         "R2": "model clip@H hrun /home/arduino/dima_vq_light/clip160_p4/pk /home/arduino/dima_vq_light/clip160_p4/in1.bin"}
+CLIPL = {"R0": "model clip@H hrun /home/arduino/xpurt_vq_kern_clip/clip/pk /home/arduino/xpurt_vq_kern_clip/clip/in1.bin",
+         "R2": "model clip@H hrun /home/arduino/xpurt_vq_light/clip160_p4/pk /home/arduino/xpurt_vq_light/clip160_p4/in1.bin"}
 SUPL = {"S": f"model sup@H hrun {LV}/sups2_224x308/pk {LV}/sups2_224x308/in1.bin",
         "B": f"model sup@H hrun {LV}/supb_224x308/pk {LV}/supb_224x308/in1.bin"}
 
@@ -356,15 +357,15 @@ SUPL = {"S": f"model sup@H hrun {LV}/sups2_224x308/pk {LV}/sups2_224x308/in1.bin
 def models_text(rung, sup):
     L = [f"# hard-smoke {rung} + support {sup}: flags as each plan was validated (vq_rt_gantt tabs/rt.models)",
          "env HTP_F16HMX=1 HTP_HOIST=1",
-         "model stu@H hddpm /home/arduino/dima_vq_integ/m/ft3/pk /home/arduino/dima_vq_integ/m/ft3/win_ft3_ddpm2.bin "
-         "/home/arduino/dima_vq_integ/m/ft3/sched_ft3_ddpm2.bin /home/arduino/dima_vq_integ/m/ft3/temb.bin",
+         "model stu@H hddpm /home/arduino/xpurt_vq_integ/m/ft3/pk /home/arduino/xpurt_vq_integ/m/ft3/win_ft3_ddpm2.bin "
+         "/home/arduino/xpurt_vq_integ/m/ft3/sched_ft3_ddpm2.bin /home/arduino/xpurt_vq_integ/m/ft3/temb.bin",
          "env HTP_HOIST=", "env HTP_SDPA_HMX=1 HTP_BMM_HMX=1",
-         "model da2@H hrun /home/arduino/dima_vq_kern/da2/pk /home/arduino/dima_vq_kern/da2/in1.bin"]
+         "model da2@H hrun /home/arduino/xpurt_vq_kern/da2/pk /home/arduino/xpurt_vq_kern/da2/in1.bin"]
     if sup:
         L.append(SUPL[sup])
     L += ["env HTP_SDPA_HMX= HTP_BMM_HMX=", CLIPL[rung],
           "env HTP_F16HMX= HTP_Q8X=0x40805f3 HTP_Q8V=4024574959 HTP_Q8ARENA_CUTS=21",
-          "model vipl@H hrun /home/arduino/dima_vq_rt/models/vipl13/p13k /home/arduino/dima_vq_rt/models/vipl13/in1_k.bin",
+          "model vipl@H hrun /home/arduino/xpurt_vq_rt/models/vipl13/p13k /home/arduino/xpurt_vq_rt/models/vipl13/in1_k.bin",
           "env HTP_Q8X= HTP_Q8V= HTP_Q8ARENA_CUTS= HTP_F16HMX=1"]
     return "\n".join(L) + "\n"
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """vq-integ: board-in-the-loop sessions vs the controller's host-CPU gmpc runs (modelled latency), same cells / seeds."""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import glob
 import json
 import numpy as np
-W = "/scratch2/dima/vq_integ/results/bil"
+W = f"{STUDY_ROOT}/vq_integ/results/bil"
 H = {"m2": "v3g_N512_H25_D2", "m3v3": "v3g_N512_H25_D4_r2L", "v4m3": "v4g_cells"}
 host = {}
 for k, f in H.items():
-    d = json.load(open(f"/scratch2/dima/loco_hybrid/ctrl/runs/gmpc/{f}.json"))
+    d = json.load(open(f"{STUDY_ROOT}/loco_hybrid/ctrl/runs/gmpc/{f}.json"))
     for e in d["episodes"]:
         host[(k, e["kind"], float(e["diff"]), e["seed"])] = e
 print("| config | keep-warm | cell | seed | board: success / fell / x m / speed m/s | board plan latency median / p90 / p99 ms (n) | ticks of delay (count) | host modelled: success / fell / x / speed |")

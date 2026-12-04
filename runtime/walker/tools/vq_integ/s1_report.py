@@ -3,15 +3,16 @@
 base(g) + rel) in steady epochs (>= 2 after a switch into the mode) vs the first epoch after a switch; latch lead
 (base - latch time); release lag of the epoch's first gated root (start - gate) at switch vs steady epochs; board power.
   s1_report.py RUN_PREFIX ..."""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import collections
 import json
 import re
 import statistics as st
 import sys
-sys.path.insert(0, "/scratch2/dima/vq_integ/XPU-RT/runtime/walker/tools")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))                  # runtime/walker/tools
 import xw_table as xt  # noqa: E402
-W = "/scratch2/dima/vq_integ"
-import os
+W = f"{STUDY_ROOT}/vq_integ"
 TD = os.environ.get("S1TABS", "s1")
 TABS = [xt.read_table(f"{W}/tabs/{TD}/M{i}.table") for i in range(4)]
 res = {}

@@ -1,7 +1,7 @@
 #!/bin/bash
-# garden: s1run.sh ARM REP : scenario-1 mode run (M0-M3 tables, scripted sequence) as one arbiter job
+# host: s1run.sh ARM REP : scenario-1 mode run (M0-M3 tables, scripted sequence) as one arbiter job
 # ARM: np = no prewarm; pw = prewarm at the switch latch (GPU warm kernel 3 ms, NPU early wakeup 3 ms, latched 6 ms ahead)
-A=$1; R=$2; W=/scratch2/dima/vq_integ; T=s1v4g_${A}_r$R
+A=$1; R=$2; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_integ; T=s1v4g_${A}_r$R
 SEQ="0:5,1:5,2:10,3:5,2:5,1:5,0:5,0:5,1:5,2:10,3:5,2:5,1:5,0:5,0:5,1:5,2:10,3:5,2:5,1:5,0:5"
 X="--mode-latch-us 2000"; [ $A = pw ] && X="--mode-latch-us 6000 --mode-prewarm-us 3000"
 cat > $W/batch/$T.in <<B

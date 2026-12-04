@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """vq-concurrent measurement A summary: measured (board) vs XPU-RT planned vs the light-percep analytical (fluid) model."""
-import json
 import os
+import json
 import sys
 
-sys.path.insert(0, "/scratch2/dima/vq_concurrent/code")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # gen_conc / analyze_conc
 import analyze_conc as ac  # noqa: E402
 
 W = ac.W

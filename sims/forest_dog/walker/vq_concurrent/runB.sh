@@ -1,6 +1,6 @@
 #!/bin/bash
-# garden: measurement B and the wake-up sweeps, one arbiter job each. spec = NAME:SCRIPT:ARGS (ARGS comma-separated)
-W=/scratch2/dima/vq_concurrent; cd $W
+# host: measurement B and the wake-up sweeps, one arbiter job each. spec = NAME:SCRIPT:ARGS (ARGS comma-separated)
+W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_concurrent; cd $W
 for spec in "$@"; do
   N=${spec%%:*}; r=${spec#*:}; sc=${r%%:*}; args=${r#*:}; args=${args//,/ }
   [ -f logs/$N.log ] && grep -q 'ok exit=0' logs/$N.log && { echo "skip $N"; continue; }

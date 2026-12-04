@@ -1,6 +1,6 @@
 #!/bin/bash
-# garden: fdrun.sh ARM REP : one forest_dog re-solve run (tabs/fd/ARM.table, 200 frames + 2 warm) as one arbiter job
-A=$1; R=$2; W=/scratch2/dima/vq_integ; T=fd_${A}_r$R
+# host: fdrun.sh ARM REP : one forest_dog re-solve run (tabs/fd/ARM.table, 200 frames + 2 warm) as one arbiter job
+A=$1; R=$2; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_integ; T=fd_${A}_r$R
 cat > $W/batch/$T.in <<X
 set -u
 export ADSP_LIBRARY_PATH="\$D/skel_def;\$ADSP_LIBRARY_PATH"

@@ -1,8 +1,8 @@
 #!/bin/bash
-# garden: arbx.sh TAG CMD ARGS... : submit one qcom job (agent vq-concurrent), wait, copy its log to $W/logs/TAG.log; exit = job exit.
+# host: arbx.sh TAG CMD ARGS... : submit one qcom job (agent vq-concurrent), wait, copy its log to $W/logs/TAG.log; exit = job exit.
 # env: VQ_TIMEOUT (s, default 600), VQ_PRIO (default 2)
 export PATH=/usr/bin:/bin
-TAG=$1; shift; A=/scratch2/sam/arbiter/bin/arbiter; export ARBITER_AGENT=vq-concurrent; L=/scratch2/dima/vq_concurrent/logs
+TAG=$1; shift; A=${ARBITER:-arbiter}; export ARBITER_AGENT=vq-concurrent; L=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_concurrent/logs
 ID=$($A submit qcom --title "$TAG" -t ${VQ_TIMEOUT:-600} -p ${VQ_PRIO:-2} --json -- "$@" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 [ -z "$ID" ] && { echo "$TAG submit failed"; exit 2; }
 echo "$TAG submitted arbiter_job=$ID" >&2

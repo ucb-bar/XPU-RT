@@ -7,7 +7,7 @@
 #             (early wakeup default: HTP_EWAKE_US 1000)
 #   npunoew   the same with HTP_EWAKE_US=0 (no early wakeup packet)
 set -uo pipefail
-S="$ARBITER_SSH"; W=/scratch2/dima/vq_concurrent; D=/home/arduino/dima_vq_conc; N=$1; M=$2
+S="$ARBITER_SSH"; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_concurrent; D=/home/arduino/xpurt_vq_conc; N=$1; M=$2
 O=$W/out/runs; mkdir -p $O
 $S "bash -s" <<BOARD
 source /home/arduino/vq/env.sh >/dev/null 2>&1
@@ -24,7 +24,7 @@ case $M in
     for P in 0 5 10 20 50 100 200; do it=8; [ \$P -ge 100 ] && it=4
       echo "== ddpm period \$P"; HTP_F16HMX=1 HTP_SDPA_HMX=1 HTP_BMM_HMX=1 HTP_HOIST=1 timeout 120 bin/htp ddpm \$DL/f16/pk.plan \$DL/f16/pk.wblob \$DL/f16/pk.cblob --win \$DL/win_5.bin --sched \$DL/sched_5.bin --temb \$DL/temb.bin --iters \$it --nwin 8 --period-ms \$P 2>&1 | grep -E 'RESULT|htp:'; done
     for P in 0 100 250 500; do it=20; [ \$P -ge 250 ] && it=12
-      echo "== da2 period \$P"; HTP_F16HMX=1 HTP_SDPA_HMX=1 HTP_BMM_HMX=1 timeout 120 bin/htp run /home/arduino/dima_vq_kern/da2/pk.plan /home/arduino/dima_vq_kern/da2/pk.wblob /home/arduino/dima_vq_kern/da2/pk.cblob --in /home/arduino/dima_vq_kern/da2/in1.bin --iters \$it --warm 2 --period-ms \$P 2>&1 | grep -E 'RESULT|htp:'; done ;;
+      echo "== da2 period \$P"; HTP_F16HMX=1 HTP_SDPA_HMX=1 HTP_BMM_HMX=1 timeout 120 bin/htp run /home/arduino/xpurt_vq_kern/da2/pk.plan /home/arduino/xpurt_vq_kern/da2/pk.wblob /home/arduino/xpurt_vq_kern/da2/pk.cblob --in /home/arduino/xpurt_vq_kern/da2/in1.bin --iters \$it --warm 2 --period-ms \$P 2>&1 | grep -E 'RESULT|htp:'; done ;;
 esac
 uptime
 BOARD

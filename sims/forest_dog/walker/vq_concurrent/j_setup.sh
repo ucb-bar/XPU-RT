@@ -1,9 +1,9 @@
 #!/bin/bash
 # ARBITER JOB (qcom, vq-concurrent): upload the stage (ModelBlaster sources from vq-dlm-resident, XPU-RT vq-concurrent
 # runtime/walker + runtime/gpu_mpc, htp host sources, skels, the two light-percep DA-V2 plans), build the htp binary,
-# libaocl, the walker (ventuno_a9) and gmpc_bench in /home/arduino/dima_vq_conc.
+# libaocl, the walker (ventuno_a9) and gmpc_bench in /home/arduino/xpurt_vq_conc.
 set -uo pipefail
-S="$ARBITER_SSH"; W=/scratch2/dima/vq_concurrent; D=/home/arduino/dima_vq_conc
+S="$ARBITER_SSH"; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_concurrent; D=/home/arduino/xpurt_vq_conc
 $S "mkdir -p $D/out $D/bin && cd $D && rm -rf src htp htpbin skel_def skel_ut gpu_mpc"
 ( cd $W/stage && tar czhf - src htp htpbin skel_def skel_ut gpu_mpc plans ) | $S "cd $D && tar xzf - && md5sum skel_*/libmbhtp_skel.so plans/*/pk.plan"
 $S "cd $D/htpbin && cp $D/htp/*.c $D/htp/*.h . && cp -r $D/htp/sdkinc . && bash board_build.sh > $D/build_htp.log 2>&1; grep -E -B3 ' error|undefined' $D/build_htp.log | head; cp htp $D/bin/ && md5sum $D/bin/htp

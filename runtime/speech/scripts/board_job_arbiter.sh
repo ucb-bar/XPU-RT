@@ -5,10 +5,11 @@
 #  build: upload sources / models / clips, cmake build on the board (GGML native: armv8.2 dotprod fp16)
 #  vad:   Silero (whisper.cpp ggml) + WebRTC (libfvad) per-frame cost, one A78C core and one A55 core
 #  asr:   MODEL x {4 A78C full ctx (1500), 4 A78C ctx 750 (15 s), 2 A78C 750, 1 A78C 750, 4 A55 750} on the 24-clip subset
+XR=${XPURT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}   # XPU-RT checkout (default: this one)
 set -uo pipefail
-S="$ARBITER_SSH"; W=/scratch2/dima/vq_newcomp; D=/home/arduino/dima_vq_newcomp/speech; MODE=$1; MODEL=${2:-}; LIST=${3:-list_board_sub.tsv}; CFGS=${4:-0-3:4:0 0-3:4:750 0-3:2:750 3:1:750 4-7:4:750}
+S="$ARBITER_SSH"; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_newcomp; D=/home/arduino/xpurt_vq_newcomp/speech; MODE=$1; MODEL=${2:-}; LIST=${3:-list_board_sub.tsv}; CFGS=${4:-0-3:4:0 0-3:4:750 0-3:2:750 3:1:750 4-7:4:750}
 if [ $MODE = build ]; then
-  rm -rf $W/stage/speech && mkdir -p $W/stage/speech && cp -r $W/XPU-RT/runtime/speech/{CMakeLists.txt,tools,scripts} $W/stage/speech/
+  rm -rf $W/stage/speech && mkdir -p $W/stage/speech && cp -r $XR/runtime/speech/{CMakeLists.txt,tools,scripts} $W/stage/speech/
   tar -C $W -chf - --exclude=.git third_party/whisper.cpp third_party/libfvad stage/speech speech/models speech/clips | $S "mkdir -p $D && cd $D && rm -rf third_party stage && tar -xf -" || exit 1
   $S "bash -s" <<X
 cd $D; export PATH=\$PATH:/usr/bin:/bin; echo START \$(date -Is)

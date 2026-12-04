@@ -203,7 +203,7 @@ def build_payload(ctx, time_limit: float = 60.0,
         model["arena_limit"] = {"max": int(mx), "combos": hcombos, "groups": [g for g in groups.values() if g]}
         if verbose:
             print(f"  cpsat: arena limit {pref} <= {mx} of {[n_ for n_ in nets if groups[n_]]} ({len(hcombos)} combos)")
-    # k1-gran (Dima 2026-12-04, solver step 3), opt-in: XPURT_CPSAT_PHASE="MAX_MS:GRID_MS[:net1,net2]" -- a release
+    # k1-gran (2026-12-04), opt-in: XPURT_CPSAT_PHASE="MAX_MS:GRID_MS[:net1,net2]" -- a release
     # offset per periodic network (0..MAX on a GRID grid) as a decision variable: every instance's window
     # [k P + phi, k P + phi + W] (end also <= the hyperperiod). Default: every network with >= 2 instances.
     _ph = os.environ.get("XPURT_CPSAT_PHASE")

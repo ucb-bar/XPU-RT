@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vq-integ board-in-the-loop sampling MPC (Dima, step 2): the controller's MuJoCo plant (plant.py: full contact solver,
+"""vq-integ board-in-the-loop sampling MPC (step 2): the controller's MuJoCo plant (plant.py: full contact solver,
 all collision geoms, joint limits) with the gmpc full-order planner, either on this host (CPU backend, ctypes; the
 latency is modelled) or on the VENTUNO inside the XPU-RT walker (GPU kind, GMPC_SERVE; the latency is measured).
 
@@ -12,6 +12,8 @@ t is applied from tick t + d (shifted d - 1):
          the board plans (sim time does not advance), the delay is applied in sim time (forest_dog --board semantics).
 Usage: bil_run.py --planner host|board [--sock PATH] --cells rubble:0.5,stairs:0.3 --seeds 0,1 --N 512 --H 25 --hn 5
        --nd 2 [--replan 2 --latency 1] [--params 17=0.10] --out RES.json"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import argparse, ctypes, json, math, os, socket, struct, sys, time
 import numpy as np
 GM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # vq-integ2: this tree
@@ -23,7 +25,7 @@ import terrain as T  # noqa: E402
 import harness as Hn  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--planner", default="host"); ap.add_argument("--sock", default="/scratch2/dima/vq_integ2/sock/bil.sock")
+ap.add_argument("--planner", default="host"); ap.add_argument("--sock", default=f"{STUDY_ROOT}/vq_integ2/sock/bil.sock")
 ap.add_argument("--cells", default="rubble:0.5"); ap.add_argument("--seeds", default="0")
 ap.add_argument("--N", type=int, default=512); ap.add_argument("--H", type=int, default=25); ap.add_argument("--hn", type=int, default=5)
 ap.add_argument("--nd", type=int, default=2); ap.add_argument("--nd0", type=int, default=8); ap.add_argument("--nsub", type=int, default=2)

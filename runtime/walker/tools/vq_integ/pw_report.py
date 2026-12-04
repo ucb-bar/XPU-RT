@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """vq-integ item 3: warm primitive runs: response of the predicted job (end - release) per run, warm entries' own span,
 board power (window / idle) and energy per period above idle."""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import collections
 import re
 import statistics as st
 import sys
-sys.path.insert(0, "/scratch2/dima/vq_integ/XPU-RT/runtime/walker/tools")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))                  # runtime/walker/tools
 import xw_table as xt  # noqa: E402
-W = "/scratch2/dima/vq_integ"
+W = f"{STUDY_ROOT}/vq_integ"
 for name, tb in [a.split(":") for a in sys.argv[1:]]:
     T = xt.read_table(f"{W}/tabs/pw/{tb}.table")
     H = T["hyper_ms"]; warm = T["warm"]

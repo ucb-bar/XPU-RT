@@ -10,7 +10,7 @@
 #                       NPU proxy PX (16:3 = an A78C used by the MPC, 16:7 = an A55)
 # A 5 Hz sampler logs CPU / GPU / DDR clocks and temperatures to out/NAME.clk.
 set -uo pipefail
-S="$ARBITER_SSH"; W=/scratch2/dima/vq_concurrent; D=/home/arduino/dima_vq_conc; N=$1; M=$2; C=${3:-}; X=${4:-}
+S="$ARBITER_SSH"; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_concurrent; D=/home/arduino/xpurt_vq_conc; N=$1; M=$2; C=${3:-}; X=${4:-}
 O=$W/out/runs; mkdir -p $O
 ( cd $W && tar czf - tabs ) | $S "cd $D && rm -rf tabs && tar xzf -"
 $S "bash -s" <<BOARD
@@ -23,7 +23,7 @@ DV=\$(ls -d /sys/class/devfreq/* 2>/dev/null | tr '\n' ' ')
 SP=\$!
 echo "CLOCK_MONOTONIC_AT_START \$(awk '{print \$1}' /proc/uptime) \$(date +%s.%N)"
 WK=bin/xw_interp_vqa9_gm
-STU() { ( cd /home/arduino/dima_vq_neon16/up && timeout 120 /home/arduino/dima_vq_neon16/bin/xw_interp_arm mm --platform vq --backend neon --neon-h16 1 --models wk/neon16.models --tables $D/tabs/b/student_cpu.table --out $D/out/$N.stu --fifo 20 > $D/out/$N.stu.log 2>&1 ); }
+STU() { ( cd /home/arduino/xpurt_vq_neon16/up && timeout 120 /home/arduino/xpurt_vq_neon16/bin/xw_interp_arm mm --platform vq --backend neon --neon-h16 1 --models wk/neon16.models --tables $D/tabs/b/student_cpu.table --out $D/out/$N.stu --fifo 20 > $D/out/$N.stu.log 2>&1 ); }
 case $M in
   npu) timeout 300 \$WK mm --platform vq --backend neon --models tabs/R0ns.models --tables tabs/b/npu.table --out out/$N --proxy-cpu 16:7 --fifo 20 --power 1 > out/$N.log 2>&1 ;;
   npus) timeout 300 \$WK mm --platform vq --backend neon --models tabs/R0.models --tables tabs/b/npus.table --out out/$N --proxy-cpu 16:7 --fifo 20 --power 1 > out/$N.log 2>&1 ;;

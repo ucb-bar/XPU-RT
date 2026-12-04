@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""vq-integ: forest_dog re-solve runs in Kris's metrics.py table format (policy median / max, misses > 20 ms; ViPlanner
+"""vq-integ: forest_dog re-solve runs in forest_dog's metrics.py table format (policy median / max, misses > 20 ms; ViPlanner
 median, misses > 100 ms; YOLO misses > 10 ms; per-node medians) + makespan of the perception DAG per frame (last
 ViPlanner group end - frame release), NPU busy (HTPBUSY) and board power (POWER) from the logs.
   fd_report.py PREFIX ARM:TABLE ... (traces out/<PREFIX>/<PREFIX>_<ARM>_r<k>.0.csv, logs .log)"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import collections
 import glob
 import json
 import re
 import statistics as st
 import sys
-sys.path.insert(0, "/scratch2/dima/forest_dog_vq_dlm")
+sys.path.insert(0, f"{STUDY_ROOT}/forest_dog_vq_dlm")
 import metrics  # noqa: E402
 
-W = "/scratch2/dima/vq_integ"
+W = f"{STUDY_ROOT}/vq_integ"
 P = sys.argv[1]
 out = {}
 for spec in sys.argv[2:]:

@@ -4,11 +4,12 @@ tools on the board: gmpc (GPU m2 on hart 18; CPU m2 on the B4 team) vs gmpc_benc
 over all 105 recorded frames in order vs emap_bench --dump (last record); hchunk SmolVLA vs htp chunk --out; ft3 student
 hddpm vs htp ddpm and NEON ddpm vs k3ir ddpm (same window); vad / asr vs speech_bench --dump (speech build)."""
 import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import sys
-W = "/scratch2/dima/vq_integ"
-sys.path.insert(0, f"{W}/XPU-RT/runtime/walker/tools")
+W = f"{STUDY_ROOT}/vq_integ"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))                  # runtime/walker/tools
 import xw_table as xt  # noqa: E402
-D = "/home/arduino/dima_vq_integ"
+D = "/home/arduino/xpurt_vq_integ"
 os.makedirs(f"{W}/tabs/gate", exist_ok=True)
 
 

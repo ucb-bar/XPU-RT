@@ -2,7 +2,7 @@
 # ARBITER JOB (qcom, vq-concurrent): re-upload the walker + gpu_mpc sources, build libgmpc.a + gmpc_bench and the walker
 # with the gmpc model form (GM=), keep the previous walker as bin/xw_interp_vqa9_nogm.
 set -uo pipefail
-S="$ARBITER_SSH"; W=/scratch2/dima/vq_concurrent; D=/home/arduino/dima_vq_conc
+S="$ARBITER_SSH"; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_concurrent; D=/home/arduino/xpurt_vq_conc
 $S "cd $D && rm -rf src/XPU-RT/runtime/walker gpu_mpc"
 ( cd $W/stage && tar czhf - src/XPU-RT/runtime/walker gpu_mpc ) | $S "cd $D && tar xzf -"
 $S "cd $D/gpu_mpc && export OCL_ICD_VENDORS=/etc/OpenCL/vendors/adrenocl.icd && make -s build/gmpc_bench build/libgmpc.a > $D/build_gmpc.log 2>&1; echo gmpc rc=\$?; grep -E ' error' $D/build_gmpc.log | head; cp build/gmpc_bench $D/bin/ && md5sum $D/bin/gmpc_bench

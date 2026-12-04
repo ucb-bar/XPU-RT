@@ -2,7 +2,7 @@
 #   make            -> build/gmpc_bench (GPU + CPU backends), build/libgmpc.a (for the XPU-RT walker)
 #   make ref        -> build/libgmpc_ref{64,32}.so (scalar references for scripts/, host only)
 #   make cpu        -> build/gmpc_bench_cpu (CPU backend only, no OpenCL)
-# On the board: gcc + the vendor libOpenCL. On garden: OCL=<prefix with include/CL and lib/libOpenCL> (e.g. pocl).
+# On the board: gcc + the vendor libOpenCL. On the host: OCL=<prefix with include/CL and lib/libOpenCL> (e.g. pocl).
 CC ?= gcc
 CFLAGS ?= -O3 -Wall -Wno-unused-function
 ARCH := $(shell uname -m)

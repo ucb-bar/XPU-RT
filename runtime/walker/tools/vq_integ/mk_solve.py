@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vq-integ: profiles, groups and workloads for the perception-makespan solve (Dima, 2026-12-02).
+"""vq-integ: profiles, groups and workloads for the perception-makespan solve (2026-12-02).
 
 Objective: makespan of the perception DAG of one frame (DA-V2 + CLIPSeg -> ViPlanner, plus YOLOv8n) as a non-periodic
 job set; the student (DiffuseLoco, ft3 2-pass) periodic at 50 Hz with D 20 ms must meet every deadline.
@@ -8,10 +8,12 @@ of each (network, kind) is in "_src". Kinds without an optimised build of the ne
 
   mk_solve.py PROF_STU.json PROF_YOLO.json     -> solve/prof_<variant>.json, solve/groups.json, solve/wl_<variant>.json
 """
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import json
 import sys
-W = "/scratch2/dima/vq_integ"
-C = "/scratch2/dima/vq_concurrent/tabs"
+W = f"{STUDY_ROOT}/vq_integ"
+C = f"{STUDY_ROOT}/vq_concurrent/tabs"
 ps = json.load(open(sys.argv[1]))      # {"H": {"1": [ms]}, "B": {...}, "L": {...}, "_src": ...} (released where it differs)
 py = json.load(open(sys.argv[2]))      # {"G": {"1": [ms]}, "_src": ...}
 PC = json.load(open(f"{C}/prof_all.json"))
@@ -23,7 +25,7 @@ groups = {"clip@H": {"groups": g("clip352")}, "clip160@H": {"groups": g("clip160
           "loco": {"groups": [[0, 373]]}}
 json.dump(groups, open(f"{W}/solve/groups.json", "w"), indent=1)
 SRC_H = "in-walker op-range group profile, vq-concurrent (tabs/prof_all.json; chain table, NPU skel 2740ed4f = this build), back to back within the frame (the student keeps the NPU awake; Q351 early wakeup at gated releases)"
-NOBUILD = "B/L/G not offered: no optimised CPU / GPU build of Kris's export (only our proxy exports: NEON int8 A12 138-307 ms B4, aocl fp16 386-690 ms isolated; both > the 100 ms frame)"
+NOBUILD = "B/L/G not offered: no optimised CPU / GPU build of the forest_dog export (only our proxy exports: NEON int8 A12 138-307 ms B4, aocl fp16 386-690 ms isolated; both > the 100 ms frame)"
 
 
 def prof(depth, seg):
@@ -37,8 +39,8 @@ def prof(depth, seg):
     P["_src"] = {"da2": {"H": SRC_H + f" [{depth}]", "other": NOBUILD},
                  "clipseg": {"H": SRC_H + f" [{seg}]", "other": NOBUILD},
                  "viplanner": {"H": SRC_H, "other": NOBUILD},
-                 "yolo": {"H": SRC_H + " (Kris's 192x320 export, fdy2 W8A8 cnn plan)", "G": py["_src"],
-                          "B/L": "not offered: no NEON build of Kris's 192x320 export (the A9 yolov8n NEON plan is our proxy export)"},
+                 "yolo": {"H": SRC_H + " (the forest_dog 192x320 export, fdy2 W8A8 cnn plan)", "G": py["_src"],
+                          "B/L": "not offered: no NEON build of the forest_dog 192x320 export (the A9 yolov8n NEON plan is our proxy export)"},
                  "loco": ps["_src"]}
     return P
 

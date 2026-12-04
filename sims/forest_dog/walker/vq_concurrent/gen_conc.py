@@ -18,22 +18,23 @@ Arms
 Event patterns: single = one chunk per command, two commands per hyperperiod (t = 7 and 553 ms, two phases against
 the 100 ms frame); burst = N chunks released together at t = 7 ms, run back to back (chunk k + 1 after chunk k).
 """
-import json
 import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
+import json
 import sys
 
-W = "/scratch2/dima/vq_concurrent"
-sys.path.insert(0, f"{W}/xpurt/runtime/walker/tools")
+W = f"{STUDY_ROOT}/vq_concurrent"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "runtime", "walker", "tools"))
 import xw_table as xt  # noqa: E402
 
-D = "/home/arduino/dima_vq_conc"
+D = "/home/arduino/xpurt_vq_conc"
 SV = "/home/arduino/vq/aocl/models/svla"
-G4 = json.load(open("/scratch2/dima/forest_dog_vq_dlm/vq_rt/tabs/groups_v4.json"))
+G4 = json.load(open(f"{STUDY_ROOT}/forest_dog_vq_dlm/vq_rt/tabs/groups_v4.json"))
 
 PLANS = {   # model -> (models-file line, flags env lines before it)
-    "clip352": "model clip@H hrun /home/arduino/dima_vq_kern_clip/clip/pk /home/arduino/dima_vq_kern_clip/clip/in1.bin",
-    "clip160": "model clip@H hrun /home/arduino/dima_vq_light/clip160_p4/pk /home/arduino/dima_vq_light/clip160_p4/in1.bin",
-    "da2_252": "model da2@H hrun /home/arduino/dima_vq_kern/da2/pk /home/arduino/dima_vq_kern/da2/in1.bin",
+    "clip352": "model clip@H hrun /home/arduino/xpurt_vq_kern_clip/clip/pk /home/arduino/xpurt_vq_kern_clip/clip/in1.bin",
+    "clip160": "model clip@H hrun /home/arduino/xpurt_vq_light/clip160_p4/pk /home/arduino/xpurt_vq_light/clip160_p4/in1.bin",
+    "da2_252": "model da2@H hrun /home/arduino/xpurt_vq_kern/da2/pk /home/arduino/xpurt_vq_kern/da2/in1.bin",
     "da2_210": f"model da2@H hrun {D}/plans/da2_210x378/pk {D}/plans/da2_210x378/in1.bin",
     "da2_154": f"model da2@H hrun {D}/plans/da2_154x266/pk {D}/plans/da2_154x266/in1.bin",
 }
@@ -49,9 +50,9 @@ def models_text(rung, student=True):
               "model loco@H hddpm /home/arduino/vq/aocl/models/dlm/f16/pk /home/arduino/vq/aocl/models/dlm/win_5.bin "
               "/home/arduino/vq/aocl/models/dlm/sched_5.bin /home/arduino/vq/aocl/models/dlm/temb.bin", "env HTP_HOIST="]
     L += ["env HTP_SDPA_HMX= HTP_BMM_HMX= HTP_F16HMX= HTP_Q8X=0x40805f3 HTP_Q8V=4024574959 HTP_Q8ARENA_CUTS=21",
-          "model vipl@H hrun /home/arduino/dima_vq_rt/models/vipl13/p13k /home/arduino/dima_vq_rt/models/vipl13/in1_k.bin",
+          "model vipl@H hrun /home/arduino/xpurt_vq_rt/models/vipl13/p13k /home/arduino/xpurt_vq_rt/models/vipl13/in1_k.bin",
           "env HTP_Q8X= HTP_Q8V= HTP_Q8ARENA_CUTS=",
-          "model yolo@H hrun /home/arduino/dima_vq_rt/models/yolo_fd/fdy2 /home/arduino/dima_vq_rt/models/yolo_fd/eval.bin",
+          "model yolo@H hrun /home/arduino/xpurt_vq_rt/models/yolo_fd/fdy2 /home/arduino/xpurt_vq_rt/models/yolo_fd/eval.bin",
           "# SmolVLA: fp16 HMX plan; HTP_WPF=0 for its three graphs (the cross-op weight prefetch fails the prefix graph",
           "# with DSP status 0x80000402 on this skel; with it off: chunk 64.2 ms, cos median 0.9999987 vs fp32 on 35 obs)",
           "env HTP_F16HMX=1 HTP_WPF=0",

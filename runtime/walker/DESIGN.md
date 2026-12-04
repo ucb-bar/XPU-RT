@@ -30,7 +30,7 @@ runtime/walker/
 Sources: the legacy interpreter walker at ModelBlaster e108f141 (XPU-RT main's pin; it carries the VENTUNO kinds) and vsros-a9-k3-dc16
 (d31ce30d, 82e6b46c, e2832c14); K1 = `pipeline/generate_xpurt_main_static.py` (ST) at e108f141 plus the K1 sweep's
 a1ba2350 / 649e14dc; FireSim = `pipeline/generate_xpurt_main.py` (strict generator) on vsros-firesim c10424d5,
-built by /scratch2/dima/vsros_sweep/firesim/scripts/build_xpurt.sh; STACK_MANIFEST.md "Walker-mode audit (A16)".
+built by the FireSim sweep's build_xpurt.sh; STACK_MANIFEST.md "Walker-mode audit (A16)".
 
 | feature | K1 static (ST, generated) | K3 legacy interpreter walker (vsros-a9-k3 / -dc16) | VENTUNO legacy interpreter walker (e108f141, ventuno-xpurt) | FireSim Zephyr (strict generator) |
 | --- | --- | --- | --- | --- |
@@ -250,7 +250,7 @@ in MIGRATION.md.
 - D7 Records preallocated; trace / RESULT / MMSTAT formats identical to the legacy interpreter walker; Zephyr prints the CSV rows as
   `XWREC <table>,<row>` lines.
 
-## 3. Test results (2026-12-01, garden, no boards)
+## 3. Test results (2026-12-01, build host, no boards)
 
 | target | test | result |
 | --- | --- | --- |

@@ -56,7 +56,7 @@ build with a new label, and the old results stay the record of the walker they r
      (parallel_conv2d_s8_pc_sharded: forks only when `pool != NULL && N == 1 && threads > 1`), but the canonical
      walker counts only 18 forks per epoch there (also under qemu), so about two thirds of the gang dispatches run
      single-threaded on the master. Next: count, per dispatch, the pool the kernel sees (shim instrumentation; the
-     garden cross toolchain used for these builds was removed on 2026-12-01, rebuild needs the SpacemiT toolchain from
+     build host's cross toolchain used for these builds was removed on 2026-12-01, rebuild needs the SpacemiT toolchain from
      scripts/setup_spacemit_toolchain.sh), then fix the codegen executor's pool binding.
    - Next: generate the driver from the build (ingest emits the model glue next to the table) instead of reading
      symbols from objects; per-dispatch impls (k1a41: rvv / ime tables) as the MMTABLE 3 impl field.
