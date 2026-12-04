@@ -96,6 +96,7 @@ static void on_table_done(void *ctx, int t, const xw_table *T)
 static int64_t *st_us, *en_us;
 #if CONFIG_XWFS_WATCHDOG_MS > 0
 static const xw_table *g_wd_tab;
+extern volatile unsigned long fsu_diag[4][4] __attribute__((weak));   /* fs-su diagnostic marks, if linked */
 static struct k_timer g_wd;
 static void wd_fire(struct k_timer *t)
 {
@@ -109,6 +110,12 @@ static void wd_fire(struct k_timer *t)
             printk(" [e=%d st=%lld en=%lld st=%d]", T->rec[h][r].entry, (long long)((T->rec[h][r].st - T->t0) / 1000),
                    (long long)((T->rec[h][r].en - T->t0) / 1000), T->rec[h][r].status);
         printk("\n");
+    }
+    if (fsu_diag) {
+        unsigned long now; __asm__ volatile("rdcycle %0" : "=r"(now));
+        for (int h = 0; h < 4; h++)
+            printk("XWWD fsu hart=%d mark=%lu at_cycle=%lu (now %lu, %lu ago) marks=%lu job=%lu\n", h, fsu_diag[h][0],
+                   fsu_diag[h][1], now, now - fsu_diag[h][1], fsu_diag[h][2], fsu_diag[h][3]);
     }
     xw_os_zephyr_exit(3);
 }
