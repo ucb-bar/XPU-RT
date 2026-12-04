@@ -43,11 +43,12 @@ for v in [float(x) for x in a.speeds.split(",")]:
         M = json.load(open(os.path.join(a.sched_dir, f"{a.prefix}{r}_v1.0.json")))["modes"][a.mode]
         assert M["rung"] == f"K1{r}" and (M.get("nav_trigger") == "b2b" and M.get("sup_hz", 0) == 0 or M.get("nav_trigger") == "chains"), (r, M.get("rung"))
         for tm in a.timings.split(","):
-            if tm in ("rw", "rwv"):      # amendment 9: rose-lite schedule walk of the t9c mode's "walk" jobs (E for rw, V for rwv)
-                mode_ = "E" if tm == "rw" else "V"
+            if tm in ("rw", "rwv", "rwx", "rwxv"):      # amendment 9 / 11: rose-lite schedule walk of the t9c mode's "walk" (planned) or
+                mode_ = "V" if tm.endswith("v") else "E"   # "walk_exec" (board-executed) jobs; E for rw / rwx, V for rwv / rwxv
+                key_ = "walk_exec" if tm.startswith("rwx") else "walk"
                 Mw = json.load(open(os.path.join(a.sched_dir, f"{a.prefix}{r}_v1.0.json")))["modes"][mode_]
-                assert "walk" in Mw, f"{a.prefix}{r} {mode_}: no walk key"
-                tim = dict(hz=float(Mw["nav_hz"]), walk=dict(sched=f"$NETFID_SCHED/{a.prefix}{r}_v1.0.json", mode=mode_, t0=0.3))
+                assert key_ in Mw, f"{a.prefix}{r} {mode_}: no {key_} key"
+                tim = dict(hz=float(Mw["nav_hz"]), walk=dict(sched=f"$NETFID_SCHED/{a.prefix}{r}_v1.0.json", mode=mode_, t0=0.3, key=key_))
                 dog = dict(loco="fast", stu_hz=float(Mw["stu_hz"]), delay=int(round(float(Mw["stu_ms"]) / 20.0)))
             elif tm == "nf":
                 tim = dict(hz=5.0, npu_ms=100.0, yolo_ms=0.565); dog = dict(loco="fast")
@@ -65,6 +66,6 @@ for v in [float(x) for x in a.speeds.split(",")]:
             out.append(dict(name=f"k1{r}_{tm}{a.mode.lower() if a.mode != 'E' and tm in ('k1',) else ''}_v{v}", plan="vip", persons="none", dog=dog, pp=1,
                             safety=dict(SAFETY, halt_m=round(h, 3), slow_m=round(2 * h, 3)), speed=v,
                             vip=dict(NETS[r], dscale="ground", **tim), vip_goal=GOAL[v],
-                            k1t=dict(table=f"{a.prefix}{r}_v1.0.json", mode=("E" if tm == "rw" else "V" if tm == "rwv" else a.mode), timing=tm)))
+                            k1t=dict(table=f"{a.prefix}{r}_v1.0.json", mode=("V" if tm in ("rwv", "rwxv") else "E" if tm in ("rw", "rwx") else a.mode), timing=tm)))
 json.dump(out, open(a.out, "w"), indent=1)
 print(len(out), "arms ->", a.out)

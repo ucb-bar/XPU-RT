@@ -500,7 +500,8 @@ if VIPA:
             if not w_: continue
             assert i not in LATM and i not in VCH, "walk arms take no npu_ms / chains"
             assert VSPEC[i]["dep_key"] is not None and VSPEC[i]["sem"] in ("lraspp", "clipseg_lr", "none"), VSPEC[i]
-            mw_ = json.load(open(os.path.expandvars(w_["sched"])))["modes"][w_["mode"]]["walk"]
+            mw_ = json.load(open(os.path.expandvars(w_["sched"])))["modes"][w_["mode"]][w_.get("key", "walk")]      # walk | walk_exec (board-executed)
+            if w_.get("key") == "walk_exec" and "jobs" not in mw_: mw_ = mw_[w_.get("exec_pick", "median")]
             roles_ = {j_["role"] for j_ in mw_["jobs"]}
             VWALK[i] = dict(mw=mw_, t0=float(w_.get("t0", 0.3)), has_post="post" in roles_, needs_seg=VSPEC[i]["sem"] != "none")
         print(f"[vipcl] schedule walk on envs {sorted(VWALK)}: " + "; ".join(f"{i}: {VSPEC[i]['walk']['mode']} epoch {VWALK[i]['mw'].get('epoch_ms')} ms, "
