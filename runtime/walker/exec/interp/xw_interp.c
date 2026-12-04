@@ -88,6 +88,9 @@ static char kind_letter(int k) { return g_pf.letter[k]; }
 #include <sys/mman.h>
 #include <sys/stat.h>
 #define MM_G 8                      /* (hw-suite K1 walkcmd) graphs per model: llm = up to 7 layer groups + head */
+#ifdef XW_INTERP_OLD_MB
+#include "xw_wmap.h"                /* llm WMAP 1: weight blobs mapped from their files, raw pages dropped after prepare */
+#endif
 #else
 #define MM_G 3
 #endif
@@ -843,7 +846,7 @@ static void run_su(mm_model *m, int u)
 #endif
 #ifdef XK_LLM
 /* ---- (hw-suite K1 walkcmd, 2026-12-04) llm model: port of the suite-ports K3 walker's (ModelBlaster 9cfaf7e3 mb_interp_mm.c)
- * model NAME llm ATTN ROWQ DIR PROMPTS.bin EMB16.bin STOP.bin KV_PREFIX NCALLS [HEAD_DIM KV_HEADS]
+ * model NAME llm ATTN ROWQ DIR PROMPTS.bin EMB16.bin STOP.bin KV_PREFIX NCALLS [HEAD_DIM KV_HEADS [WMAP]]
  *     the Qwen2.5 parser of `mb-interp llm` (DIR/g<i>, DIR/head; same files and host loop) as a walker job: one job = one
  *     command of the next utterance (cycling) = NCALLS calls (call 0 = the utterance prefill at position P, then greedy
  *     decode steps; no stop: the fixed-length command), each call = G group units + 1 head unit (a unit = the whole graph, its
@@ -852,9 +855,12 @@ static void run_su(mm_model *m, int u)
  *     prefix ids itself (ceil(P / T) calls of the groups, the mb-interp llm prefix loop) on the first prepared copy, at prepare
  *     time (before the run; the K1 plan interpreter has no `llm --kv-out`). EMB16.bin is mapped (mmap, read-only).
  *     The model's graphs are prepared only for the kinds its table entries use (one packed copy for a cluster-0-only parser).
+ *     WMAP 1 (opt-in, default 0): every graph's weight blob is re-pointed at a read-only mapping of its file after the load
+ *     (xw_wmap.h; same bytes, checked) and its raw pages are dropped once the model is prepared (and prefilled); raw readers fault
+ *     them back from the file (the form of ModelBlaster suite-ports 1200f444 --wmap). Outputs are unchanged by construction.
  *     --dump: int32 utterance index, then the NCALLS greedy tokens of the last job; MM_LLM_TRACE=1: LLMJOB lines per job. */
 typedef struct mm_llm {
-    int ng, T, S, N, d, kvd, half, V, ncalls, P, nutt, utt, pos, tok, n, kvready;
+    int ng, T, S, N, d, kvd, half, V, ncalls, P, nutt, utt, pos, tok, n, kvready, wmap, released;
     float *cos, *sin, *bias, *logits;
     const uint16_t *emb;
     int *pr;
@@ -984,10 +990,14 @@ static void llm_prefill(mm_model *m, int kind)
 static void load_llm(mm_model *m, const char *line)
 {
     char dir[512], prm[512], emb[512], stp[512], ty[16];
-    int nc = 6, hd = 128, kvh = 2;
+    int nc = 6, hd = 128, kvh = 2, wm = 0;
     mm_llm *L = m->llm = calloc(1, sizeof *L);
-    if (sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %d %d %d", m->name, ty, &m->attn, &m->rowq, dir, prm, emb,
-               stp, L->kvp, &nc, &hd, &kvh) < 9 || nc < 1 || hd < 2 || kvh < 1) { fprintf(stderr, "k3mm: bad llm line: %s\n", line); exit(2); }
+    if (sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %d %d %d %d", m->name, ty, &m->attn, &m->rowq, dir, prm, emb,
+               stp, L->kvp, &nc, &hd, &kvh, &wm) < 9 || nc < 1 || hd < 2 || kvh < 1) { fprintf(stderr, "k3mm: bad llm line: %s\n", line); exit(2); }
+    L->wmap = wm == 1;
+#ifndef XW_INTERP_OLD_MB
+    if (L->wmap) { fprintf(stderr, "k3mm: llm %s: WMAP needs the k3ir-layout plan interpreter\n", m->name); exit(2); }
+#endif
     char a[600], b[600], c[600];
     for (L->ng = 0; L->ng < MM_G - 1; L->ng++) {
         snprintf(a, sizeof a, "%s/g%d.plan", dir, L->ng);
@@ -996,10 +1006,16 @@ static void load_llm(mm_model *m, const char *line)
         fclose(f);
         snprintf(b, sizeof b, "%s/g%d.wblob", dir, L->ng); snprintf(c, sizeof c, "%s/g%d.cblob", dir, L->ng);
         mbpi_load_graph(&m->g[L->ng][0], a, b, c);
+#ifdef XW_INTERP_OLD_MB
+        if (L->wmap && xw_wmap_graph(&m->g[L->ng][0], b)) exit(2);
+#endif
     }
     if (!L->ng) { fprintf(stderr, "k3mm: llm %s: no %s/g0.plan\n", m->name, dir); exit(2); }
     snprintf(a, sizeof a, "%s/head.plan", dir); snprintf(b, sizeof b, "%s/head.wblob", dir); snprintf(c, sizeof c, "%s/head.cblob", dir);
     mbpi_load_graph(&m->g[L->ng][0], a, b, c);
+#ifdef XW_INTERP_OLD_MB
+    if (L->wmap && xw_wmap_graph(&m->g[L->ng][0], b)) exit(2);
+#endif
     m->ng = L->ng + 1;
     mbpi_graph *G0 = &m->g[0][0];
     L->half = hd / 2;
@@ -1058,6 +1074,7 @@ static void load_llm(mm_model *m, const char *line)
         for (int g = 0; g <= L->ng; g++) add_unit(m, U_LLM, g, c2 * (L->ng + 1) + g, 0);
     printf("LLMMODEL %s groups=%d T=%d S=%d N=%d d=%d kvd=%d V=%d P=%d utterances=%d calls=%d units=%d kv=%s\n", m->name, L->ng, L->T,
            L->S, L->N, L->d, L->kvd, L->V, L->P, L->nutt, nc, m->nu, L->kvp);
+    if (L->wmap) printf("LLMWMAP %s graphs=%d mapped\n", m->name, m->ng);
 }
 #endif
 static void run_vq_unit(mm_model *m, int type, int kind)
@@ -1909,6 +1926,12 @@ static void prepare_model(mm_model *m, int kind)   /* kind = the copy: 0 X100, 1
     m->prepared[kind] = 1;
 #ifdef XK_LLM
     if (m->type == MT_LLM && !m->llm->kvready) llm_prefill(m, kind);   /* KV_PREFIX '-': the prefix on this copy, before the run */
+#ifdef XW_INTERP_OLD_MB
+    if (m->type == MT_LLM && m->llm->wmap) {        /* WMAP 1: the raw weight pages (all copies share one wblob per graph) */
+        for (int i = 0; i < m->ng; i++) xw_wmap_release(&m->g[i][0]);
+        m->llm->released++;
+    }
+#endif
 #endif
     if (have_dc()) { k3_dc = dc_cli; k3_dc_ops = dc_ops_cli; }
     if (&k3_s8_pw) k3_s8_pw = s8pw_cli;
