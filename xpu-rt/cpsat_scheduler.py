@@ -376,6 +376,11 @@ def build_payload(ctx, time_limit: float = 60.0,
         if "bound_int" in info:
             model["aper_horizon"] = info["bound_int"]
         guards["aper_horizon"] = {k: v for k, v in info.items() if k != "bound_int"}
+    _hard = os.environ.get("XPURT_CPSAT_APER_HARD_MS")
+    if _hard:      # k1-optab t9 (main [D]): a HARD bound on the one-shot (aperiodic) ops' end = the epoch must fit in the table H
+        hb = int(round(float(_hard) * _SCALE))
+        model["aper_horizon"] = min(model.get("aper_horizon", hb), hb)
+        guards["aper_hard_ms"] = float(_hard)
     LAST_GUARDS.clear()
     LAST_GUARDS.update(guards)
     if guards:
