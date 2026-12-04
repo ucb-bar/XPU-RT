@@ -589,8 +589,15 @@ def rank_key(M, leaf):
     """agent-like first: fewest migrations (R3: dedicated teams), one team per network across instances, then the
     lowest planned peak load (in 0.02 steps), least hart time; then a stable name order"""
     sig = json.dumps({f"{n}{k}": M.tname(T) for (n, k), (T, _, _) in sorted(leaf["place"].items())}, sort_keys=True)
-    sig += json.dumps({f: (M.tname(F["home"]), [M.tname(x) for x in (F["mig"] or ())]) for f, F in leaf["fast"].items()})
-    return (leaf["nmig"], leaf["incons"], round(leaf["maxload"] / 0.02), round(leaf["hart_time"], 0), sig)
+    # the table as run: per fast network its home and the teams its instances actually use (an unused migration
+    # option is the same table)
+    sig += json.dumps({f: (M.tname(F["home"]), sorted({M.tname(T) for T in leaf["finst"][f].values()}))
+                       for f, F in leaf["fast"].items()})
+    sig += json.dumps({n: sorted({tuple(M.tname(T) for T in v) for v in ch.values()}) for n, ch in leaf["fill"].items()})
+    # co-run exposure (rule R9, cluster separation): measured factor excess of the fast network and the long jobs
+    risk = sum(max(0.0, v - 1.0) for v in leaf["fwin"].values()) + sum(max(0.0, v - 1.0) for v in leaf["worst"].values())
+    return (leaf["nmig"], leaf["incons"], round(risk / 0.02), round(leaf["maxload"] / 0.02), round(leaf["hart_time"], 0),
+            sig)
 
 
 # ------------------------------------------------------------------------------------------------ proposal
@@ -783,7 +790,7 @@ def heur_solve(P, step_name=""):
     # distinct structures only (the timeline can reach one structure through several orders)
     seen, uniq = set(), []
     for L in leaves:
-        k = rank_key(M, L)[3]
+        k = rank_key(M, L)[5]
         if k not in seen:
             seen.add(k)
             uniq.append(L)
