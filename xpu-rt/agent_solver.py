@@ -184,7 +184,8 @@ class Problem:
         self.op_job, self.op_group = [None] * c.n, [0] * c.n
         for i, op in enumerate(c.ops):
             jn = workload.job_names[op.job_id]
-            net = next((x for x in names if jn.startswith(x) and jn[len(x):].isdigit()), None)
+            # periodic instances are <net><k>; a non-periodic (one-shot) network's job is the network name itself
+            net = jn if jn in self.nets else next((x for x in names if jn.startswith(x) and jn[len(x):].isdigit()), None)
             if net is None:                       # a job named outside the spec's networks: its own name minus the index
                 net = jn.rstrip("0123456789") or jn
             tail = jn[len(net):]
@@ -501,12 +502,11 @@ def subsolve(P, allowed, window, time_limit=None, hint=None):
     if py is None:
         raise RuntimeError("agent solver: no interpreter with ortools (XPURT_CPSAT_PYTHON)")
     tl = float(time_limit or _env("XPURT_AGENT_SUB_S", "30"))
-    m = build_payload(P.ctx, time_limit=tl, restrict_to_nonperiodic=False,
+    m = build_payload(P.ctx, time_limit=tl, restrict_to_nonperiodic=getattr(P, "restrict_to_nonperiodic", True),
                       workers=int(_env("XPURT_AGENT_SUB_WORKERS", "4")))
     m.update(allowed=allowed, window=window, H=int(round(P.H * SCALE)), H_declared=P.H_declared,
              horizon_factor=1.5 if P.H_declared else 3.0,
              job_last=[J["ops"][-1] for J in P.jobs.values()],
-             aperiodic_last=[P.jobs[jn]["ops"][-1] for jn in P.aperiodic],
              cap_us=[int(cp * P.H * SCALE) for cp in P.cap_m] if any(len(a) > 1 for a in allowed) else None)
     if hint is not None:
         m["hint_start"] = [int(round(x * SCALE)) for x in hint]
@@ -903,13 +903,14 @@ def _step_name(spec, spec_path):
     return b
 
 
-def make_solver(kind, spec, spec_path, cpsat_time_limit=None, restrict_to_nonperiodic=False, cpsat_fn=None,
+def make_solver(kind, spec, spec_path, cpsat_time_limit=None, restrict_to_nonperiodic=True, cpsat_fn=None,
                 fallback_fn=None):
     """the `_greedy_fn(workload) -> (t, alpha)` of run_xpurt_schedule for candidate `agent` / `agent+cpsat`.
     cpsat_fn: cpsat_schedule partial (accepts warm_start); fallback_fn: the regular path when the agent finds nothing
     feasible (agent+cpsat: the `cpsat` candidate's own function; agent: greedy)."""
     def _fn(workload):
         P = Problem(workload, spec)
+        P.restrict_to_nonperiodic = bool(restrict_to_nonperiodic)     # x's makespan definition for the subsolves
         name = _step_name(spec, spec_path)
         print(f"  agent solver: {name}: {P.ctx.n} ops, {len(P.jobs)} jobs, {len(P.teams)} teams", flush=True)
         if _env("XPURT_AGENT_DRY"):           # serialise only (no LLM call): check the problem text / hash first

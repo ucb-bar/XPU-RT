@@ -724,7 +724,8 @@ def _payload(P, allowed, window, st):
     from cpsat_scheduler import build_payload
     key = id(P)
     if key not in _BASE:
-        m = build_payload(P.ctx, time_limit=60.0, restrict_to_nonperiodic=False, workers=1)
+        m = build_payload(P.ctx, time_limit=60.0, restrict_to_nonperiodic=getattr(P, "restrict_to_nonperiodic", True),
+                          workers=1)
         _BASE.clear()
         _BASE[key] = m
     m = dict(_BASE[key])
@@ -921,7 +922,7 @@ def _log_rec(rec):
         f.write(json.dumps(rec, default=str) + "\n")
 
 
-def make_solver(kind, spec, spec_path, cpsat_fn=None, fallback_fn=None):
+def make_solver(kind, spec, spec_path, cpsat_fn=None, fallback_fn=None, restrict_to_nonperiodic=True):
     """the `_greedy_fn(workload) -> (t, alpha)` of run_xpurt_schedule for `heur` / `heur+cpsat` (as agent_solver)"""
     def _fn(workload):
         name = os.path.splitext(os.path.basename(spec_path))[0]
@@ -931,6 +932,7 @@ def make_solver(kind, spec, spec_path, cpsat_fn=None, fallback_fn=None):
             with open(os.path.join(dd, name + ".pkl"), "wb") as f:
                 pickle.dump({"workload": workload, "spec": spec}, f)
         P = A.Problem(workload, spec)
+        P.restrict_to_nonperiodic = bool(restrict_to_nonperiodic)     # x's makespan definition for the subsolves
         print(f"  heur solver: {name}: {P.ctx.n} ops, {len(P.jobs)} jobs, {len(P.teams)} teams", flush=True)
         best, rec = heur_solve(P, name)
         _log_rec(rec)

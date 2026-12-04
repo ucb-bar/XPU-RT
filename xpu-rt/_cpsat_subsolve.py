@@ -5,7 +5,8 @@ plus, per operation, `allowed`: the combinations the structure proposal leaves o
 optional extra window [lo, hi]. With the combinations fixed the model is timing only: one interval per (op, allowed
 combination) on every machine of the combination, NoOverlap per machine, precedence + transfer, release.
 
-Aperiodic jobs (no max_end) add their makespan to the objective, weighted below any lateness.
+Non-periodic ops add the makespan (cmax; restrict_to_nonperiodic as in _cpsat_solve.py) as a strictly secondary
+objective.
 Deadlines are soft so an infeasible structure still yields a schedule and a measure of how far off it is: each job's
 last operation gets late_j >= end - deadline (>= 0); the objective is the summed lateness. Operations may run past the
 hyperperiod up to `horizon_factor` x H (reported as lateness). With open choices the per-machine cap (cap x H) is a hard
@@ -111,14 +112,21 @@ def main(inp, outp):
             ov = model.NewIntVar(0, horizon, f"over{j}")
             model.Add(ov >= end[j] - H)
             over.append(ov)
-    # aperiodic jobs (no deadline): their makespan, below any lateness in weight
-    ap = m.get("aperiodic_last") or []
+    obj = sum(v for _, v in late) + sum(over)
+    # Makespan as _cpsat_solve.py defines it (cmax over the non-periodic ops when restrict_to_nonperiodic, else over all
+    # ops), as a strictly secondary term, on workloads with non-periodic ops only (mixed periodic + aperiodic, or a
+    # makespan workload without a hyperperiod). On all-periodic workloads the subsolve keeps the pure lateness objective
+    # (periodic ops are bound by their windows; tables there are unchanged by this).
+    periodic = m.get("periodic") or [True] * n
     cmax = None
-    if ap:
-        cmax = model.NewIntVar(0, horizon, "cmax_ap")
-        model.AddMaxEquality(cmax, [end[j] for j in ap])
-    W = 1000 if ap else 1
-    model.Minimize(W * (sum(v for _, v in late) + sum(over)) + (cmax if cmax is not None else 0))
+    if not all(periodic) and m.get("makespan_secondary", True):
+        targets = [i for i in range(n) if not periodic[i]] if m.get("restrict_to_nonperiodic", True) else list(range(n))
+        cmax = model.NewIntVar(0, horizon, "cmax")
+        for i in targets:
+            model.Add(cmax >= end[i])
+        model.Minimize(obj * (horizon + 1) + cmax)
+    else:
+        model.Minimize(obj)
     if m.get("hint_start"):
         for i, v in enumerate(m["hint_start"]):
             if v is not None:
@@ -151,6 +159,8 @@ def main(inp, outp):
         out["end"] = [sv.Value(x) for x in end]
         out["combo"] = [next(c for c, b in lits[i].items() if b is None or sv.Value(b)) for i in range(n)]
         out["late"] = {str(j): sv.Value(v) for j, v in late if sv.Value(v) > 0}
+        if cmax is not None:
+            out["cmax"] = sv.Value(cmax)
     json.dump(out, open(outp, "w"))
     print(f"subsolve status={out['status']} wall={out['wall']}s obj={out.get('objective')}")
 
