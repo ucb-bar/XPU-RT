@@ -22,23 +22,24 @@ the checker. Everything is deterministic: same spec + same settings -> same tabl
 
 `heur` returns the best structure's table; `heur+cpsat` hands it to the regular CP-SAT path as a hint (as agent+cpsat)
 and runs the regular path where no structure passes. Sound bounds (frame-edge chain vs window, window-aware hart time vs
-8 x cap x H) skip a ladder step without solving.
+n_harts x cap x H) skip a ladder step without solving.
 
-Configuration (environment):
+Configuration (environment; every setting is deterministic: same spec + settings -> same table, on any host):
   XPURT_HEUR_K          structures subsolved at most per ladder step (default 16; 1 = the rule generator's top pick)
-  XPURT_HEUR_BATCH      parallel subsolves per batch (default 4)     XPURT_HEUR_DET  deterministic time per subsolve (5)
+  XPURT_HEUR_BATCH      subsolves run at once (default 4; the table does not depend on it, only the wall time does;
+                        threads used = BATCH x the setting's subw)
+  XPURT_HEUR_PORTFOLIO  JSON list of subsolve settings tried per structure, each {"det": deterministic time,
+                        "subw": CP-SAT subsolvers, "interleave": bool, "satp": {extra CP-SAT parameters}}; default
+                        DEFAULT_PORTFOLIO (interleaved 4-subsolver search + FIXED_SEARCH, det 5 each)
+  XPURT_HEUR_DET / _SUBW / _INTERLEAVE / _SATP   a single setting instead of the portfolio (any of them set)
+  XPURT_HEUR_REPAIR     co-run repair: best pair-late structures re-timed per round (default 4; 0 = off)
+  XPURT_HEUR_REPAIR_ROUNDS  repair rounds (default 2)
   XPURT_HEUR_LEAVES     complete structures kept from the search (default 4000)
   XPURT_HEUR_NODES      search node budget per ladder step (default 300000)
   XPURT_HEUR_FALLBACK   heur+cpsat at a step without a passing structure: cpsat (default) | none
-  XPURT_HEUR_DUMP       directory: pickle every ladder step's (workload, spec) for offline work
-  XPURT_HEUR_LOG        directory for per-step records (JSON)
   XPURT_HEUR_SLACK      window slack factor on long-job ends (default 0.01 of the window)
-  XPURT_HEUR_SUBW       CP-SAT workers per subsolve (default 1; >1 is not deterministic unless XPURT_HEUR_INTERLEAVE)
-  XPURT_HEUR_INTERLEAVE set: the SUBW-subsolver portfolio interleaved on one thread (deterministic)
-  XPURT_HEUR_REPAIR     co-run repair: best pair-late structures re-timed per round (default 4; 0 = off)
-  XPURT_HEUR_REPAIR_ROUNDS  repair rounds (default 2)
-  XPURT_HEUR_PORTFOLIO  JSON list of subsolve settings tried per structure (see settings())
-  XPURT_HEUR_SATP       JSON dict of extra CP-SAT parameters for the subsolves (e.g. {"search_branching": 5})
+  XPURT_HEUR_DUMP       directory: pickle every ladder step's (workload, spec) for offline work
+  XPURT_HEUR_LOG        directory for per-step records (steps.jsonl)
 """
 from __future__ import annotations
 
@@ -57,6 +58,10 @@ import numpy as np
 import agent_solver as A
 
 SCALE = 1000
+# default subsolve settings (K1 grid g3, 2026-12-04): the interleaved 4-subsolver search and the fixed-order search
+# (FIXED_SEARCH) each miss structures the other times correctly (V dp vs V pipe); both are deterministic
+DEFAULT_PORTFOLIO = ({"det": 5.0, "subw": 4, "interleave": True},
+                     {"det": 5.0, "subw": 1, "satp": {"search_branching": "FIXED_SEARCH"}})
 FILL_FRAC = 0.25          # filler: cheapest single-hart time <= this fraction of the window
 FEW = 4                   # long: fewer instances than this
 OVL = 0.3                 # pair_factors.OVL: a co-runner counts when it overlaps >= 30 % of the victim
@@ -119,6 +124,13 @@ class Model:
         self.preds = collections.defaultdict(list)       # to -> [(from, lag)]
         for e in P.edges:
             self.preds[e["to"]].append((e["from"], int(e.get("lag", 0) or 0)))
+        # a periodic network chained by a same-frame (lag 0) edge to another non-filler network is placed as timeline
+        # blocks too, so producer and consumer are ordered inside each frame (rule R6)
+        for to, prs in self.preds.items():
+            for fr, lag in prs:
+                if lag == 0 and to in self.nets and fr in self.nets and "filler" not in (self.nets[to]["kind"],
+                                                                                       self.nets[fr]["kind"]):
+                    self.nets[to]["kind"] = self.nets[fr]["kind"] = "long"
         self.fast = [n for n, d in self.nets.items() if d["kind"] == "fast"]
         self.fill = [n for n, d in self.nets.items() if d["kind"] == "filler"]
         self.long = [n for n, d in self.nets.items() if d["kind"] == "long"]
@@ -701,6 +713,8 @@ def settings(det=None):
     pf = _env("XPURT_HEUR_PORTFOLIO")
     if pf:
         return json.loads(pf)
+    if not any(_env(k) for k in ("XPURT_HEUR_DET", "XPURT_HEUR_SUBW", "XPURT_HEUR_INTERLEAVE", "XPURT_HEUR_SATP")):
+        return [dict(x) for x in DEFAULT_PORTFOLIO]
     return [{"det": float(det if det is not None else _env("XPURT_HEUR_DET", "5")),
              "subw": int(_env("XPURT_HEUR_SUBW", "1")), "interleave": bool(_env("XPURT_HEUR_INTERLEAVE")),
              "satp": json.loads(_env("XPURT_HEUR_SATP")) if _env("XPURT_HEUR_SATP") else None}]
