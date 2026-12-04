@@ -338,6 +338,7 @@ def main(inp, outp):
     slack_expr = {i: w_sink[i] * (max_end[i] - end[i]) for i in sinks}
 
     model.Minimize(cmax)
+    hint_snap = None            # hw-suite H12: the complete hint, as a plan (stage-split mode only uses it)
 
     # Solution hint: a schedule some cheaper method already found. CP-SAT
     # treats it as advice, not constraint — an infeasible hint costs nothing
@@ -374,6 +375,10 @@ def main(inp, outp):
         # being thrown away.
         if hinted == n:
             model.AddHint(cmax, max(he[i] for i in targets))
+            hint_snap = {"start": list(hs), "end": list(he), "dur": list(hd),
+                         "cmax": max(he[i] for i in targets),
+                         "lits": [[(None if combo_lit[i][c] is None else int(hc[i] == c)) for c in range(n_combos)]
+                                  for i in range(n)]}
         print(f"cpsat hint: {hinted}/{n} operations hinted"
               + (" + objective" if hinted == n else " (incomplete: objective not hinted)"))
 
@@ -401,9 +406,11 @@ def main(inp, outp):
         split = stage_split[0]
     x2log = stage_split is not None
 
-    def _solver(limit):
+    def _solver(limit, presolve=True):
         sv = cp_model.CpSolver()
         sv.parameters.max_time_in_seconds = max(0.5, float(limit))
+        if not presolve:        # hw-suite H12 stages 2-3: start from the kept plan instead of re-presolving
+            sv.parameters.cp_model_presolve = False
         sv.parameters.num_search_workers = int(m["workers"])
         sv.parameters.random_seed = int(m.get("random_seed", 0))
         # CPSAT_LOG=1 turns on the solver's own progress log, which states
@@ -465,6 +472,15 @@ def main(inp, outp):
         stages[-1].update(_report(snap))
     _x2line(stage=1, name="makespan", status=name, result="found" if snap is not None else "none",
             obj=(snap["cmax"] if snap is not None else "na"), wall=stages[-1]["wall"])
+    # hw-suite H12 [D]: in stage-split mode a stage-1 run that finds nothing keeps the previous plan, which is the
+    # complete warm-start hint (x's own fallback plan); the later stages start from it with cmax <= its cmax. If
+    # none of them improves it, the solve returns no schedule and run_xpurt_schedule falls back to that same hint
+    # exactly as x does. Later stages run without presolve (it took ~94 s of the 120 s on the K3 P3 n14 model).
+    from_hint = False
+    if snap is None and stage_split is not None and hint_snap is not None:
+        snap, from_hint = hint_snap, True
+        _x2line(stage=1, name="makespan", status=name, result="hint_start", obj=snap["cmax"])
+    late_presolve = stage_split is None
 
     zmin = None
     if snap is not None and mode != "makespan":
@@ -489,7 +505,7 @@ def main(inp, outp):
                 left = T_total - (time.time() - t0)
             else:
                 left = stage_split[1] * T_total - (time.time() - t2)
-            sv = _solver(left / (len(steps) - k))
+            sv = _solver(left / (len(steps) - k), presolve=late_presolve)
             ts = time.time()
             st2 = sv.Solve(model)
             rec = {"stage": f"slack_{step}", "status": sv.StatusName(st2),
@@ -541,7 +557,7 @@ def main(inp, outp):
                       if combo_lit[i][c] is not None and dur[i][c] > 0)
         _rehint(snap, [(zmin, min(_slacks(snap).values()))] if zmin is not None else [])
         model.Minimize(ct_expr)
-        sv = _solver(stage_split[2] * T_total)
+        sv = _solver(stage_split[2] * T_total, presolve=late_presolve)
         ts = time.time()
         st3 = sv.Solve(model)
         before, after = _ctime(snap), None
@@ -562,9 +578,19 @@ def main(inp, outp):
         _x2line(stage=3, name="coretime", status="SKIPPED", result="kept", reason="no stage-1 plan")
     if x2log:
         post = [r for r in stages[1:] if "result" in r]
-        _x2line(summary=1, improved=sum(r["result"] == "improved" for r in post),
-                kept=sum(r["result"] == "kept" for r in post),
-                coretime_final=(_ctime(snap) if snap is not None else "na"))
+        n_imp = sum(r["result"] == "improved" for r in post)
+        _x2line(summary=1, improved=n_imp, kept=sum(r["result"] == "kept" for r in post),
+                coretime_final=(_ctime(snap) if snap is not None else "na"), from_hint=int(from_hint))
+        if from_hint:
+            if n_imp == 0:      # nothing improved the hint: return "no schedule" -> x's hint fallback, unchanged
+                snap = None
+                out.pop("objective", None)
+            else:               # a later stage improved the hint: return that plan (labelled in the log)
+                last = [r for r in post if r["result"] == "improved"][-1]
+                out["status"] = name = last["status"]
+                out["objective"] = snap["cmax"]
+                out["best_bound"] = 0
+                out["from_hint"] = True
 
     wall = time.time() - t0
     out["wall"] = wall
