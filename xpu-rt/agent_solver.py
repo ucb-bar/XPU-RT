@@ -129,7 +129,10 @@ class Problem:
         self.ctx = c = DecoderContext(workload)
         _set_machines((spec.get("hardware") or {}).get("machines") or {"cpu_p": 4, "cpu_e": 4})
         self.n_harts = _NH
-        self.H = float(spec["hyperperiod_ms"])
+        # specs without hyperperiod_ms (e.g. the FireSim vsros_fs cells): the longest periodic span
+        self.H = float(spec.get("hyperperiod_ms") or max(
+            [float(v.get("period") or 0) * int(v.get("num_instances") or 1) for v in spec["networks"].values()]
+            + [float(getattr(workload, "hyperperiod", 0) or 0)]))
         caps = ((spec.get("hardware") or {}).get("util_cap")) or {}
         self.cap = float(_env("XPURT_AGENT_CAP", max(caps.values()) if isinstance(caps, dict) and caps else 0.91))
         self.nets = spec["networks"]
