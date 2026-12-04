@@ -533,6 +533,11 @@ def schedule_iree_networks(
             print(f"  codegen contract: {codegen_contract.contract_path()}")
     _net_ids = sorted(profiled_by_network or {}, key=len, reverse=True)
     from codegen_contract import PRICED_OUT_MS as codegen_contract_priced_out_ms
+    # hw-suite H9p-h, opt-in: XPURT_NET_KIND_FILTER="<net>:<kind>[/<widths>][;...]" keeps only those
+    # options (core kind, width) for that network's dispatches (xpu-rt/net_kind_filter.py). Unset: unchanged.
+    import net_kind_filter as _nkf
+    _kind_filter = _nkf.from_env()
+    _kind_filter_stats: dict = {}
 
     def _module_name_of(op):
         name = str(op.operation_name or "")
@@ -564,6 +569,11 @@ def schedule_iree_networks(
                     n_ops += 1
             print(f"  XPURT_SHARD_ONLY_NETS={sorted(shard_only)}: {n_ops} op(s) of "
                   f"other networks limited to single cores")
+        if _kind_filter is not None:
+            _kind_filter_stats.clear()
+            _kind_filter_stats.update(_nkf.apply(workload, networks, _kind_filter,
+                                                 codegen_contract_priced_out_ms))
+            print(f"  {_nkf.ENV}: {json.dumps(_kind_filter_stats)}")
         if contract is not None:
             st = codegen_contract.apply_to_workload(workload, _module_name_of, contract,
                                                     margin=cfg["width_margin"])
@@ -575,6 +585,11 @@ def schedule_iree_networks(
                   f"ops without a pool path excluded; width margin {cfg['width_margin']:.0%}: "
                   f"{st['margin_excluded_options']} option(s) excluded, "
                   f"{st['margin_narrowed_dispatches']} dispatch(es) given a narrower width")
+        if _kind_filter is not None:
+            _no_opt = _nkf.check_usable(workload, networks, _kind_filter, codegen_contract_priced_out_ms)
+            if _no_opt:
+                raise SystemExit(f"{_nkf.ENV}: {len(_no_opt)} dispatch(es) have no usable option left "
+                                 f"after the filter and the codegen contract, e.g. {_no_opt[:4]}")
         if _price_policy is not None:
             # Read by schedule_decoder.DecoderContext; the greedy pickers,
             # CP-SAT and the MILP do not look at it.
@@ -1360,6 +1375,13 @@ def schedule_iree_networks(
             _g["cpsat_horizon_ms"] = _ls["horizon"]
             _g["cpsat_horizon_sum_of_max_ms"] = _ls["horizon_sum_of_max"]
         _out.setdefault("metadata", {})["cpsat_guards"] = _g
+        with open(json_output_path, "w") as f:
+            json.dump(_out, f, indent=2)
+    if _kind_filter is not None:
+        # H9p-h: what the opt-in per-network kind filter removed. Absent when unset.
+        with open(json_output_path) as f:
+            _out = json.load(f)
+        _out.setdefault("metadata", {})["net_kind_filter"] = dict(_kind_filter_stats)
         with open(json_output_path, "w") as f:
             json.dump(_out, f, indent=2)
     if contract is not None:
