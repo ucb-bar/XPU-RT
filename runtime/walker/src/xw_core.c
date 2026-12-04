@@ -689,6 +689,7 @@ static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix
  * with the slip check in between. Every out-of-order run is logged (XWSLIP lines after the RESULT line). Not with
  * shedding, mode runs or inline single-walker builds. */
 typedef struct { int32_t ep, entry, skipped, nskip; int64_t t; } xw_slip;
+typedef struct { int32_t ep, entry, per; int64_t t0, t1; } xw_hold;   /* xsa-la: entry held for periodic item per */
 typedef struct {
     uint8_t *per;                       /* per node: hard periodic */
     _Atomic uint32_t *started;          /* per entry: epoch + 1 once its master started it or a slip committed it */
@@ -696,8 +697,11 @@ typedef struct {
     uint8_t *ran[XW_MAXW];              /* per walker slot: list items run in the current epoch (written under g_sa_lk) */
     xw_slip *slip[XW_MAXW];
     int nslip[XW_MAXW], capslip[XW_MAXW];
+    xw_hold *hold[XW_MAXW];
+    int nhold[XW_MAXW], caphold[XW_MAXW];
 } xw_sa_tab;
 static int g_sa;                        /* slip-ahead on (XW_SLIP_AHEAD) */
+static int g_sa_la;                     /* xsa-la lookahead hold on (XW_SLIP_LOOKAHEAD, with XW_SLIP_AHEAD) */
 static int64_t g_sa_poll_ns = 50000;
 static xw_sa_tab *g_sat;                /* per table index */
 static _Atomic uint32_t g_sa_lk;       /* 0 free, 1 held, 2 held + waiters (futex: FIFO walkers may share a CPU) */
@@ -834,6 +838,31 @@ static int sa_may_start(const xw_table *T, const xw_sa_tab *S, const xw_walker *
     }
     return 1;
 }
+/* xsa-la (under g_sa_lk): a non-periodic item N may not start in order while, on any lane of N, that lane's next periodic
+ * item P (first not-run hard periodic item of its list this epoch, a gated root) has its gate inside (now, now + N's planned
+ * duration]; returns that earliest gate (0 = no hold) and P in *per. */
+static int64_t sa_la_until(const xw_table *T, const xw_sa_tab *S, const xw_entry_desc *N, uint32_t v, int64_t base, int64_t now, int *per)
+{
+    const xw_table_desc *D = T->d;
+    if (!g_sa_la || S->per[N->node] || T->H <= 0) return 0;
+    const int64_t end = now + T->e[N->id].dur_ns;
+    int64_t until = 0;
+    for (int c = 0; c < N->ncpu; c++) {
+        const int s = sa_slot(D, N, c);
+        if (g_sa_tab[s] != T || g_sa_ev[s] != v) continue;
+        for (int q = g_sa_k[s]; q < T->nlist[s]; q++) {
+            if (S->ran[s][q]) continue;
+            const xw_entry_desc *P = &D->ent[T->list[s][q].entry];
+            if (!S->per[P->node]) continue;
+            if (P->root) {
+                const int64_t g = base + T->e[P->id].start_ns;
+                if (g > now && g <= end && (!until || g < until)) { until = g; *per = P->id; }
+            }
+            break;
+        }
+    }
+    return until;
+}
 /* the master's dispatch of one item (walk_epoch's body after the gate, without shedding) */
 static void sa_master(xw_table *T, xw_walker *me, int k, int ep, int64_t st)
 {
@@ -909,7 +938,8 @@ static void walk_epoch_sa(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int6
         const xw_entry_desc *ek = &D->ent[ik->entry];
         const xw_entry_rt *rk = &T->e[ik->entry];
         const int64_t gate = ek->root && H > 0 ? base + rk->start_ns : 0;
-        int j = -1, prewoke = 0;
+        int j = -1, prewoke = 0, la_per = -1;
+        int64_t la_until = 0, la_t0 = 0;
         const int64_t t_spin = xw_os_now_ns();
         for (;;) {
             sa_lock();
@@ -917,8 +947,10 @@ static void walk_epoch_sa(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int6
             if (act == SA_NONE) {
                 const int64_t now = xw_os_now_ns();
                 if (ik->role == 0) {
+                    la_until = 0;
                     if (sa_preds_done(T, ek, ep) && (!gate || now >= gate || atomic_load_explicit(&g_stop, memory_order_relaxed)) &&
-                        sa_may_start(T, S, me, ek, v)) {
+                        sa_may_start(T, S, me, ek, v) &&
+                        (atomic_load_explicit(&g_stop, memory_order_relaxed) || !(la_until = sa_la_until(T, S, ek, v, base, now, &la_per)))) {
                         atomic_store_explicit(&S->started[ek->id], v, memory_order_release);
                         for (int c = 1; c < ek->ncpu; c++) sa_wake(sa_slot(D, ek, c));
                         j = k;
@@ -931,7 +963,12 @@ static void walk_epoch_sa(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int6
             }
             if (act == SA_RUN) { g_sa_busy[h] = 1; g_sa_cur[h] = j; }
             sa_unlock_wake();
+            if (la_until && !la_t0) la_t0 = xw_os_now_ns();
             if (act == SA_RUN) break;
+            if (act == SA_NONE && la_until) {   /* xsa-la: hold the in-order start until P's gate */
+                sa_poll_wait(T, me, -1, ep, la_until);
+                continue;
+            }
             /* wait: the spin phase first, then poll; the last gate margin of an in-order root master is spun */
             const int64_t now = xw_os_now_ns();
             if (act == SA_NONE && ik->role == 0 && sa_preds_done(T, ek, ep) && gate && now < gate) {
@@ -962,6 +999,7 @@ static void walk_epoch_sa(xw_table *T, xw_sa_tab *S, xw_walker *me, int ep, int6
         /* run item j (j == k: in order; j > k: slipped ahead of the not-run items in [k, j)) */
         const xw_item *it = &T->list[h][j];
         const int64_t st = xw_os_now_ns();
+        if (la_t0 && S->nhold[h] < S->caphold[h]) S->hold[h][S->nhold[h]++] = (xw_hold){ep, ik->entry, la_per, la_t0, st};
         if (j != k && S->nslip[h] < S->capslip[h]) {
             int ns = 0;
             for (int q = k; q < j; q++) ns += !ran[q];
@@ -1025,9 +1063,11 @@ static void sa_setup(xw_table **tabs, int ntab, const xw_config *cfg)
             S->ran[sl] = xw_os_calloc((size_t)T->nlist[sl] + 1, 1);
             S->capslip[sl] = T->nlist[sl] * (D->epochs > 0 ? D->epochs : 1);
             S->slip[sl] = xw_os_calloc((size_t)S->capslip[sl] + 1, sizeof(xw_slip));
+            S->caphold[sl] = S->capslip[sl];
+            S->hold[sl] = xw_os_calloc((size_t)S->caphold[sl] + 1, sizeof(xw_hold));
         }
-        printf("SLIPAHEAD table=%s on periodic_nodes=%d (%s%s) poll_us=%lld\n", D->path, np, names, nl && *nl ? "; XW_SLIP_NODES" : "",
-               (long long)(g_sa_poll_ns / 1000));
+        printf("SLIPAHEAD table=%s on periodic_nodes=%d (%s%s) poll_us=%lld lookahead=%d\n", D->path, np, names, nl && *nl ? "; XW_SLIP_NODES" : "",
+               (long long)(g_sa_poll_ns / 1000), g_sa_la);
     }
     for (int s = 0; s < XW_MAXW; s++) { g_sa_tab[s] = NULL; g_sa_ev[s] = 0; g_sa_k[s] = 0; g_sa_busy[s] = 0; }
     (void)cfg;
@@ -1046,6 +1086,19 @@ static void sa_report(const xw_table *T, int t)
             tot++;
         }
     printf("SLIPSUM table=%s lane_slips=%ld\n", D->path, tot);
+    if (!g_sa_la) return;
+    long nh = 0;
+    double hms = 0;
+    for (int h = 0; h < XW_MAXW; h++)
+        for (int i = 0; i < S->nhold[h]; i++) {
+            const xw_hold *x = &S->hold[h][i];
+            const xw_entry_desc *e = &D->ent[x->entry];
+            printf("XWHOLD %d,%d,%d,%d,%s,%d,%s,%lld,%lld,%lld\n", t, h, x->ep, x->entry, D->nodes[e->node].name, x->per,
+                   x->per >= 0 ? D->nodes[D->ent[x->per].node].name : "-", (long long)x->t0, (long long)x->t1, (long long)T->t0);
+            nh++;
+            hms += (double)(x->t1 - x->t0) / 1e6;
+        }
+    printf("SLIPHOLD table=%s holds=%ld held_ms=%.3f\n", D->path, nh, hms);
 }
 
 static void walk(xw_table *T, xw_walker *me)
@@ -1245,6 +1298,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
         else {
             g_sa = 1;
             if (getenv("XW_SLIP_POLL_US") && atoi(getenv("XW_SLIP_POLL_US")) > 0) g_sa_poll_ns = 1000LL * atoi(getenv("XW_SLIP_POLL_US"));
+            g_sa_la = getenv("XW_SLIP_LOOKAHEAD") && atoi(getenv("XW_SLIP_LOOKAHEAD")) > 0;
             sa_setup(tabs, ntab, cfg);
         }
     }
