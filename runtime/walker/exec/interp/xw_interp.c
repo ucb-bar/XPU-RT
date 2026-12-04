@@ -2072,6 +2072,8 @@ void mbpi_team_parallel(void *t, int64_t n, int64_t grain, mbpi_range_fn fn, voi
     xw_team_parallel((xw_team *)t, n, grain, (xw_range_fn)fn, ctx);
 }
 int mbpi_team_static(void) { return xw_team_static(); }
+int xw_team_contig(void);
+int k3mm_team_contig(void) { return xw_team_contig(); }   /* (k1-vipl) plan interpreter k3_pool_contig() */
 
 /* ---- hooks: --kinds, /proc/stat snapshots, traces ----------------------------------------------------------------- */
 static const char *g_kinds = "", *g_out = "mm";

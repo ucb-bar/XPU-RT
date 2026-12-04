@@ -122,6 +122,10 @@ struct xw_team {
     _Alignas(64) _Atomic uint32_t gen;      /* fork generation (futex word of helpers between forks) */
     _Atomic int nsleep_gen;
     int64_t n, grain;
+    int stat;                               /* this fork's split: 1 static contiguous, 0 dynamic */
+    /* team_dyn 4 (k1-vipl): contiguous slices with stealing (worker w owns [n w / nw, n (w + 1) / nw), claims grain units from
+     * its front, then from the other slices' fronts) */
+    struct { _Alignas(64) _Atomic int64_t next; int64_t end; } sl[XW_MAXW];
     xw_range_fn fn;
     void *ctx;
     _Alignas(64) _Atomic int64_t next;      /* team_dyn: next unclaimed unit of the current fork */
@@ -153,14 +157,27 @@ static XW_TLS xw_team *t_team;              /* current team (solo outside team e
 
 int xw_team_size(const xw_team *T) { return T->nw; }
 int xw_team_hart(const xw_team *T, int w) { return w >= 0 && w < T->nw ? T->harts[w] : -1; }
-int xw_team_static(void) { return !G->team_dyn; }
+int xw_team_static(void) { return !G->team_dyn || G->team_dyn == 3; }   /* 3: forks of n == width are static (below) */
 xw_team *xw_cur_team(void) { return t_team; }
+int xw_team_contig(void) { return !G->team_dyn || G->team_dyn == 4; }   /* forks hand out contiguous slices (static, stealing) */
 
+static void team_steal_run(xw_team *T, int wid)
+{
+    for (int k = 0; k < T->nw; k++) {
+        const int v = (wid + k) % T->nw;
+        for (;;) {
+            const int64_t u = atomic_fetch_add_explicit(&T->sl[v].next, T->grain, memory_order_relaxed);
+            if (u >= T->sl[v].end) break;
+            T->fn(T->ctx, u, u + T->grain < T->sl[v].end ? u + T->grain : T->sl[v].end, wid);
+        }
+    }
+}
 static void team_dyn_run(xw_team *T, int wid)
 {
+    if (G->team_dyn == 4) { team_steal_run(T, wid); return; }
     /* team_dyn 1: chunks of max(grain, n / 4nw); team_dyn 2 (k1-vipl): chunks of exactly grain, as the plan interpreter's own
      * dynamic pool (--pool 0) claims them */
-    const int64_t n = T->n, ch = G->team_dyn == 2 ? T->grain :
+    const int64_t n = T->n, ch = G->team_dyn >= 2 ? T->grain :
                                  T->grain > n / (4 * T->nw) ? T->grain : (n / (4 * T->nw) > 0 ? n / (4 * T->nw) : 1);
     for (;;) {
         const int64_t i0 = atomic_fetch_add_explicit(&T->next, ch, memory_order_relaxed);
@@ -181,12 +198,16 @@ void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void
     T->grain = grain;
     T->fn = fn;
     T->ctx = ctx;
+    T->stat = !G->team_dyn || (G->team_dyn == 3 && n == T->nw);   /* 3 (k1-vipl hybrid): one unit per worker when n == width;
+                                                                     published to the helpers by the gen increment below */
     atomic_store_explicit(&T->ndone, 0, memory_order_relaxed);
     atomic_store_explicit(&T->next, 0, memory_order_relaxed);
+    if (G->team_dyn == 4)
+        for (int w = 0; w < T->nw; w++) { atomic_store_explicit(&T->sl[w].next, n * w / T->nw, memory_order_relaxed); T->sl[w].end = n * (w + 1) / T->nw; }
     atomic_fetch_add_explicit(&T->gen, 1, memory_order_seq_cst);
     if (atomic_load_explicit(&T->nsleep_gen, memory_order_seq_cst) > 0) { xw_os_wake32(&T->gen); tc->wakes++; }
     tc->forks++;
-    if (G->team_dyn) team_dyn_run(T, 0);
+    if (!T->stat) team_dyn_run(T, 0);
     else {
         const int64_t u1 = n / T->nw;
         if (u1 > 0) fn(ctx, 0, u1, 0);
@@ -238,7 +259,7 @@ static int team_serve(xw_team *T, int wid, uint32_t tok)
         seen = g;
         if (atomic_load_explicit(&T->close, memory_order_acquire) == tok) { team_leave(T); return 0; }
         const int64_t n = T->n, nw = T->nw;
-        if (G->team_dyn) team_dyn_run(T, wid);
+        if (!T->stat) team_dyn_run(T, wid);
         else {
             const int64_t u0 = n * wid / nw, u1 = n * (wid + 1) / nw;
             if (u1 > u0) T->fn(T->ctx, u0, u1, wid);
