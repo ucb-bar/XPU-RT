@@ -408,6 +408,8 @@ if VIPA:
         elif sp_["sem"] == "lraspp": VSPEC[i]["sem_key"] = ("lraspp", sp_.get("seg_arch", "small"), sp_["seg_ckpt"], tuple(sp_.get("seg_hw", (180, 320))))      # k1-lightrung2 segmenter
         else: VSPEC[i]["sem_key"] = None
         VSPEC[i]["dep_key"] = (sp_["depth"], tuple(sp_["dhw"])) if sp_["depth"] in ("dav2", "dav2_fp32") else None
+        if sp_["depth"] == "fd128":      # k1-lightrung3: FastDepth-128 (k1-newnets NNDepth, CASE_NNDEPTH_DIR; weights vip.fd_ckpt | CASE_FD_CKPT)
+            VSPEC[i]["dep_key"] = ("fd128", tuple(sp_["dhw"]), sp_.get("fd_ckpt") or os.environ.get("CASE_FD_CKPT", "/scratch2/dima/k1_newnets/ckpt/fd128_g2.pt"))
         sk_, dk_ = VSPEC[i]["sem_key"], VSPEC[i]["dep_key"]
         if BRD is not None:
             assert sk_ is None or sk_[0] == "clipseg", "board runs CLIPSeg only"
@@ -417,6 +419,9 @@ if VIPA:
         if sk_ is not None and sk_ not in VSEG and sk_[0] == "lraspp":
             import vip_light as VLs; VSEG[sk_] = VLs.LRSeg(ndev, sk_[1], sk_[2], sk_[3])
         if sk_ is not None and sk_ not in VSEG: VSEG[sk_] = VP.ClipSegMulti(ndev, sk_[1]) if sk_[0] == "clipseg" else VR.ClipSegLR(ndev, sk_[2], sk_[1]) if sk_[0] == "clipseg_lr" else VP.SegformerCS(ndev)
+        if dk_ is not None and dk_ not in VDEP and dk_[0] == "fd128":
+            sys.path.insert(0, os.environ.get("CASE_NNDEPTH_DIR", "/scratch2/dima/k1_newnets/code")); import vip_depth_rungs as VDR
+            VDEP[dk_] = VDR.NNDepth(ndev, "fastdepth128", dk_[2], hw=dk_[1])
         if dk_ is not None and dk_ not in VDEP: VDEP[dk_] = VR.DAV2F(ndev, hw=dk_[1]) if dk_[0] == "dav2_fp32" else VP.DAV2(ndev, hw=dk_[1])
     VIP_EVERY = {i: max(1, int(round(1.0 / float(VSPEC[i]["hz"]) / args.sim_dt))) for i in VIP_IDX}
     vip_path = {i: None for i in VIP_IDX}; vip_cmd = {i: (0.0, 0.0) for i in VIP_IDX}
