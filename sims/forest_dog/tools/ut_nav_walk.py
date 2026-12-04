@@ -15,7 +15,10 @@ import rose_walk as RW, nav_walk as NW
 DT, T0, DUR = 0.005, 0.3, 3.0
 step_of = lambda x: round(math.ceil(round((x - T0) / DT, 9)) * DT + T0, 9)     # first physics step at or after x (walk anchored at T0)
 for spec_f, E in zip(sys.argv[1::2], map(float, sys.argv[2::2])):
-    w = RW.jobs_from_spec(json.load(open(spec_f)), E, 1000.0)
+    if ":" in spec_f:      # SCHED.json:MODE -> the mode's "walk" entry (k1-optab t9c), EPOCH_MS ignored
+        f_, m_ = spec_f.split(":"); w = json.load(open(f_))["modes"][m_]["walk"]; E = float(w["epoch_ms"])
+    else:
+        w = RW.jobs_from_spec(json.load(open(spec_f)), E, 1000.0)
     nav = [j for j in w["jobs"] if j["role"] in NW.NavWalk.NAV_ROLES]
     has_post = any(j["role"] == "post" for j in nav); needs_seg = any(j["role"] == "seg" for j in nav)
     log = []; clock = {"t": T0}
