@@ -28,6 +28,14 @@ def main(inp, outp):
     guard = float(m.get("guard", 1.0))
     horizon = int(-(-horizon * max(1.0, guard) // 1))
     horizon = max(horizon, max((v for v in max_end if v >= 0), default=0)) + 1
+    # XPURT_CPSAT_APER_HORIZON (computed in cpsat_scheduler.build_payload): a
+    # bound every aperiodic end fits under in some feasible schedule, in place
+    # of the sum of every op's largest duration. Periodic ops keep max_end.
+    horizon_sum_of_max = horizon
+    if m.get("aper_horizon") is not None:
+        horizon = max(int(m["aper_horizon"]), max((v for v in max_end if v >= 0), default=0)) + 1
+        print(f"cpsat horizon: aper_horizon bound {horizon - 1} (sum-of-max was {horizon_sum_of_max - 1}); "
+              f"guards={json.dumps(m.get('guards', {}))}")
 
     # ------------------------------------------------------------------
     # Redundant bounds.
@@ -472,6 +480,9 @@ def main(inp, outp):
     stages = [{"stage": "makespan", "status": name, "wall": round(time.time() - t0, 3)}]
     out = {"status": name, "objective_mode": mode}
     snap = None
+    if m.get("aper_horizon") is not None:
+        out["horizon"] = horizon - 1
+        out["horizon_sum_of_max"] = horizon_sum_of_max - 1
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         snap = _snapshot(solver)
         out["objective"] = solver.ObjectiveValue()
