@@ -11,6 +11,8 @@ import os
 import json
 import argparse
 import functools
+import time as _time_mod
+_PROC_T0 = _time_mod.time()
 import numpy as np
 
 # Add the in-tree xpu-rt directory to sys.path BEFORE site-packages so
@@ -851,21 +853,73 @@ def schedule_iree_networks(
                 if _ws == "best":
                     from schedule_decoder import DecoderContext as _DC, evaluate as _ev
 
+                    # XPURT_SOLVE_DEADLINE_S=<s> (opt-in; unset = unchanged): a wall budget for
+                    # the whole warm-best solve, counted from process start, kept below the
+                    # caller's external wall (e.g. `timeout 3600` -> 3300). The hint pickers
+                    # run under a per-picker alarm for what is left of
+                    # XPURT_CPSAT_HINT_SHARE (default 0.6) of the budget, the CP-SAT limit is
+                    # cut to what remains minus XPURT_SOLVE_DEADLINE_MARGIN_S (default 120 s,
+                    # for the payload build and the write-out), and if nothing remains CP-SAT
+                    # is skipped and the hint is returned (needs XPURT_CPSAT_FALLBACK=hint).
+                    # Without it, a 75k-op workload spends > 1 h in the O(n^2) pickers and the
+                    # external wall kills the process before CP-SAT or the hint fallback runs.
+                    _dl = float(os.environ.get("XPURT_SOLVE_DEADLINE_S", "0") or 0)
+                    _dl_margin = float(os.environ.get("XPURT_SOLVE_DEADLINE_MARGIN_S", "120"))
+                    _dl_share = float(os.environ.get("XPURT_CPSAT_HINT_SHARE", "0.6"))
+
+                    def _elapsed():
+                        import time as _t
+                        try:
+                            import psutil as _ps
+                            return _t.time() - _ps.Process().create_time()
+                        except Exception:
+                            return _t.time() - _PROC_T0
+
+                    class _PickerBudget(Exception):
+                        pass
+
                     def _best(w):
+                        import signal as _sig
                         c = _DC(w); cands = []
                         for f in (greedy_schedule, greedy_periodic_schedule, greedy_reserved_schedule,
                                   decomposed_schedule, heft_schedule, heft_edf_schedule):
+                            _left = (_dl * _dl_share - _elapsed()) if _dl else None
+                            if _left is not None and _left <= 1.0:
+                                print(f"  warm-best: hint budget spent, skipping {getattr(f, '__name__', f)}", flush=True)
+                                continue
+                            if _left is not None:
+                                def _ring(*_a):
+                                    raise _PickerBudget()
+                                _sig.signal(_sig.SIGALRM, _ring); _sig.alarm(max(1, int(_left)))
                             try:
                                 t_, al_ = f(w)
                                 o, ms, _ = _ev(c, t_, al_, True)
                                 cands.append(((1 if ms > 0 else 0, ms, o), (t_, al_)))
+                                print(f"  warm-best: {getattr(f, '__name__', f)} objective={o:.4f} misses={ms} "
+                                      f"(elapsed {_elapsed():.0f} s)", flush=True)
+                            except _PickerBudget:
+                                print(f"  warm-best: {getattr(f, '__name__', f)} stopped at the hint budget", flush=True)
+                                continue
                             except Exception:
                                 continue
+                            finally:
+                                if _left is not None:
+                                    _sig.alarm(0)
                         cands.sort(key=lambda x: x[0])
                         return cands[0][1] if cands else None
 
                     def _greedy_fn(_w, _cp=_cp):
                         _h = _best(_w)
+                        if _dl:
+                            _rem = _dl - _elapsed() - _dl_margin
+                            if _rem < 5.0:
+                                if _h is None:
+                                    raise RuntimeError("XPURT_SOLVE_DEADLINE_S: no time left and no hint")
+                                print(f"  cpsat skipped: deadline leaves {_rem:.0f} s; returning the hint", flush=True)
+                                return _h
+                            _tl = min(float(cfg["cpsat_time_limit"]), _rem)
+                            print(f"  cpsat time limit {_tl:.0f} s (deadline {_dl:.0f} s, elapsed {_elapsed():.0f} s)", flush=True)
+                            _cp = functools.partial(_cp, time_limit=_tl)
                         try:
                             return _cp(_w, warm_start=_h)
                         except RuntimeError as _e:
