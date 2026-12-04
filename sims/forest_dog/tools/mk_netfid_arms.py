@@ -36,6 +36,9 @@ ARMS = {
     # amendment 5: Lite-Mono 96x160 (k1-newnets sim fine-tune, final iteration), litemono_src + timm stand-in in $NETFID_NETS
     "lm": dict(sem="clipseg_lr", depth="nn_litemono", dhw=[96, 160], dckpt="lm.pt", seg_size=160, prompts="p4"),
 }
+# amendment 6 (board numerics): the same arm with ViPlanner (full or lite) through the exact q8 emulator (vipl_q8emu.py)
+for _b in ("d266", "vlite", "k1f"):
+    ARMS[_b + "q8"] = dict(ARMS[_b], backend="q8")
 SAFETY = dict(det="yolov8n@320", conf=0.25, corridor_m=0.45, hold_s=0.5)
 GOAL = {1.0: 5.0, 1.5: 5.0, 2.0: 6.0, 2.5: 7.0}
 
