@@ -112,12 +112,15 @@ def _integerize(ctx, t, alpha, dur_int) -> tuple[list[int], list[int]] | None:
 
 
 def _penalty_options(ctx) -> list[list[int]]:
-    """Per op, the combinations priced by profile_loader's unsupported-option
-    idiom: best_real + min(COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT * best_real),
+    """Per op, the combinations priced as unsupported. First idiom, profile_loader's: best_real + min(COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT * best_real),
     where best_real is the op's cheapest option. Matched exactly (relative
     1e-9), so a real but slow option (a 1.1 s fp16 conv on Gemmini against a
     17.7 ms rvv one) is never mistaken for a penalty."""
     from profile_loader import COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT
+    # Second idiom: the hw-suite kits (k1kit / vqkit / calibrate_h9 / calibrate_h14 fix_sentinels) write an
+    # unsupported option as a finite max(10 x H, 10 s). Any option at or above XPURT_DROP_PENALTY_MIN_MS
+    # (default 10000 ms) that is not the op's cheapest counts as penalty-priced too.
+    big = float(os.environ.get("XPURT_DROP_PENALTY_MIN_MS", "10000"))
     out = []
     for i in range(ctx.n):
         row = ctx.dur[i]
@@ -127,8 +130,8 @@ def _penalty_options(ctx) -> list[list[int]]:
         best = min(fin)
         pen = best + min(COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT * (best or 1.0))
         out.append([c for c in range(ctx.n_combos)
-                    if np.isfinite(row[c]) and abs(float(row[c]) - pen) <= 1e-9 * max(1.0, pen)
-                    and float(row[c]) > best])
+                    if np.isfinite(row[c]) and float(row[c]) > best
+                    and (abs(float(row[c]) - pen) <= 1e-9 * max(1.0, pen) or float(row[c]) >= big)])
     return out
 
 
