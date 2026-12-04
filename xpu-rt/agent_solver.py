@@ -10,7 +10,8 @@ client vendored). Per solver call (one fidelity-ladder step of schedule_with_uti
      windows (phases); or give_up;
   3. XPU-RT validates it, runs the structure-fixed CP-SAT subsolve (_cpsat_subsolve.py: exact timings, soft deadlines
      so an infeasible structure still reports how late), the checker (overlap, windows, group order, frame edges,
-     per-hart cap, planned misses) and a naive time-triggered walker replay with a uniform overrun (informative);
+     per-hart cap, planned misses), a naive time-triggered walker replay with a uniform overrun (informative) and,
+     with XPURT_PAIR_FACTORS, k1-gran's measured pairwise co-run replay (pair_factors.check: part of feasibility);
   4. a compact result goes back in the next call: score, violations, per-hart busy time, a short Gantt summary.
 
 The best checker-passing table is kept; the loop stops on a feasible table, the round cap, the $ budget, `give_up`, or
@@ -26,7 +27,8 @@ Configuration (environment; run_xpurt_schedule.py sets these from its --agent-* 
   XPURT_AGENT_STEP_USD  stop a step once its calls cost this much (default: no per-step cap)
   XPURT_AGENT_SUB_S     subsolve time limit in s (default 30)         XPURT_AGENT_SUB_WORKERS (default 4)
   XPURT_AGENT_CAP       per-hart cap (default: the spec's hardware.util_cap, else 0.91)
-  XPURT_AGENT_NO_CACHE  1 = ignore cached responses
+  XPURT_AGENT_NO_CACHE  1 = ignore cached responses   XPURT_AGENT_REP  replicate tag (independent run, own cache)
+  XPURT_PAIR_FACTORS    k1-gran pairwise co-run factor table: its replay (pair_factors.check) becomes part of feasibility
 Reproducibility: responses are cached per (problem hash, model, prompt hash) and round; a rerun replays them.
 """
 from __future__ import annotations
@@ -480,7 +482,19 @@ def check(P, t, combo):
            "late_ms": sum(x for _, x in late), "util": util, "over_ms": over, "planned_misses": nm,
            "max_util": max(util.values()), "n_dispatches": len(D)}
     out["replay"] = walker_replay(P, t, combo)           # informative only (not part of the score)
+    if _env("XPURT_PAIR_FACTORS"):
+        # k1-gran Q623 (opt-in): the measured pairwise co-run factors are an acceptance rule in the util-cap ladder
+        # (run_xpurt_schedule.schedule_with_util_cap), so they are part of feasibility and of the score here as well
+        import pair_factors
+        pr = pair_factors.check(D, P.spec, pair_factors.load(), cap=P.cap,
+                                stu_margin_ms=float(_env("XPURT_PAIR_STU_MARGIN_MS", "3")))
+        pl = [(x["job"], x["end"] - (x["deadline"] - x["margin"]), x["factor"], x["pairs"]) for x in pr["late"]]
+        out["pair"] = {"ok": pr["ok"], "n_late": pr["n_late"], "late": pl, "late_ms": sum(max(0.0, d) for _, d, _, _ in pl),
+                       "span_ms": pr["span_ms"]}
+        out["ok"] = out["ok"] and pr["ok"]
     out["score"] = out["late_ms"] + 10.0 * sum(over.values()) + 100.0 * len(viol)
+    if "pair" in out:
+        out["score"] += out["pair"]["late_ms"] + 1.0 * out["pair"]["n_late"] + max(0.0, out["pair"]["span_ms"] - P.H)
     return out
 
 
@@ -520,7 +534,8 @@ def gantt_text(P, t, combo, min_ms=15.0, gap_ms=60.0):
 
 def feedback(P, rnd, prop, errs, warns, sub, chk, gtxt):
     L = [f"ROUND {rnd}: " + ("FEASIBLE (checker passes)" if chk and chk["ok"] else "NOT FEASIBLE")
-         + (f", score {chk['score']:.1f} (0 = feasible; summed lateness ms + 10 x cap excess ms + 100 x other violations)"
+         + (f", score {chk['score']:.1f} (0 = feasible; summed lateness ms + 10 x cap excess ms + 100 x other violations"
+            + (" + co-run replay lateness ms + 1 per co-run-late job)" if "pair" in chk else ")")
             if chk else "")]
     if errs:
         L.append("VALIDATION ERRORS: " + " | ".join(errs))
@@ -538,6 +553,16 @@ def feedback(P, rnd, prop, errs, warns, sub, chk, gtxt):
                  + " ".join(f"h{h}:{u * P.H:.0f}" + ("(OVER)" if h in chk["over_ms"] else "") for h, u in chk["util"].items()))
         if chk["violations"]:
             L.append(f"other violations {len(chk['violations'])}: " + " | ".join(chk["violations"][:8]))
+        if "pair" in chk:
+            pc = chk["pair"]
+            per = collections.Counter(P.jobs[j]["net"] for j, *_ in pc["late"])
+            L.append(f"MEASURED CO-RUN REPLAY (acceptance rule: every job re-timed by the walker with its measured p50 "
+                     f"pairwise co-run factor, its own end checked at p95; the student must end "
+                     f"{_env('XPURT_PAIR_STU_MARGIN_MS', '3')} ms before its deadline): "
+                     + ("ok" if pc["ok"] else f"{pc['n_late']} late ({', '.join(f'{n} x{v}' for n, v in per.items())}), "
+                        f"summed {pc['late_ms']:.1f} ms, span {pc['span_ms']:.0f} ms; worst: "
+                        + ", ".join(f"{j} +{d:.1f} (x{f:.2f}, same-cluster co-runners {'+'.join(pp[0]) if pp else '-'})"
+                                    for j, d, f, pp in sorted(pc["late"], key=lambda x: -x[1])[:10])))
         rp = chk["replay"]
         L.append(f"naive walker replay (every duration x {rp['overrun']:g}, time-triggered, in plan order): "
                  f"{rp['n_late']} late jobs {rp['late_nets']}, worst +{rp['worst_ms']} ms (informative, not scored)")
@@ -595,6 +620,8 @@ def agent_solve(P, step_name):
     tmpl = _template()
     model = _env("XPURT_AGENT_MODEL", "opus")
     key = _sha(problem_txt) + "-" + _sha(model) + "-" + _sha(tmpl)
+    if _env("XPURT_AGENT_REP"):                 # replicate tag: an independent run (own cache) of the same solve
+        key += "-rep" + re.sub(r"[^A-Za-z0-9]", "", _env("XPURT_AGENT_REP"))
     cache = os.path.join(_runs_dir(), "cache", key)
     os.makedirs(cache, exist_ok=True)
     sdir = os.path.join(rec["dir"], re.sub(r"[^A-Za-z0-9_.-]+", "_", step_name)[:60] + "_" + key[:8])
