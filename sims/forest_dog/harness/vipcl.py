@@ -140,6 +140,9 @@ ap.add_argument("--board_delay", type=int, default=1, help="1: apply each plan /
                 "time in sim time: seg, depth and YOLO run concurrently on the board, then the planner; 0: zero delay as on the GPU")
 ap.add_argument("--vip_semfilter", default="vip:*", help="camera semantic_filter")
 ap.add_argument("--vip_inst", type=int, default=0, help="1: render instance_id_segmentation_fast (GT classes from prim paths)")
+ap.add_argument("--dyn", default="", help="forest-dynamic (vip_dyn.py): JSON spec or @file of dynamic obstacles (non-yielding "
+                "crossing pedestrians, rolling balls); empty = none")
+ap.add_argument("--dyn_seed", type=int, default=-1, help="dynamic-obstacle draw seed (default: 7000 + trail_seed * 10 + rep0)")
 ap.add_argument("--vip_probe", default=None, help="debug: dump semantic ids + idToLabels of env 0 at t 0.3 to this npz")
 AppLauncher.add_app_launcher_args(ap)
 args = ap.parse_args()
@@ -168,6 +171,7 @@ N = len(ARMS) * R
 V = args.speed
 dev = "cpu"; ndev = "cuda:0"
 arm_of = [ARMS[i // R] for i in range(N)]
+VARM = torch.tensor([float(a_.get("speed", args.speed)) for a_ in arm_of])      # hard-smoke: per-env nominal speed (arm key "speed")
 rep_of = [args.rep0 + i % R for i in range(N)]
 
 V2 = args.env == "forest_ground_v2"
@@ -206,11 +210,24 @@ W = torch.tensor(poly, device=dev, dtype=torch.float32)
 seg = W[1:] - W[:-1]; seglen = seg.norm(dim=1)
 cum = torch.cat([torch.zeros(1, device=dev), seglen.cumsum(0)]); total = float(cum[-1])
 PS = None
+DYN = None
 if V2:
     from fg2 import people_v2 as PV, raster_v2 as RV, isaac_people as IPV
     PFIELD = RV.Field(RV.raster(LAY2, "person"))
     people = PV.place_people_v2(list(sinfo.polyline), 1000 + args.trail_seed, V, PFIELD) if args.people else []
-    PS = PV.PeopleSim(people, N, PFIELD) if people else None
+    DYN = None
+    if args.dyn:      # forest-dynamic: non-yielding crossing pedestrians + rolling balls, per-env progress triggers
+        import vip_dyn as VD
+        _dsp = json.load(open(args.dyn[1:])) if args.dyn.startswith("@") else json.loads(args.dyn)
+        _dsp.setdefault("goal_len", args.goal_len)
+        _dseed = args.dyn_seed if args.dyn_seed >= 0 else 7000 + args.trail_seed * 10 + args.rep0
+        DYN_AG, DYN_S = VD.place_dynamic(list(sinfo.polyline), _dseed, PFIELD, _dsp)
+        people = people + [a_.person for a_ in DYN_AG if a_.kind == "pcross"]
+        PS = VD.DynPeopleSim(people, N, PFIELD) if people else None
+        DYN = VD.Dyn(DYN_AG, DYN_S, N, people, PS, VARM.numpy(), sinfo.ground_z)
+        print("[dyn] seed", _dseed, "agents", json.dumps(DYN.describe()), flush=True)
+    else:
+        PS = PV.PeopleSim(people, N, PFIELD) if people else None
     PT = IPV.PTv2(PS, dev) if PS is not None else PPL.PeopleTorch([], dev)
     IPV.install_oracle_points(AV)
 else:
@@ -354,10 +371,13 @@ fall_cnt = torch.zeros(N, device=dev)
 
 if V2:
     renderer = IPV.PeopleRendererV2(people, [f"/World/envs/env_{i}" for i in range(N)], sinfo.ground_z, PS) if PS is not None else None
+    if DYN is not None:
+        DYN.build_render(stage, [f"/World/envs/env_{i}" for i in range(N)])
 else:
     renderer = PPL.PeopleRenderer(people, [f"/World/envs/env_{i}" for i in range(N)], ground_fn=sinfo.ground_z) if people else None
 VIPLOG = {}
 GATE = None      # XPU-RT forest_dog: YOLO person safety layer (vip_safety.py), arms with a "safety" key
+AWG = None; AW_IDX = []; AW_TTC = []; AW_OBS = []
 if VIPA:
     assert V2, "vip arms need --env forest_ground_v2"
     sys.path.insert(0, os.environ.get("VIP_CODE", os.path.dirname(os.path.abspath(__file__))))
@@ -370,6 +390,8 @@ if VIPA:
     assert all(arm_of[i].get("persons") == "none" for i in VIP_IDX)
     VIPM = VM.VIP(args.vip_model, ndev)
     FOL = VF.Follower(N, maxSpeed=V, lookAheadDistance=args.vip_look)
+    for i in range(N):
+        if "speed" in arm_of[i]: FOL.vmax[i] = float(arm_of[i]["speed"])      # hard-smoke: per-arm nominal speed
     VSPEC = {i: dict(dict(sem="gt", depth="gt", prompts="p1", dhw=[252, 448], hz=args.vip_hz), **arm_of[i].get("vip", {})) for i in VIP_IDX}
     VSEG, VDEP = {}, {}
     BRD = None
@@ -405,6 +427,21 @@ if VIPA:
                 w_, sz_ = d_.split("@")
                 GATE.dets[d_] = VB.BoardDetector(BRD, os.environ.get("YOLO_WEIGHTS", "yolov8n.pt") if w_ == "yolov8n" else w_, sz_)
         print(f"[vipcl] safety layer on envs {SAFE_IDX}", flush=True)
+    AWG = None      # forest-dyn-aware (vip_aware.py): tracker / TTC gate and obstacle-aware follower, arms with an "aware" key
+    AW_IDX = [i for i in VIP_IDX if "aware" in arm_of[i]]
+    if AW_IDX:
+        import vip_aware as VAW, vip_safety as VSF
+        _awdets = dict(GATE.dets) if GATE is not None else {}
+        for i in AW_IDX:
+            _d = dict(VAW.DEF, **arm_of[i]["aware"])["det"]
+            if dict(VAW.DEF, **arm_of[i]["aware"])["gate"] == "ttc" and _d not in _awdets:
+                _awdets[_d] = VSF.Detector(_d, ndev)
+        AWG = VAW.Aware(AW_IDX, {i: arm_of[i]["aware"] for i in AW_IDX}, _awdets, {i: float(arm_of[i].get("speed", args.speed)) for i in AW_IDX})
+        AW_TTC = [i for i in AW_IDX if AWG.spec[i]["gate"] == "ttc"]; AW_OBS = [i for i in AW_IDX if AWG.spec[i]["follow"] == "obs"]
+        assert not (set(AW_TTC) & set(SAFE_IDX)), "an aware ttc arm replaces the corridor gate: no safety key"
+        DET_EVERY = {i: max(1, int(round(1.0 / float(AWG.spec[i]["det_hz"]) / args.sim_dt))) for i in AW_TTC}
+        _AWHALF = math.radians(44.5); _AWDEP = {}
+        print(f"[vipcl] aware layers: ttc {AW_TTC} obs {AW_OBS} det every {DET_EVERY}", flush=True)
     # board in the loop: per env, results waiting for their release time (sim s): ("plan", path) / ("gate", fn)
     BPEND = {i: [] for i in VIP_IDX}
     # modelled latency (vip_rungs.py): an arm with vip.npu_ms gets its plan that many ms (sim time) after frame capture,
@@ -415,6 +452,22 @@ if VIPA:
     BLOG = {i: dict(lat_ms=[], ms=dict(seg=0.0, dep=0.0, yolo=0.0, vip=0.0, par=0.0), n=0, concurrent=True) for i in VIP_IDX} if BRD is not None else {}
     VDUMP = [int(x_) for x_ in args.vip_dump_envs.split(",") if x_ != ""] or VIP_IDX
     _vdump_next = {i: 0.0 for i in VIP_IDX}
+    # planner-eval (lp_plan.py): arms with an "lp" key: planner (vip | xnavdp | omni | mbra), guide, rerank, smooth (s),
+    # spline, mppi, follow (cmu | pp); the ViPlanner call still runs for every due env, its path is replaced for lp envs
+    LP_IDX = [i for i in VIP_IDX if "lp" in arm_of[i]]
+    LPS = {i: dict(dict(planner="vip", guide="inpaint", rerank=0, smooth=0.0, spline=0, mppi=0, follow="cmu"), **arm_of[i]["lp"]) for i in LP_IDX}
+    LPN, LPG, LPPOST, PPF = {}, None, None, None
+    LPLOG = {i: dict(plans=[], ms=dict(plan=0.0, post=0.0), n=0, spec=LPS[i]) for i in LP_IDX}
+    if LP_IDX:
+        import lp_plan as LPM
+        for _k in sorted({LPS[i]["planner"] for i in LP_IDX} - {"vip"}):
+            LPN[_k] = LPM.XNavDPSplit(device=ndev) if _k == "xnavdp" else LPM.OmniEdge(device=ndev) if _k == "omni" else LPM.MBRA(device=ndev)
+            print(f"[lp] planner {_k} loaded", getattr(LPN[_k], "load_info", ""), flush=True)
+        LPPOST = LPM.Post()
+        PPF = LPM.PurePursuit(N, vmax=V)
+        for i in range(N):
+            PPF.vmax[i] = float(arm_of[i].get("speed", V))
+        print(f"[lp] envs {LP_IDX}", flush=True)
     def _vt():
         torch.cuda.synchronize(); return time.time()
 
@@ -735,6 +788,7 @@ RIGID_HIT = ('tree', 'shrub', 'log', 'stump', 'rock', 'roots')
 soft_cnt = np.zeros(N)
 vid_envs = [int(x) for x in args.video_envs.split(",") if x != ""]
 frames = {i: [] for i in vid_envs}
+VIDX, framesx = {}, {i: [] for i in vid_envs}      # planner-eval: onboard panels (metric depth, plan, command) per video frame
 t0w = time.time()
 for k in range(S - 1):
     t = k * dt
@@ -1114,6 +1168,62 @@ for k in range(S - 1):
             t0_ = _vt(); kp_, path_, fear_ = VIPM.plan(Duse[:, None], Suse, gcam_); dt_ = 1e3 * (_vt() - t0_) / len(due)
             pw_ = _qa(cq_[:, None, :].repeat(1, path_.shape[1], 1), path_) + cpos_[:, None, :]
             pwn_ = pw_.cpu().numpy(); kpn_ = kp_.cpu().numpy(); fn_ = fear_.view(-1).cpu().numpy(); gcn_ = gcam_.cpu().numpy()
+            if LP_IDX and any(i in LPS for i in due):      # planner-eval: other planners / post-processing on the same inputs
+                pwn_ = list(pwn_)
+                jl_ = [j for j, i in enumerate(due) if i in LPS]
+                _K0 = cam_.data.intrinsic_matrices[0].cpu().numpy()
+                if LPG is None: LPG = LPM.Ground(_K0, H=_vh, W=_vw, cam_off=tuple(_cp))
+                _bp = p[torch.tensor([due[j] for j in jl_])].cpu().numpy(); _bq = q[torch.tensor([due[j] for j in jl_])].cpu().numpy()
+                _gw = g_.cpu().numpy()
+                _ctx = {}
+                for jj_, j in enumerate(jl_):
+                    i = due[j]; yw_ = LPM.yaw_of(_bq[jj_])
+                    gb_ = LPM.world_to_body(_gw[j:j + 1], _bp[jj_], yw_)[0]
+                    _hcj = float(cpos_[j, 2].item() - sinfo.ground_z(np.array([float(cpos_[j, 0])]), np.array([float(cpos_[j, 1])]))[0])
+                    _ctx[i] = dict(j=j, pos=_bp[jj_], yaw=yw_, goal=np.array([gb_[0], gb_[1], -0.3]), h=_hcj, Rt=LPM.tilt_R(_bq[jj_]))
+                _need_img = any(LPS[i]["planner"] != "vip" or LPS[i]["mppi"] or LPS[i]["rerank"] for i in _ctx)
+                if _need_img:
+                    _rgbn = RGB_[[ _ctx[i]["j"] for i in _ctx]].cpu().numpy(); _dn = Duse[[ _ctx[i]["j"] for i in _ctx]].float().cpu().numpy()
+                    _cn2 = Cuse[[ _ctx[i]["j"] for i in _ctx]].cpu().numpy()
+                    for r_, i in enumerate(_ctx): _ctx[i]["r"] = r_
+                for kind_, net_ in LPN.items():
+                    ee_ = [i for i in _ctx if LPS[i]["planner"] == kind_]
+                    if not ee_: continue
+                    rr_ = [_ctx[i]["r"] for i in ee_]
+                    t0_ = _vt()
+                    if kind_ == "xnavdp":
+                        for gk_ in sorted({LPS[i]["guide"] for i in ee_}):
+                            e2_ = [i for i in ee_ if LPS[i]["guide"] == gk_]; r2_ = [_ctx[i]["r"] for i in e2_]
+                            res_ = net_.plan(e2_, _rgbn[r2_], _dn[r2_], np.stack([_ctx[i]["goal"] for i in e2_]),
+                                             [(_ctx[i]["pos"], _ctx[i]["yaw"]) for i in e2_], guide=gk_, sem=_cn2[r2_], ground=LPG,
+                                             hcam=[_ctx[i]["h"] for i in e2_], tilts=[_ctx[i]["Rt"] for i in e2_], rerank=max(LPS[i]["rerank"] for i in e2_))
+                            for i, r_ in zip(e2_, res_): _ctx[i]["P"], _ctx[i]["info"] = r_
+                    else:
+                        res_ = net_.plan(ee_, _rgbn[rr_], np.stack([_ctx[i]["goal"] for i in ee_]))
+                        for i, r_ in zip(ee_, res_): _ctx[i]["P"], _ctx[i]["info"] = r_
+                    dtp_ = 1e3 * (_vt() - t0_) / len(ee_)
+                    for i in ee_: LPLOG[i]["ms"]["plan"] += dtp_
+                for i, c_ in _ctx.items():
+                    j = c_["j"]; S_ = LPS[i]; t1_ = time.time()
+                    if S_["planner"] == "vip":
+                        Pw_ = pwn_[j][:, :2]
+                    else:
+                        Pw_ = LPM.body_to_world(c_["P"], c_["pos"], c_["yaw"])[:, :2]
+                    if S_["smooth"] > 0: Pw_ = LPPOST.smooth(i, t, Pw_, float(S_["smooth"]), c_["pos"])
+                    if S_["spline"]: Pw_ = LPM.Post.spline(Pw_)
+                    if S_["mppi"]:
+                        Pb_, mi_ = LPPOST.mppi_refine(i, LPM.world_to_body(Pw_, c_["pos"], c_["yaw"]), c_["goal"][:2], _cn2[c_["r"]], LPG,
+                                                      c_["h"], c_["Rt"], float(arm_of[i].get("speed", V)),
+                                                      cfg=S_["mppi"] if isinstance(S_["mppi"], dict) else None)
+                        Pw_ = LPM.body_to_world(Pb_, c_["pos"], c_["yaw"])[:, :2]; c_.setdefault("info", {}).update(mppi=mi_)
+                    LPLOG[i]["ms"]["post"] += 1e3 * (time.time() - t1_)
+                    pz_ = float(pwn_[j][0, 2]) if len(pwn_[j]) else float(cpos_[j, 2])
+                    pwn_[j] = np.concatenate([Pw_, np.full((len(Pw_), 1), pz_)], 1)
+                    L_ = LPLOG[i]; L_["n"] += 1
+                    if len(L_["plans"]) < 4000:
+                        Ps_ = LPM.arc_resample(Pw_, 0.25, 5.0)
+                        L_["plans"].append((round(t, 2), round(float(c_["pos"][0]), 3), round(float(c_["pos"][1]), 3), round(float(c_["yaw"]), 4),
+                                            [[round(float(a_), 3), round(float(b_), 3)] for a_, b_ in Ps_], c_.get("info", {}) if L_["n"] % 10 == 1 else None))
             if BRD is not None:
                 for j, m_ in enumerate(VIPM.take_ms()): _bl[j]["vip"] = m_
             for j, i in enumerate(due):
@@ -1127,6 +1237,8 @@ for k in range(S - 1):
                     if len(B_["lat_ms"]) < 3000: B_["lat_ms"].append(round(lat_, 2))
                     BPEND[i].append((t + (lat_ / 1e3 if args.board_delay else 0.0), "plan", pwn_[j]))
                     dt_ = _bl[j]["vip"]
+                if i in vid_envs:      # planner-eval: onboard video panels (the arm's metric depth, the plan made from this frame)
+                    VIDX[i] = dict(dep=Duse[j, ::4, ::4].half().cpu().numpy(), plan=np.asarray(pwn_[j])[:, :2].astype(np.float32), t=t)
                 L_ = VIPLOG[i]; L_["n"] += 1; L_["ms"]["vip"] += dt_; L_["fear_max"] = max(L_["fear_max"], float(fn_[j]))
                 if len(L_["plan"]) < 3000:
                     L_["plan"].append((round(t, 2), [round(float(v_), 2) for v_ in gcn_[j]], round(float(fn_[j]), 3),
@@ -1140,6 +1252,33 @@ for k in range(S - 1):
                         path_c=path_[j].cpu().numpy(), goal_cam=gcn_[j], fear=fn_[j], cam_pos=cpos_[j].cpu().numpy(), cam_q=cq_[j].cpu().numpy(),
                         base_p=p[i].cpu().numpy(), base_q=q[i].cpu().numpy(), t=t, K=cam_.data.intrinsic_matrices[i].cpu().numpy(),
                         arm=arm_of[i]["name"], trail_seed=args.trail_seed)
+            if AWG is not None:      # forest-dyn-aware: the arm's metric depth for person ranging and the obstacle map
+                _Kc2 = cam_.data.intrinsic_matrices[0].cpu().numpy()
+                for j, i in enumerate(due):
+                    if i not in AWG.spec:
+                        continue
+                    _dn_ = Duse[j].float().cpu().numpy(); _c = cpos_[j].cpu().numpy()
+                    _hc = float(_c[2] - sinfo.ground_z(np.array([_c[0]]), np.array([_c[1]]))[0]); _Rc = quat_R(cq_[j:j + 1].cpu())[0].numpy()
+                    _AWDEP[i] = (k, _dn_)
+                    if i in AW_OBS:      # released with the plan made from this frame (same chain latency)
+                        def _mu(i=i, tf_=t, d_=_dn_, c_=_c, R_=_Rc, h_=_hc, K_=_Kc2):
+                            pp_ = [x_[:2] for _, x_, _ in AWG.confirmed(i, tf_)] if i in AW_TTC else ()
+                            AWG.map_update(i, tf_, d_, K_, c_, R_, h_, pp_)
+                        BPEND[i].append((t + (LATM[i][0] / 1e3 if i in LATM else 0.0), "gate", _mu))
+        if AWG is not None and AW_TTC:      # forest-dyn-aware: person detector at its own rate on the latest frame
+            _dd = [i for i in AW_TTC if not done[i] and k % DET_EVERY[i] == 0]
+            if _dd:
+                _rgb = camera_rgb()
+                _sel = torch.tensor(_dd, device=_rgb.device); _R8 = _rgb[_sel]
+                if _R8.dtype != torch.uint8: _R8 = (_R8.float() * (255.0 if _R8.float().max() <= 1.5 else 1.0)).clamp(0, 255).to(torch.uint8)
+                _ti = torch.tensor(_dd); _cq = q[_ti].float()
+                _cp_ = (p[_ti].float() + _qa(_cq.to(ndev), torch.tensor([_cp], device=ndev, dtype=torch.float32).repeat(len(_dd), 1)).cpu()).numpy()
+                _Rs = quat_R(_cq.cpu()).numpy()
+                _hs = _cp_[:, 2] - np.asarray(sinfo.ground_z(_cp_[:, 0], _cp_[:, 1]))
+                _dep = {i: _AWDEP[i][1] for i in _dd if i in _AWDEP and _AWDEP[i][0] == k}
+                AWG.detect(t, _dd, _R8.to(ndev), _dep, uenv.scene["fpv_camera"].data.intrinsic_matrices[0].cpu().numpy(), _cp_, _Rs, _hs)
+    if AWG is not None:
+        AWG.release(t)
     if VIPA and (BRD is not None or LATM):      # release board / modelled-latency results whose time has elapsed (FIFO per env)
         for i in VIP_IDX:
             while BPEND[i] and BPEND[i][0][0] <= t + 1e-9:
@@ -1151,19 +1290,51 @@ for k in range(S - 1):
                 else: v_()
     if VIPA and k % ctl_every == 0:
         pn_v = p.cpu().numpy(); qn_v = q.cpu().numpy()
+        if AWG is not None:
+            yn_v = yaw.cpu().numpy(); vb_v = rob.data.root_lin_vel_b[:, 0].cpu().numpy()
         for i in VIP_IDX:
             if not done[i]:
-                vip_cmd[i] = FOL.compute(i, vip_path[i], pn_v[i], qn_v[i], ctl_every * dt)
+                path_i = vip_path[i]
+                if AWG is not None and i in AWG.spec:      # forest-dyn-aware: obstacle-aware path, then the TTC gate on it
+                    if i in AW_OBS:
+                        path_i, _ = AWG.select(i, t, vip_path[i], pn_v[i], float(yn_v[i]), float(vb_v[i]))
+                    if i in AW_TTC:
+                        _px, _py, _yw = float(pn_v[i, 0]), float(pn_v[i, 1]), float(yn_v[i])
+                        def _inv(x, y, px=_px, py=_py, yw=_yw):
+                            dx, dy = x - px, y - py; fx_ = math.cos(yw) * dx + math.sin(yw) * dy; ly_ = -math.sin(yw) * dx + math.cos(yw) * dy
+                            return 0.3 < fx_ < 12.0 and abs(math.atan2(ly_, fx_)) < _AWHALF
+                        AWG.gate(i, t, pn_v[i], _yw, float(vb_v[i]), path_i, _inv)
+                        if DYN is not None:      # logging only: first confirmed track on each crossing pedestrian, estimate errors
+                            _L = AWG.log[i]; _tr = AWG.confirmed(i, t)
+                            for _j, _a in enumerate(DYN.ag):
+                                if _a.kind != "pcross" or not DYN.fired[i, _j] or not _tr:
+                                    continue
+                                _g = DYN.agent_xy(_j)[i]; _pj = DYN.pj[_j]
+                                _gv = (np.asarray(_a.b) - np.asarray(_a.a)) / max(_a.L, 1e-6) * _a.speed if PS.walking[i, _pj] else np.zeros(2)
+                                _dm = [(math.hypot(x_[0] - _g[0], x_[1] - _g[1]), x_) for _, x_, _ in _tr]
+                                _d0, _x0 = min(_dm, key=lambda z_: z_[0])
+                                if _d0 < 1.0:
+                                    if str(_j) not in _L["t_det"]:
+                                        _L["t_det"][str(_j)] = round(t, 3)
+                                    if k % (5 * ctl_every) == 0 and len(_L["verr"]) < 3000:
+                                        _L["verr"].append((round(t, 2), _j, round(_d0, 3), round(math.hypot(_x0[2] - _gv[0], _x0[3] - _gv[1]), 3),
+                                                           round(math.hypot(_g[0] - _px, _g[1] - _py), 2)))
+                if PPF is not None and i in LPS and LPS[i]["follow"] == "pp":
+                    vip_cmd[i] = PPF.compute(i, path_i, pn_v[i], qn_v[i], ctl_every * dt)
+                else:
+                    vip_cmd[i] = FOL.compute(i, path_i, pn_v[i], qn_v[i], ctl_every * dt)
     if VIPA:
         for i in VIP_IDX:
             vf[i] = vip_cmd[i][0]; vlat[i] = 0.0; om_tot[i] = vip_cmd[i][1]
             if GATE is not None and i in GATE.spec and not done[i]:
                 vf[i], om_tot[i] = GATE.apply(i, t, dt, vip_cmd[i][0], vip_cmd[i][1])
+            if AWG is not None and i in AWG.spec and not done[i]:
+                vf[i], om_tot[i] = AWG.apply(i, t, dt, float(vf[i]), float(om_tot[i]))
     # ---- navigator command -> Go1 (vx, wz) at 50 Hz (go1_forest.Loco: skill rule, teacher / student, delay)
     if k % ctl_every == 0:
         wz_ = om_tot + torch.where(M_PS, torch.zeros_like(vlat), torch.atan2(vlat, vf.clamp_min(0.15)))
         if not bool(M_KIN.all()):
-            ctl.step(vf.clamp(0.0, V), wz_, dt=ctl_every * dt, live=~done)
+            ctl.step(torch.minimum(vf.clamp_min(0.0), VARM.to(vf.device)), wz_, dt=ctl_every * dt, live=~done)
         if (k // ctl_every) % 5 == 0:      # 10 Hz log: t, commanded (vx, wz) after the skill clamp, skill id, measured vx, wz (body)
             _vb = rob.data.root_lin_vel_b[:, 0].cpu(); _wb = rob.data.root_ang_vel_b[:, 2].cpu(); _c = ctl.cmd.cpu(); _s = ctl.skill.cpu()
             for i_ in torch.nonzero(~done).view(-1).tolist():
@@ -1182,10 +1353,23 @@ for k in range(S - 1):
             rob.write_root_velocity_to_sim(torch.zeros(len(ki), 6, device=rob.device), env_ids=ki.to(rob.device))
             rob.write_joint_state_to_sim(rob.data.default_joint_pos[ki].clone(), torch.zeros(len(ki), 12, device=rob.device), env_ids=ki.to(rob.device))
             ctl.ctl.target[ki] = rob.data.default_joint_pos[ki]; rob.set_joint_position_target(ctl.ctl.target)
+    if DYN is not None and k % ctl_every == 0:      # forest-dynamic: progress triggers, ball motion, clearances
+        _sd, _ = progress(p[:, :2]); _lv = (~done).cpu().numpy()
+        DYN.trigger(t, _sd.cpu().numpy(), _lv); DYN.step(t)
     if PS is not None and k % ctl_every == 0:      # v2 people: yield rule at 50 Hz against each env's robot
         PS.step(t, ctl_every * dt, p[:, :2].cpu().numpy().astype(np.float64), yaw.cpu().numpy().astype(np.float64), live=(~done).cpu().numpy())
     if renderer is not None and k % max(1, int(round(args.cam_period / dt))) == 0:
         renderer.update(t)
+    if DYN is not None and k % max(1, int(round(args.cam_period / dt))) == 0:
+        DYN.render()
+        if VIPA and t >= 0.3:      # visibility of each agent in the rendered frame (GT z-depth), warning-time logging
+            _ve = DYN.need_vis((~done).cpu().numpy())
+            if _ve:
+                _vt_ = torch.tensor(_ve); _Rv = quat_R(q[_vt_].float()).cpu().numpy()
+                _cv = (p[_vt_].float() + torch.einsum("nij,j->ni", quat_R(q[_vt_].float()), torch.tensor(_cp, dtype=torch.float32))).cpu().numpy()
+                _Dv = camera_depth()[torch.tensor(_ve, device=camera_rgb().device)].float().cpu().numpy()
+                DYN.visibility(t, _ve, _Dv, uenv.scene["fpv_camera"].data.intrinsic_matrices[0].cpu().numpy(), _cv, _Rv)
+        DYN.corridor(t, p[:, :2].cpu().numpy(), yaw.cpu().numpy(), (~done).cpu().numpy())
     scene.write_data_to_sim(); sim.step(render=False)
     if (k + 1) % sim.cfg.render_interval == 0:
         if args.chase and vid_envs:
@@ -1217,6 +1401,11 @@ for k in range(S - 1):
         pd, pidx = pdall.min(1)
         min_pd = torch.where(live, torch.minimum(min_pd, pd), min_pd)
         hit = live & (pd < 0.5)
+        if DYN is not None:      # forest-dynamic: dynamic-pedestrian contacts are logged by vip_dyn (footprint clearance), not terminal
+            _nd = torch.tensor([getattr(pp_, "dyn", None) is None for pp_ in people], device=dev)
+            hit = live & ((pdall < 0.5) & _nd[None]).any(1) if bool(_nd.any()) else torch.zeros_like(hit)
+    if DYN is not None and k % ctl_every == 0:
+        DYN.check(t, ctl_every * dt, p[:, :2].cpu().numpy(), yaw.cpu().numpy(), rob.data.root_lin_vel_b[:, 0].cpu().numpy(), live.cpu().numpy())
     tree = torch.zeros(N, dtype=torch.bool, device=dev)
     if k % 4 == 0 and V2:   # forest_ground_v2: rigid sample inside the inflated trunk box; soft contacts counted
         pn = p.detach().cpu().numpy(); Rq_ = quat_R(q).detach().cpu().numpy()
@@ -1344,14 +1533,17 @@ for k in range(S - 1):
         if k % max(1, int(round(args.vid_period / dt))) == 0 and not done[i]:
             frames[i].append((t, camera_rgb()[i].cpu().numpy().astype(np.uint8), float(vf[i]), float(vlat[i]),
                               scene['chase'].data.output['rgb'][vid_envs.index(i) if scene['chase'].data.output['rgb'].shape[0] != N else i, ..., :3].cpu().numpy().astype(np.uint8) if args.chase else None))
+            _vx = VIDX.get(i)
+            framesx[i].append(None if _vx is None else dict(_vx, pos=[float(v_) for v_ in p[i, :2].cpu()], yaw=float(yaw[i]),
+                                                            cmd=[float(vip_cmd[i][0]), float(vip_cmd[i][1])] if VIPA and i in vip_cmd else None))
     if done.all():
         break
 wall = time.time() - t0w
 with open(args.out, "a") as fo:
     for i in range(N):
         lt = max(float(live_t[i]), 1e-6)
-        fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
-                                 split=args.pr_split, speed=V, outcome=outcome[i], success=outcome[i] == "success",
+        fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), dyn=(dict(agents=DYN.describe() if i == 0 else None, enc=DYN.summary(i)) if V2 and DYN is not None else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
+                                 split=args.pr_split, speed=float(VARM[i]), outcome=outcome[i], success=outcome[i] == "success",
                                  t=t_end[i], progress=float(min(float(maxprog[i]), GOAL)) / GOAL, goal_len=GOAL, dog=DOG[i], soft_contacts=float(soft_cnt[i]), radius=args.radius,
                                  dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt,
                                  min_person_dist=float(min_pd[i]), hit_kind=hit_kind[i], hit_state=hit_state[i],
@@ -1360,6 +1552,8 @@ with open(args.out, "a") as fo:
                                  hfov_deg=math.degrees(HFOV), fm=FMCFG if bool(M_FMIMG[i] | M_E2E[i]) else None,
                                  fm_dz=fm_diag[i]["dz"], fm_pdet=fm_diag[i]["pdet"],
                                  e2e=E2E[i].log if i in E2E else None, env=i,
+                                 aware=(AWG.summary(i) if AWG is not None and i in AWG.spec else None),
+                                 lp=(LPLOG[i] if VIPA and i in LPLOG else None),
                                  vip=(dict(VIPLOG[i], unlabelled_px_share=_vfill[i][0] / max(1, _vfill[i][1]), board=(dict(BLOG[i], link=dict(calls=BRD.n, groups=BRD.groups, rtt_ms_sum=BRD.rtt, exec_ms_sum=BRD.exec, ping_ms=BRD.ping_ms), delay=bool(args.board_delay)) if BRD is not None else None), safety=(GATE.summary(i) if GATE is not None and i in GATE.spec else None)) if i in VIPLOG else None), fsn=(dict(FSN[i], ticks=fsn_stat[i]["n"],
                                            mae_yaw=fsn_stat[i]["ey"] / max(1, fsn_stat[i]["n"]),
                                            mae_speed=fsn_stat[i]["ev"] / max(1, fsn_stat[i]["n"]),
@@ -1394,7 +1588,7 @@ if vid_envs and args.video_dir:
     import pickle
     os.makedirs(args.video_dir, exist_ok=True)
     for i in vid_envs:
-        pickle.dump(dict(arm=arm_of[i]["name"], rep=rep_of[i], outcome=outcome[i], frames=frames[i], traj=trajs[i], poly=poly,
+        pickle.dump(dict(arm=arm_of[i]["name"], rep=rep_of[i], outcome=outcome[i], frames=frames[i], onboard=framesx[i], traj=trajs[i], poly=poly,
                          people=[(pp.kind, pp.path, pp.xy, pp.speed, pp.t0, pp.t_go) for pp in people], trail_seed=args.trail_seed),
                     open(os.path.join(args.video_dir, f"vid_s{args.trail_seed}_{arm_of[i]['name']}_r{rep_of[i]}.pkl"), "wb"))
 if VIPA and BRD is not None:

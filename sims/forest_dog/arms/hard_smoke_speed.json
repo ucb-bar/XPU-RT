@@ -1,0 +1,374 @@
+[
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R0_h10_v0.5",
+"speed": 0.5,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 56.1,
+"yolo_ms": 0.565,
+"seg_size": 352,
+"prompts": "p5",
+"hz": 10
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h10_v0.5",
+"speed": 0.5,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 10
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_v0.5",
+"speed": 0.5,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R0_h10_v0.8",
+"speed": 0.8,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 56.1,
+"yolo_ms": 0.565,
+"seg_size": 352,
+"prompts": "p5",
+"hz": 10
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h10_v0.8",
+"speed": 0.8,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 10
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_v0.8",
+"speed": 0.8,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R0_h10_v1.0",
+"speed": 1.0,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 56.1,
+"yolo_ms": 0.565,
+"seg_size": 352,
+"prompts": "p5",
+"hz": 10
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h10_v1.0",
+"speed": 1.0,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 10
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_v1.0",
+"speed": 1.0,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R0_h10_v1.2",
+"speed": 1.2,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 56.1,
+"yolo_ms": 0.565,
+"seg_size": 352,
+"prompts": "p5",
+"hz": 10
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h10_v1.2",
+"speed": 1.2,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 10
+}
+},
+{
+"plan": "vip",
+"persons": "none",
+"dog": {
+"loco": "student"
+},
+"safety": {
+"det": "yolov8n@320",
+"conf": 0.25,
+"halt_m": 1.5,
+"slow_m": 3.0,
+"corridor_m": 0.45,
+"hold_s": 0.5
+},
+"name": "R2_h20_v1.2",
+"speed": 1.2,
+"vip": {
+"sem": "clipseg_lr",
+"depth": "dav2_fp32",
+"dhw": [
+252,
+448
+],
+"dscale": "ground",
+"npu_ms": 33.6,
+"yolo_ms": 0.565,
+"seg_size": 160,
+"prompts": "p4",
+"hz": 20
+}
+}
+]

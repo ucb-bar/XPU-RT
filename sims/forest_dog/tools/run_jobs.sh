@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run_jobs.sh JOBFILE PARALLEL ARMS RUNS
-# Runs every line of JOBFILE (harness arguments; {ARMS} and {RUNS} are substituted) PARALLEL at a time.
+# Runs every line of JOBFILE (harness arguments; {ARMS}, {RUNS} and {DYN} (= $DYN_SPEC, forest-dynamic) are substituted)
+# PARALLEL at a time.
 # Needs the sims/forest_dog environment sourced (ISAAC_PY, FD_STUDENT, FD_TEACHERS, VIP_MODEL, ...).
 #   - a job whose log already has its "[fgcl] seed" line in RUNS/jobs_done.txt is skipped (restartable);
 #   - hang watchdog: a job whose "[vipcl] progress" count has not grown for 20 min (35 min before the first one)
@@ -12,9 +13,9 @@ HARNESS=$(dirname "$(readlink -f "$0")")/../harness/vipcl.py
 mkdir -p "$RUNS/logs"
 ( while true; do touch ~/hb; sleep 60; done ) & HB=$!
 trap 'kill $HB 2>/dev/null' EXIT
-export HARNESS ARMS RUNS
+export HARNESS ARMS RUNS DYN_SPEC
 one() {
-  line=$(echo "$1" | sed -e "s#{ARMS}#$ARMS#g" -e "s#{RUNS}#$RUNS#g")
+  line=$(echo "$1" | sed -e "s#{ARMS}#$ARMS#g" -e "s#{RUNS}#$RUNS#g" -e "s#{DYN}#${DYN_SPEC:-}#g" -e "s#{ARMSDIR}#$(dirname "$ARMS")#g")
   tag=$(echo "$1" | md5sum | cut -c1-10)
   if grep -q " $tag .*\[fgcl\] seed" "$RUNS/jobs_done.txt" 2>/dev/null; then return; fi
   sleep $((RANDOM % 20))

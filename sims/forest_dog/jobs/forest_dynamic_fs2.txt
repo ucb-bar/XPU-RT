@@ -1,0 +1,3 @@
+--env forest_ground_v2 --arms @{ARMSDIR}/forest_dynamic_v1.0.json --trail_seed 31041 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/dyn_31041_v1.0.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/forest_dynamic_v1.0.json --trail_seed 31048 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/dyn_31048_v1.0.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/forest_dynamic_v1.0.json --trail_seed 31051 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/dyn_31051_v1.0.jsonl

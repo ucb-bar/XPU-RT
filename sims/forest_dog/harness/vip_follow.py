@@ -19,6 +19,7 @@ class Follower:
                       dirDiffThre=dirDiffThre, stopDisThre=stopDisThre, slowDwnDisThre=slowDwnDisThre,
                       noRotAtGoal=noRotAtGoal, autonomyMode=autonomyMode)
         self.speed = np.zeros(n)
+        self.vmax = np.full(n, float(maxSpeed))      # per-env maxSpeed (hard-smoke speed sweep: arm key "speed")
 
     def compute(self, i, path_w, pos, quat, dt):
         """path_w (N, 3) world (env-local) path of env i, robot base position pos (3,) and quaternion wxyz (4,)."""
@@ -32,7 +33,7 @@ class Follower:
                       [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
         P = (np.asarray(path_w, np.float64) - np.asarray(pos, np.float64)) @ R        # world -> base: R^T (p - pos)
         N = len(P)
-        max_speed = c["maxSpeed"]
+        max_speed = float(self.vmax[i])
         distance_end_point = float(np.linalg.norm(P[-1, :2]))
         dis_all = np.linalg.norm(P[:, :2], axis=1)
         order = np.argsort(dis_all, kind="stable")
@@ -70,6 +71,6 @@ class Follower:
         vx = s
         if abs(s) < c["maxAccel"] * dt:
             vx = 0.0
-        if abs(s) > c["maxSpeed"]:
-            vx = c["maxSpeed"]
+        if abs(s) > self.vmax[i]:
+            vx = float(self.vmax[i])
         return float(vx), float(yaw_rate)
