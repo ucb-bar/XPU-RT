@@ -579,6 +579,27 @@ def schedule_iree_networks(
             # Read by schedule_decoder.DecoderContext; the greedy pickers,
             # CP-SAT and the MILP do not look at it.
             workload.core_time_price = _price_policy
+        _opf = os.environ.get("XPURT_OP_FACTORS")
+        if _opf:
+            # hw-suite H12a (xf2c, opt-in): per-operation duration factors by machine kind,
+            # {"<operation_name>": {"cpu_p": f, "cpu_e": f}} (operation_name = "<job><dispatch>",
+            # e.g. "det00_dispatch_1"). Each factor multiplies that op's profiled times on every
+            # combination of that kind; priced-out options (>= 1e5 ms) and ops not in the file
+            # are unchanged. Periodic instances share one times list, so each scaled op gets a copy.
+            _F = json.load(open(_opf))
+            _ck = [machine_type_prefix(c[0]).lower() for c in workload.get_machine_combinations()]
+            _n_ops = _n_vals = 0
+            for _op in workload.operations:
+                _f = _F.get(str(_op.operation_name or ""))
+                if not _f:
+                    continue
+                _pt = list(_op.processing_times)
+                for _c, _t in enumerate(_pt):
+                    if _c < len(_ck) and _t is not None and np.isfinite(_t) and float(_t) < 1e5 and _ck[_c] in _f:
+                        _pt[_c] = float(_t) * float(_f[_ck[_c]]); _n_vals += 1
+                _op.processing_times = _pt
+                _n_ops += 1
+            print(f"  XPURT_OP_FACTORS={_opf}: scaled {_n_ops} op(s), {_n_vals} value(s)")
         return workload
 
     def _create_workload():
