@@ -1412,6 +1412,9 @@ def schedule_iree_networks(
     elif solver == "decomposed":
         solver_tag = "_decomposed"
         title_solver = "Decomposed-EDF "
+    elif solver in ("agent", "agent+cpsat", "heur", "heur+cpsat"):
+        solver_tag = "_" + solver.replace("+", "_")
+        title_solver = f"{solver} "
     else:
         solver_tag = ""           # MILP keeps no infix for back-compat
         title_solver = ""
