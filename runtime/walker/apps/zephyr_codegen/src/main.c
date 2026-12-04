@@ -239,6 +239,9 @@ int main(void)
     cfg.watch_poll_ns = 0;                  /* main blocks until the drain (the generated walker's pthread_join) */
     cfg.t0_lead_ns = 10000000;
     cfg.spin_ns = CONFIG_XWFS_SPIN_NS;
+#if CONFIG_XWFS_GATE_MARGIN_NS > 0
+    cfg.gate_margin_ns = CONFIG_XWFS_GATE_MARGIN_NS;
+#endif
     printf("xw: irq_guard=%d team_spin_only=%d fifo=%d warm=%d compact=%d spin_ns=%lld safety_ns=%lld "
            "gate_margin_ns=%lld sleep_slack_ns=%lld\n", xwfs_cg.irq_guard, cfg.team_spin_only, cfg.fifo,
            XWFS_HAVE_WARM, xwfs_compact, (long long)cfg.spin_ns, (long long)cfg.safety_ns,

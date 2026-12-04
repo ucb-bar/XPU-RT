@@ -27,6 +27,13 @@ config XWFS_SPIN_NS
 	int "Dependency / session spin before sleeping, ns (xw_config.spin_ns)"
 	default 20000
 
+config XWFS_GATE_MARGIN_NS
+	int "Release-gate margin, ns (xw_config.gate_margin_ns; 0 = the walker default 200 us)"
+	default 0
+	help
+	  The walker sleeps to gate - margin and spins the rest. A margin larger than the table's horizon makes every
+	  release gate a spin (no k_sleep on the walker threads; opt-in, fs-su P6-fs diagnostics).
+
 config XWFS_RODATA_PAD
 	int "Bytes of padding at the start of rodata (.srodata; layout experiments: shifts the models' weights)"
 	default 0
