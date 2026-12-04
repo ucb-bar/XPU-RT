@@ -33,6 +33,8 @@ Configuration (environment):
   XPURT_HEUR_DUMP       directory: pickle every ladder step's (workload, spec) for offline work
   XPURT_HEUR_LOG        directory for per-step records (JSON)
   XPURT_HEUR_SLACK      window slack factor on long-job ends (default 0.01 of the window)
+  XPURT_HEUR_SUBW       CP-SAT workers per subsolve (default 1; >1 is not deterministic unless XPURT_HEUR_INTERLEAVE)
+  XPURT_HEUR_INTERLEAVE set: the SUBW-subsolver portfolio interleaved on one thread (deterministic)
 """
 from __future__ import annotations
 
@@ -667,7 +669,11 @@ def _payload(P, allowed, window, det):
     m.update(allowed=allowed, window=window, H=int(round(P.H * SCALE)),
              job_last=[J["ops"][-1] for J in P.jobs.values()],
              cap_us=int(P.cap * P.H * SCALE) if any(len(a) > 1 for a in allowed) else None,
-             workers=1, random_seed=0, det_time=float(det), time_limit=float(det) * 6 + 30)
+             workers=int(_env("XPURT_HEUR_SUBW", "1")), random_seed=0, det_time=float(det),
+             time_limit=float(det) * 6 + 30)
+    if _env("XPURT_HEUR_INTERLEAVE"):
+        # the multi-subsolver portfolio interleaved deterministically on one thread (XPURT_HEUR_SUBW subsolvers)
+        m["interleave"] = True
     return m
 
 

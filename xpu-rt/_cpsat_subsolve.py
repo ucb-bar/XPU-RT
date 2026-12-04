@@ -121,6 +121,14 @@ def main(inp, outp):
         # heur solver (opt-in): a deterministic-time limit (with one worker) makes the result independent of host load;
         # the wall limit above stays as a safety net only
         sv.parameters.max_deterministic_time = float(m["det_time"])
+    if m.get("interleave"):
+        # heur solver (opt-in): the multi-worker portfolio (LNS, core, ...) run deterministically on ONE thread:
+        # `workers` subsolvers interleaved in fixed-size batches (CP-SAT interleave_search)
+        sv.parameters.interleave_search = True
+        if m.get("interleave_batch"):
+            sv.parameters.interleave_batch_size = int(m["interleave_batch"])
+    for k, v in (m.get("sat_params") or {}).items():
+        setattr(sv.parameters, k, v)
     t0 = time.time()
     st = sv.Solve(model)
     out = {"status": sv.StatusName(st), "wall": round(time.time() - t0, 3)}
