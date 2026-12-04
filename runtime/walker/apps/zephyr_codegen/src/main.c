@@ -94,6 +94,25 @@ static void on_table_done(void *ctx, int t, const xw_table *T)
 }
 
 static int64_t *st_us, *en_us;
+#if CONFIG_XWFS_WATCHDOG_MS > 0
+static const xw_table *g_wd_tab;
+static struct k_timer g_wd;
+static void wd_fire(struct k_timer *t)
+{
+    (void)t;
+    const xw_table *T = g_wd_tab;
+    printk("XWWATCHDOG fired at %d ms: t0=%lld\n", CONFIG_XWFS_WATCHDOG_MS, (long long)T->t0);
+    for (int h = 0; h < XW_MAXW; h++) {
+        if (!T->nlist[h] && !T->nrec[h]) continue;
+        printk("XWWD slot=%d nlist=%d nrec=%d", h, T->nlist[h], T->nrec[h]);
+        for (int r = T->nrec[h] - 3 < 0 ? 0 : T->nrec[h] - 3; r < T->nrec[h]; r++)
+            printk(" [e=%d st=%lld en=%lld st=%d]", T->rec[h][r].entry, (long long)((T->rec[h][r].st - T->t0) / 1000),
+                   (long long)((T->rec[h][r].en - T->t0) / 1000), T->rec[h][r].status);
+        printk("\n");
+    }
+    xw_os_zephyr_exit(3);
+}
+#endif
 static int16_t *cpu_of, *status_of;
 
 /* the generated walker's compact trace (vsros fig510 coordinator [D], > 5000 entries): per (network, instance) one
@@ -274,6 +293,13 @@ int main(void)
         fatal_exit();
     }
     if (g_main_t == 0) modelblaster_pool_set_run_window(1);
+#if CONFIG_XWFS_WATCHDOG_MS > 0
+    /* opt-in (fs-su C1027 diagnostics): a one-shot timer CONFIG_XWFS_WATCHDOG_MS after the run starts prints every walker
+     * slot's record count and last records (entry, start, end us from t0), then exits with code 3 */
+    g_wd_tab = tabs[nt - 1];
+    k_timer_init(&g_wd, wd_fire, NULL);
+    k_timer_start(&g_wd, K_MSEC(CONFIG_XWFS_WATCHDOG_MS), K_NO_WAIT);
+#endif
     xw_hooks hk = {.table_done = on_table_done};
     const int rc = xw_run(tabs, nt, &ex, &pf, &cfg, &hk);
     if (rc) {

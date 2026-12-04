@@ -38,6 +38,10 @@ config XWFS_PREPARE_IRQ_GUARD
 	bool "Mask interrupts around the pool weight prepare (main thread vector code)"
 	default n
 
+config XWFS_WATCHDOG_MS
+	int "Diagnostic watchdog: print walker progress and exit after this many ms (0 = off)"
+	default 0
+
 config XWFS_RODATA_PAD
 	int "Bytes of padding at the start of rodata (.srodata; layout experiments: shifts the models' weights)"
 	default 0
