@@ -39,6 +39,9 @@ _SCALE = 1000
 # into the return value. Without it a time-limited FEASIBLE answer at a 4x
 # optimality gap is indistinguishable from a proven OPTIMAL one.
 LAST_SOLVE: dict = {}
+# What the opt-in model guards (XPURT_DROP_PENALTY_OPTIONS, XPURT_CPSAT_APER_HORIZON) did to the
+# last payload; run_xpurt_schedule copies it into the schedule metadata. Empty when neither is set.
+LAST_GUARDS: dict = {}
 
 # Milliseconds -> integer microseconds, rounded outwards. The epsilon absorbs
 # binary-representation noise so an exact 3.0 ms does not become 3001 us.
@@ -106,6 +109,27 @@ def _integerize(ctx, t, alpha, dur_int) -> tuple[list[int], list[int]] | None:
         for mm in ctx.combos[c]:
             machine_free[mm] = max(machine_free.get(mm, 0), ends[i])
     return starts, ends
+
+
+def _penalty_options(ctx) -> list[list[int]]:
+    """Per op, the combinations priced by profile_loader's unsupported-option
+    idiom: best_real + min(COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT * best_real),
+    where best_real is the op's cheapest option. Matched exactly (relative
+    1e-9), so a real but slow option (a 1.1 s fp16 conv on Gemmini against a
+    17.7 ms rvv one) is never mistaken for a penalty."""
+    from profile_loader import COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT
+    out = []
+    for i in range(ctx.n):
+        row = ctx.dur[i]
+        fin = [float(d) for d in row if np.isfinite(d) and d >= 0]
+        if not fin:
+            out.append([]); continue
+        best = min(fin)
+        pen = best + min(COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT * (best or 1.0))
+        out.append([c for c in range(ctx.n_combos)
+                    if np.isfinite(row[c]) and abs(float(row[c]) - pen) <= 1e-9 * max(1.0, pen)
+                    and float(row[c]) > best])
+    return out
 
 
 def build_payload(ctx, time_limit: float = 60.0,
@@ -198,6 +222,30 @@ def build_payload(ctx, time_limit: float = 60.0,
             model["hint_combo"] = combos
             model["hint_dur"] = [dur_int[i][combos[i]] for i in range(ctx.n)]
             model["hint_end"] = ends
+    # Opt-in model guards (Q675). Both unset: the payload is byte-identical.
+    guards = {}
+    if os.environ.get("XPURT_DROP_PENALTY_OPTIONS") == "1":
+        pen = _penalty_options(ctx)
+        hc = model.get("hint_combo")
+        dropped = kept_for_hint = 0
+        for i, cs in enumerate(pen):
+            real = [c for c in range(ctx.n_combos) if model["dur"][i][c] >= 0 and c not in cs]
+            if not real:
+                continue                     # no supported option: keep the penalised ones
+            for c in cs:
+                if hc is not None and hc[i] == c:
+                    kept_for_hint += 1       # the hint sits on it; dropping would void the hint
+                    continue
+                model["dur"][i][c] = -1
+                dropped += 1
+        guards["drop_penalty_options"] = {"dropped": dropped, "kept_for_hint": kept_for_hint,
+                                          "ops_with_penalty": sum(1 for cs in pen if cs)}
+    LAST_GUARDS.clear()
+    LAST_GUARDS.update(guards)
+    if guards:
+        model["guards"] = guards
+        if verbose:
+            print(f"  cpsat guards: {json.dumps(guards)}")
     return model
 
 
