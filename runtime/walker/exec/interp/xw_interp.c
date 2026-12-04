@@ -82,6 +82,15 @@ enum { KIND_HTP = 2, KIND_GPU = 3 };
 static xw_platform g_pf;            /* --platform k3 (default) | vq */
 static char kind_letter(int k) { return g_pf.letter[k]; }
 #define MM_MAXM 32
+#ifdef XK_LLM
+#include <math.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#define MM_G 8                      /* (hw-suite K1 walkcmd) graphs per model: llm = up to 7 layer groups + head */
+#else
+#define MM_G 3
+#endif
 #define MM_MAXPRED 6
 
 /* ---- time and futex: the walker OS layer (xw_os.h) --------------------------------------------------- */
@@ -92,8 +101,8 @@ static void fx_wake(_Atomic uint32_t *w) { xw_os_wake32(w); }
 static inline void rt_breath(void) { xw_breath(); }
 
 /* ---- models --------------------------------------------------------------------------------------- */
-enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM, MT_EMAP, MT_VAD, MT_ASR, MT_WARM, MT_SU, MT_CG };
-enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC, U_EMAP, U_VAD, U_ASR, U_WARM, U_SU };
+enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM, MT_EMAP, MT_VAD, MT_ASR, MT_WARM, MT_SU, MT_CG, MT_LLM };
+enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC, U_EMAP, U_VAD, U_ASR, U_WARM, U_SU, U_LLM };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
        GL_X_IN, GL_G_INIT };
 /* A9 (vsros sweep, 2026-11-29): own-kernel accelerator kinds. `model NAME hrun PLAN_PREFIX INPUT.bin` = the plan on the
@@ -126,9 +135,9 @@ typedef struct {
     char *xargv[64];
     char dc_ops[512];               /* A43a: --dc-ops list for that copy ("" = every eligible chain) */
     int kinds_used;                 /* (k3_m5) bit k: some table entry runs this model on CPU kind k */
-    mbpi_graph g[3][3];               /* [graph][copy]: 0 = kind 0 (X100 / A78), 1 = kind 1 (A100 / A55), 2 = A100 dc
+    mbpi_graph g[MM_G][3];            /* [graph][copy]: 0 = kind 0 (X100 / A78), 1 = kind 1 (A100 / A55), 2 = A100 dc
                                        (--dc-mix only); all share [.][0]'s tensors */
-    mbpi_op *ops0[3];                 /* the unprepared op arrays (copied for the other copies) */
+    mbpi_op *ops0[MM_G];              /* the unprepared op arrays (copied for the other copies) */
     int prepared[3];
     mbpi_rowinv *ri[3];               /* ddpm: loop-invariant rows per prepared copy (rowinv.c, --ddpm-hoist 1) */
     mm_unit *u;
@@ -160,6 +169,9 @@ typedef struct {
     uint64_t nexec;
     void *su;                       /* (suite-ports) su model */
     int cgi;                        /* (hw-suite K1 v4) cg model: index in the linked codegen registry */
+#ifdef XK_LLM
+    struct mm_llm *llm;             /* (hw-suite K1 walkcmd) llm model state */
+#endif
     void *xg;                       /* hrun: htp_graph *, grun: xk_aocl_graph * */
     void *xgs[3];                   /* hchunk: the vision / prefix / step htp graphs */
     uint8_t *xun3[3];               /* hchunk: their cut maps */
@@ -829,6 +841,225 @@ static void run_su(mm_model *m, int u)
     m->nexec++;
 }
 #endif
+#ifdef XK_LLM
+/* ---- (hw-suite K1 walkcmd, 2026-12-04) llm model: port of the suite-ports K3 walker's (ModelBlaster 9cfaf7e3 mb_interp_mm.c)
+ * model NAME llm ATTN ROWQ DIR PROMPTS.bin EMB16.bin STOP.bin KV_PREFIX NCALLS [HEAD_DIM KV_HEADS]
+ *     the Qwen2.5 parser of `mb-interp llm` (DIR/g<i>, DIR/head; same files and host loop) as a walker job: one job = one
+ *     command of the next utterance (cycling) = NCALLS calls (call 0 = the utterance prefill at position P, then greedy
+ *     decode steps; no stop: the fixed-length command), each call = G group units + 1 head unit (a unit = the whole graph, its
+ *     ops one by one with the RT breath). HEAD_DIM / KV_HEADS: 128 / 2 (1.5B, default) or 64 / 2 (0.5B).
+ *     KV_PREFIX: the prefix cache files KV_PREFIX.g<i>.bin (`mb-interp llm --kv-out`), or '-': the walker prefills the P
+ *     prefix ids itself (ceil(P / T) calls of the groups, the mb-interp llm prefix loop) on the first prepared copy, at prepare
+ *     time (before the run; the K1 plan interpreter has no `llm --kv-out`). EMB16.bin is mapped (mmap, read-only).
+ *     The model's graphs are prepared only for the kinds its table entries use (one packed copy for a cluster-0-only parser).
+ *     --dump: int32 utterance index, then the NCALLS greedy tokens of the last job; MM_LLM_TRACE=1: LLMJOB lines per job. */
+typedef struct mm_llm {
+    int ng, T, S, N, d, kvd, half, V, ncalls, P, nutt, utt, pos, tok, n, kvready;
+    float *cos, *sin, *bias, *logits;
+    const uint16_t *emb;
+    int *pr;
+    const int **ustart;
+    int *gen;
+    uint64_t jobs;
+    char kvp[512];
+} mm_llm;
+static float llm_h2f(uint16_t h) { _Float16 v; memcpy(&v, &h, 2); return (float)v; }
+static float *llm_gin(mbpi_graph *g, int i) { return (float *)g->t[g->inputs[i]].data; }
+static float *llm_gout(mbpi_graph *g, int i) { return (float *)g->t[g->outputs[i]].data; }
+/* host glue of one call (mb_interp.c llm_step): embeddings of the call's rows, rope cos / sin at pos, causal bias */
+static void llm_host(mm_model *m, const int *ids, int n, int pos)
+{
+    mm_llm *L = m->llm;
+    const int T = L->T, S = L->S, d = L->d, half = L->half;
+    float *x = llm_gin(&m->g[0][0], 0);
+    for (int r = 0; r < T; r++) {
+        const uint16_t *e = L->emb + (size_t)ids[r < n ? r : n - 1] * d;
+        for (int c = 0; c < d; c++) x[(size_t)r * d + c] = llm_h2f(e[c]);
+    }
+    for (int r = 0; r < T; r++)
+        for (int i = 0; i < half; i++) {
+            float inv = 1.0f / powf(1.0e6f, (float)(2 * i) / (float)(2 * half));
+            float a = (float)(pos + r) * inv;
+            L->cos[r * half + i] = cosf(a);
+            L->sin[r * half + i] = sinf(a);
+        }
+    for (int r = 0; r < T; r++) {
+        float *b = L->bias + (size_t)r * (S + T);
+        for (int j = 0; j < S; j++) b[j] = j < pos ? 0.0f : -INFINITY;
+        for (int j = 0; j < T; j++) b[S + j] = j <= r ? 0.0f : -INFINITY;
+    }
+}
+/* group gi of the current call on copy `kind`: inputs, the graph (op by op, RT breath), the n real rows' K / V into the cache */
+static void llm_group(mm_model *m, int kind, int gi)
+{
+    mm_llm *L = m->llm;
+    const int T = L->T, half = L->half, S = L->S;
+    mbpi_graph *G = &m->g[gi][kind];
+    if (gi) memcpy(llm_gin(G, 0), llm_gout(&m->g[gi - 1][kind], 0), (size_t)T * L->d * 4);
+    memcpy(llm_gin(G, 2), L->cos, (size_t)T * half * 4);
+    memcpy(llm_gin(G, 3), L->sin, (size_t)T * half * 4);
+    memcpy(llm_gin(G, 4), L->bias, (size_t)T * (S + T) * 4);
+    for (int i = 0; i < G->n_ops; i++) { mbpi_run_ops(G, i, i + 1); rt_breath(); }
+    float *kv = llm_gin(G, 1);
+    const float *kn = llm_gout(G, 1);
+    for (int l = 0; l < 2 * L->N; l++)
+        memcpy(kv + ((size_t)l * S + L->pos) * L->kvd, kn + (size_t)l * T * L->kvd, (size_t)L->n * L->kvd * 4);
+}
+static void prepare_model(mm_model *m, int kind);
+/* unit u of a job: call c = u / (ng + 1), graph gi = u % (ng + 1) (gi == ng: the head) */
+static void run_llm(mm_model *m, int kind, int u)
+{
+    mm_llm *L = m->llm;
+    if (!m->prepared[kind]) {                       /* a kind the bind check did not see (should not happen): prepare late */
+        fprintf(stderr, "k3mm: llm %s: late prepare of kind %d\n", m->name, kind);
+        prepare_model(m, kind);
+    }
+    const int c = u / (L->ng + 1), gi = u % (L->ng + 1);
+    if (u == 0) {                                   /* a new command: the next utterance from position P */
+        L->utt = (int)(L->jobs % (uint64_t)L->nutt);
+        L->pos = L->P;
+    }
+    if (gi == 0) {
+        if (c == 0) {
+            const int n = L->ustart[L->utt][0];
+            L->n = n < L->T ? n : L->T;             /* utterances fit one T-row call (checked at load) */
+            llm_host(m, L->ustart[L->utt] + 1, L->n, L->pos);
+        } else {
+            L->n = 1;
+            llm_host(m, &L->tok, 1, L->pos);
+        }
+    }
+    if (gi < L->ng) { llm_group(m, kind, gi); m->nexec++; return; }
+    mbpi_graph *H = &m->g[L->ng][kind];
+    memcpy(llm_gin(H, 0), llm_gout(&m->g[L->ng - 1][kind], 0) + (size_t)(L->n - 1) * L->d, (size_t)L->d * 4);
+    for (int i = 0; i < H->n_ops; i++) { mbpi_run_ops(H, i, i + 1); rt_breath(); }
+    const float *lg;
+    if (H->n_out == 1) lg = llm_gout(H, 0);
+    else {
+        size_t o = 0;
+        for (int i = 0; i < H->n_out; i++) {
+            const size_t nb = tb(H, H->outputs[i]);
+            memcpy((uint8_t *)L->logits + o, llm_gout(H, i), nb);
+            o += nb;
+        }
+        lg = L->logits;
+    }
+    int b = 0;                                      /* first maximum, as llm_argmax */
+    for (int i = 1; i < L->V; i++) if (lg[i] > lg[b]) b = i;
+    L->tok = b;
+    L->gen[c] = b;
+    L->pos += L->n;
+    m->nexec++;
+    if (c == L->ncalls - 1) {
+        if (getenv("MM_LLM_TRACE")) {               /* gate runs only: the job's tokens on stdout */
+            printf("LLMJOB %s job=%llu utt=%d kind=%d tokens", m->name, (unsigned long long)L->jobs, L->utt, kind);
+            for (int i = 0; i < L->ncalls; i++) printf(" %d", L->gen[i]);
+            printf("\n");
+        }
+        L->jobs++;
+    }
+}
+/* the prefix: ceil(P / T) calls of the groups from position 0 (mb-interp llm's prefix loop; no head), on copy `kind` */
+static void llm_prefill(mm_model *m, int kind)
+{
+    mm_llm *L = m->llm;
+    const int64_t t0 = mm_now();
+    for (int g = 0; g < L->ng; g++) memset(llm_gin(&m->g[g][kind], 1), 0, tb(&m->g[g][kind], m->g[g][kind].inputs[1]));
+    const int *pids = L->pr + 1;
+    for (int i = 0; i < L->P; i += L->T) {
+        L->n = L->P - i < L->T ? L->P - i : L->T;
+        L->pos = i;
+        llm_host(m, pids + i, L->n, i);
+        for (int g = 0; g < L->ng; g++) llm_group(m, kind, g);
+    }
+    uint32_t h = 2166136261u;                       /* FNV-1a of the prefix cache (identity of the prefill across builds) */
+    for (int g = 0; g < L->ng; g++) {
+        const uint8_t *p = (const uint8_t *)llm_gin(&m->g[g][kind], 1);
+        for (size_t k = 0, nb = tb(&m->g[g][kind], m->g[g][kind].inputs[1]); k < nb; k++) h = (h ^ p[k]) * 16777619u;
+    }
+    L->kvready = 1;
+    printf("LLMPREFIX %s P=%d calls=%d kind=%d ms=%.1f kvhash=%08x\n", m->name, L->P, (L->P + L->T - 1) / L->T, kind,
+           (mm_now() - t0) / 1e6, h);
+}
+static void load_llm(mm_model *m, const char *line)
+{
+    char dir[512], prm[512], emb[512], stp[512], ty[16];
+    int nc = 6, hd = 128, kvh = 2;
+    mm_llm *L = m->llm = calloc(1, sizeof *L);
+    if (sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %d %d %d", m->name, ty, &m->attn, &m->rowq, dir, prm, emb,
+               stp, L->kvp, &nc, &hd, &kvh) < 9 || nc < 1 || hd < 2 || kvh < 1) { fprintf(stderr, "k3mm: bad llm line: %s\n", line); exit(2); }
+    char a[600], b[600], c[600];
+    for (L->ng = 0; L->ng < MM_G - 1; L->ng++) {
+        snprintf(a, sizeof a, "%s/g%d.plan", dir, L->ng);
+        FILE *f = fopen(a, "rb");
+        if (!f) break;
+        fclose(f);
+        snprintf(b, sizeof b, "%s/g%d.wblob", dir, L->ng); snprintf(c, sizeof c, "%s/g%d.cblob", dir, L->ng);
+        mbpi_load_graph(&m->g[L->ng][0], a, b, c);
+    }
+    if (!L->ng) { fprintf(stderr, "k3mm: llm %s: no %s/g0.plan\n", m->name, dir); exit(2); }
+    snprintf(a, sizeof a, "%s/head.plan", dir); snprintf(b, sizeof b, "%s/head.wblob", dir); snprintf(c, sizeof c, "%s/head.cblob", dir);
+    mbpi_load_graph(&m->g[L->ng][0], a, b, c);
+    m->ng = L->ng + 1;
+    mbpi_graph *G0 = &m->g[0][0];
+    L->half = hd / 2;
+    L->T = (int)(tb(G0, G0->inputs[2]) / 4 / L->half);
+    L->d = (int)(tb(G0, G0->inputs[0]) / 4 / L->T);
+    L->kvd = kvh * hd;
+    L->N = (int)(tb(G0, G0->outputs[1]) / 4 / ((size_t)L->T * L->kvd) / 2);
+    L->S = (int)(tb(G0, G0->inputs[4]) / 4 / L->T) - L->T;
+    for (int g = 0; g < L->ng; g++) {
+        mbpi_graph *G = &m->g[g][0];
+        if (G->n_in != 5 || G->n_out != 2 || tb(G, G->inputs[1]) != (size_t)2 * L->N * L->S * L->kvd * 4) {
+            fprintf(stderr, "k3mm: llm %s: group %d interface does not match (x, kv, cos, sin, bias -> x', kv_new)\n", m->name, g); exit(2);
+        }
+    }
+    mbpi_graph *H = &m->g[L->ng][0];
+    for (int i = 0; i < H->n_out; i++) L->V += (int)(tb(H, H->outputs[i]) / 4);
+    int64_t nb;
+    L->pr = mbpi_read_file(prm, &nb);
+    if (!L->pr) { fprintf(stderr, "k3mm: llm %s: cannot read %s\n", m->name, prm); exit(2); }
+    {                                               /* EMB16 mapped read-only (272 MB for Qwen2.5-0.5B; only touched rows page in) */
+        const int fd = open(emb, O_RDONLY);
+        struct stat st;
+        if (fd < 0 || fstat(fd, &st) || st.st_size != (off_t)L->V * L->d * 2) {
+            fprintf(stderr, "k3mm: llm %s: emb %s: %lld bytes, want V %d x d %d x 2\n", m->name, emb, fd < 0 ? -1LL : (long long)st.st_size, L->V, L->d); exit(2);
+        }
+        L->emb = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+        close(fd);
+        if (L->emb == MAP_FAILED) { perror("k3mm: llm emb mmap"); exit(2); }
+    }
+    (void)stp;
+    L->P = L->pr[0];
+    const int *u = L->pr + 1 + L->P, *uend = (const int *)((const char *)L->pr + nb);
+    L->ustart = calloc(8192, sizeof(int *));
+    while (u < uend && L->nutt < 8192) {
+        if (u[0] < 1 || u[0] > L->T) { fprintf(stderr, "k3mm: llm %s: utterance of %d tokens (T %d)\n", m->name, u[0], L->T); exit(2); }
+        L->ustart[L->nutt++] = u; u += 1 + u[0];
+    }
+    if (!L->nutt) { fprintf(stderr, "k3mm: llm %s: no utterances\n", m->name); exit(2); }
+    if (strcmp(L->kvp, "-")) {
+        for (int g = 0; g < L->ng; g++) {           /* the prefix cache (mb-interp llm --kv-out) */
+            int64_t kb;
+            snprintf(a, sizeof a, "%s.g%d.bin", L->kvp, g);
+            float *kv = mbpi_read_file(a, &kb);
+            if (!kv || kb != (int64_t)tb(&m->g[g][0], m->g[g][0].inputs[1])) { fprintf(stderr, "k3mm: llm %s: bad %s\n", m->name, a); exit(2); }
+            memcpy(llm_gin(&m->g[g][0], 1), kv, (size_t)kb);
+            free(kv);
+        }
+        L->kvready = 1;
+    }
+    L->ncalls = nc;
+    L->cos = malloc((size_t)L->T * L->half * 4); L->sin = malloc((size_t)L->T * L->half * 4);
+    L->bias = malloc((size_t)L->T * (L->S + L->T) * 4); L->logits = malloc((size_t)L->V * 4);
+    L->gen = calloc((size_t)nc, 4);
+    m->type = MT_LLM; m->qkind = 0;
+    for (int c2 = 0; c2 < nc; c2++)
+        for (int g = 0; g <= L->ng; g++) add_unit(m, U_LLM, g, c2 * (L->ng + 1) + g, 0);
+    printf("LLMMODEL %s groups=%d T=%d S=%d N=%d d=%d kvd=%d V=%d P=%d utterances=%d calls=%d units=%d kv=%s\n", m->name, L->ng, L->T,
+           L->S, L->N, L->d, L->kvd, L->V, L->P, L->nutt, nc, m->nu, L->kvp);
+}
+#endif
 static void run_vq_unit(mm_model *m, int type, int kind)
 {
     if (type == U_GMPC) run_gmpc(m);
@@ -907,6 +1138,9 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
 #ifdef XK_SU
             else if (x->type == U_SU) run_su(m, x->op);
 #endif
+#ifdef XK_LLM
+            else if (x->type == U_LLM) run_llm(m, kind, x->op);
+#endif
             else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind);
             else if (x->type == U_SYNTH) run_synth(m, u);
             else run_glue(m, x->arg, x->op);
@@ -920,6 +1154,9 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
         
 #ifdef XK_SU
             else if (x->type == U_SU) run_su(m, x->op);
+#endif
+#ifdef XK_LLM
+            else if (x->type == U_LLM) run_llm(m, kind, x->op);
 #endif
             else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind);
         else if (x->type == U_SYNTH) run_synth(m, u);
@@ -1379,6 +1616,10 @@ static void load_model(const char *line)
 #else
         fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
 #endif
+#ifdef XK_LLM
+    } else if (!strcmp(ty, "llm")) {
+        load_llm(m, line);
+#endif
     } else if (!strcmp(ty, "cg") || !strcmp(ty, "codegen")) {
 #ifdef XK_CG
         /* (hw-suite K1 v4) `model NAME cg|codegen [NET]`: a ModelBlaster codegen net compiled into this walker (the registry
@@ -1618,6 +1859,9 @@ static int g_ddpm_hoist = 1;        /* --ddpm-hoist (default 1, as the ddpm driv
 static void walker_flags(int argc, char **argv);
 static void prepare_model(mm_model *m, int kind)   /* kind = the copy: 0 X100, 1 A100, 2 A100 dc (--dc-mix) */
 {
+#ifdef XK_LLM
+    if (m->type == MT_LLM && (m->prepared[kind] || (m->kinds_used && !(m->kinds_used & (1 << kind))))) return;   /* only the used kinds */
+#endif
     pthread_mutex_lock(&g_prep_mu);
     const char cc = kind == 2 ? 'D' : kind ? 'A' : 'X';
     const int xa = m->xargc && (strchr(m->xcopies, cc) || strchr(m->xcopies, '*'));
@@ -1663,6 +1907,9 @@ static void prepare_model(mm_model *m, int kind)   /* kind = the copy: 0 X100, 1
         printf("ROWINV %s kind=%s skipped_ops=%d shortened_ops=%d\n", m->name, kind == 2 ? "Adc" : kind ? "A" : "X", ns, nsh);
     }
     m->prepared[kind] = 1;
+#ifdef XK_LLM
+    if (m->type == MT_LLM && !m->llm->kvready) llm_prefill(m, kind);   /* KV_PREFIX '-': the prefix on this copy, before the run */
+#endif
     if (have_dc()) { k3_dc = dc_cli; k3_dc_ops = dc_ops_cli; }
     if (&k3_s8_pw) k3_s8_pw = s8pw_cli;
     if (&k3_dc_pw) k3_dc_pw = dcpw_cli;
@@ -2479,6 +2726,9 @@ int mbpi_mm_main(int argc, char **argv)
             }
 #endif
             else if (m->type == MT_CHUNK) fwrite(m->x, 1, m->noise, f);
+#ifdef XK_LLM
+            else if (m->type == MT_LLM) { int32_t ut = m->llm->utt; fwrite(&ut, 4, 1, f); fwrite(m->llm->gen, 4, (size_t)m->llm->ncalls, f); }
+#endif
             else if (m->type == MT_HRUN || m->type == MT_GRUN) {
                 for (int o = 0; o < m->xn_out; o++) {
                     void *b = malloc(m->xout_b[o]);
