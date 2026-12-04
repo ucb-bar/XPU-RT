@@ -16,6 +16,7 @@ Arms (perception -> planner):
   oracle   ground-truth z-depth + ground-truth semantics -> ViPlanner
 Staged (amendment 4): fd128 FastDepth-128 96x160 (sim fine-tuned) + CLIPSeg@160 -> ViPlanner; lrs DA-V2 154x266 +
 LR-ASPP-S@180x320 -> ViPlanner; k1f FastDepth-128 96x160 + LR-ASPP-S@180x320 -> ViPlanner-lite.
+Amendment 5: lm Lite-Mono 96x160 (sim fine-tuned) + CLIPSeg@160 -> ViPlanner.
 """
 import argparse, json
 
@@ -32,6 +33,8 @@ ARMS = {
     "lrs": dict(sem="lraspp", seg_arch="small", seg_ckpt="seg_small.pt", seg_hw=[180, 320], depth="dav2_fp32", dhw=[154, 266]),
     "k1f": dict(sem="lraspp", seg_arch="small", seg_ckpt="seg_small.pt", seg_hw=[180, 320], depth="nn_fastdepth128", dhw=[96, 160],
                 dckpt="fd128.pt", planner="vip_lite", shw=[180, 320]),
+    # amendment 5: Lite-Mono 96x160 (k1-newnets sim fine-tune, final iteration), litemono_src + timm stand-in in $NETFID_NETS
+    "lm": dict(sem="clipseg_lr", depth="nn_litemono", dhw=[96, 160], dckpt="lm.pt", seg_size=160, prompts="p4"),
 }
 SAFETY = dict(det="yolov8n@320", conf=0.25, corridor_m=0.45, hold_s=0.5)
 GOAL = {1.0: 5.0, 1.5: 5.0, 2.0: 6.0, 2.5: 7.0}
