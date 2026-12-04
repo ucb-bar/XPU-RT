@@ -373,7 +373,9 @@ TEA = {k: G1P.Teacher(v.split("@")[0], v.split("@")[1] if "@" in v else k, ndev)
 STU = G1P.Student(args.student, args.dl_repo, device=ndev, seed=args.dl_seed) if any(d["loco"] == "student" for d in DOG) else None
 FAST = (G1F.FastStudent(args.fast_student, args.dl_repo, device=ndev, seed=args.dl_seed, ts=[int(x) for x in args.fast_ts.split(",")] if args.fast_ts else None)
         if any(d["loco"] == "fast" for d in DOG) else None)
-ctl = G1F.Loco(rob, N, [d["loco"] for d in DOG], [d["delay"] for d in DOG], TEA, STU, pdev=ndev, seed=args.dl_seed, fast=FAST)
+STU_EVERY = [max(1, int(round(50.0 / float(d.get("stu_hz", 50.0))))) for d in DOG]      # netfid-k1t: dog.stu_hz (fast student)
+ctl = G1F.Loco(rob, N, [d["loco"] for d in DOG], [d["delay"] for d in DOG], TEA, STU, pdev=ndev, seed=args.dl_seed, fast=FAST, stu_every=STU_EVERY)
+if any(k_ > 1 for k_ in STU_EVERY): print(f"[vipcl] fast-student rate: denoiser every k ticks per env {STU_EVERY}, action delay ticks {[d['delay'] for d in DOG]}", flush=True)
 GOAL_ARM = torch.tensor([float(a_.get("vip_goal", args.vip_goal)) for a_ in arm_of])     # loco-fast: per-arm planner goal distance (m)
 cmd_log = [[] for _ in range(N)]
 M_KIN = torch.tensor([d["loco"] == "kin" for d in DOG], device=dev)
@@ -1475,7 +1477,7 @@ with open(args.out, "a") as fo:
         lt = max(float(live_t[i]), 1e-6)
         fo.write(json.dumps(dict(arm=arm_of[i]["name"], env_variant=args.env, obstacle_log=obs_log[i], contacts=cnt_log[i] if args.contact else None, person_yield=(dict(side_s=PS.side_t[i].round(2).tolist(), halt_s=PS.halt_t[i].round(2).tolist(), moved=PS.mv[i].round(2).tolist()) if PS is not None else None), people_desc=(PV.describe(people) if (V2 and people and i == 0) else None), dyn=(dict(agents=DYN.describe() if i == 0 else None, enc=DYN.summary(i)) if V2 and DYN is not None else None), arm_spec=arm_of[i], rep=rep_of[i], trail_seed=args.trail_seed,
                                  split=args.pr_split, speed=float(VARM[i]), outcome=outcome[i], success=outcome[i] == "success",
-                                 t=t_end[i], progress=float(min(float(maxprog[i]), GOAL)) / GOAL, goal_len=GOAL, dog=DOG[i], soft_contacts=float(soft_cnt[i]), radius=args.radius,
+                                 t=t_end[i], progress=float(min(float(maxprog[i]), GOAL)) / GOAL, goal_len=GOAL, dog=DOG[i], stu_preds=int(ctl.f_preds[i]), soft_contacts=float(soft_cnt[i]), radius=args.radius,
                                  dl_ms=1e3 * float(np.median(ctl.lat)) if ctl.lat else None, skill_t=dict(zip(G1F.NAMES, [float(v) for v in ctl.skill_t[i].cpu()])), cmd_log=cmd_log[i], foot_low=dict(min=float(np.min(foot_low[i])) if foot_low[i] else None, p5=float(np.percentile(foot_low[i], 5)) if foot_low[i] else None, median=float(np.median(foot_low[i])) if foot_low[i] else None, p95=float(np.percentile(foot_low[i], 95)) if foot_low[i] else None, n=len(foot_low[i])), xte_mean=float(xte_sum[i]) / lt, xte_max=float(xte_max[i]), oob_s={'0.5': round(float(oob_t[i, 0]), 2), '1.0': round(float(oob_t[i, 1]), 2), '1.5': round(float(oob_t[i, 2]), 2)}, oob_n={'0.5': int(oob_n[i, 0]), '1.0': int(oob_n[i, 1]), '1.5': int(oob_n[i, 2])},
                                  min_person_dist=float(min_pd[i]), hit_kind=hit_kind[i], hit_state=hit_state[i],
                                  trail_len=total, yolo_vis=yolo_vis[i], yolo_match=yolo_match[i], yolo_fp=yolo_fp[i],
