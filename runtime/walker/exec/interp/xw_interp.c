@@ -60,6 +60,12 @@
 #ifdef XK_EMAP
 #include "emap.h"                   /* runtime/emap: robot-centric elevation map (vq-newcomp; walker form vq-integ) */
 #endif
+#ifdef XK_CG
+#include "xw_exec_codegen.h"   /* (hw-suite K1 v4) codegen nets in the interp walker (CG=<registry .c + objects>) */
+const xw_codegen *xw_cg_lib(void);        /* xw_codegen_main.py --cli lib: the registry (setup on first call) */
+void xw_cg_lib_dump(int k, FILE *f);      /* the last completed output of registry model k */
+void xw_cg_lib_verify(void);              /* MODELBLASTER_VERIFY lines (instance 0 vs the build's golden) */
+#endif
 #ifdef XK_SPEECH
 #include "xs_speech.h"              /* runtime/speech: Silero VAD + Whisper ASR (vq-newcomp; walker forms vq-integ) */
 #endif
@@ -86,7 +92,7 @@ static void fx_wake(_Atomic uint32_t *w) { xw_os_wake32(w); }
 static inline void rt_breath(void) { xw_breath(); }
 
 /* ---- models --------------------------------------------------------------------------------------- */
-enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM, MT_EMAP, MT_VAD, MT_ASR, MT_WARM, MT_SU };
+enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM, MT_EMAP, MT_VAD, MT_ASR, MT_WARM, MT_SU, MT_CG };
 enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC, U_EMAP, U_VAD, U_ASR, U_WARM, U_SU };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
        GL_X_IN, GL_G_INIT };
@@ -153,6 +159,7 @@ typedef struct {
     float *qx, *qt, *qc, *qeps;
     uint64_t nexec;
     void *su;                       /* (suite-ports) su model */
+    int cgi;                        /* (hw-suite K1 v4) cg model: index in the linked codegen registry */
     void *xg;                       /* hrun: htp_graph *, grun: xk_aocl_graph * */
     void *xgs[3];                   /* hchunk: the vision / prefix / step htp graphs */
     uint8_t *xun3[3];               /* hchunk: their cut maps */
@@ -1069,7 +1076,7 @@ static void load_model(const char *line)
     memset(a, 0, sizeof a);
     int n = sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %511s %d", m->name, ty, &m->attn,
                    &m->rowq, a[0], a[1], a[2], a[3], a[4], a[5], &steps);
-    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "su") || !strcmp(ty, "gmpc") || !strcmp(ty, "gddpm") || !strcmp(ty, "emap") || !strcmp(ty, "vad") || !strcmp(ty, "asr") || !strcmp(ty, "warm") ||
+    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "su") || !strcmp(ty, "cg") || !strcmp(ty, "codegen") || !strcmp(ty, "gmpc") || !strcmp(ty, "gddpm") || !strcmp(ty, "emap") || !strcmp(ty, "vad") || !strcmp(ty, "asr") || !strcmp(ty, "warm") ||
                               !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
     int64_t sz;
     if (!strcmp(ty, "run")) {
@@ -1371,6 +1378,24 @@ static void load_model(const char *line)
         printf("\n");
 #else
         fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
+#endif
+    } else if (!strcmp(ty, "cg") || !strcmp(ty, "codegen")) {
+#ifdef XK_CG
+        /* (hw-suite K1 v4) `model NAME cg|codegen [NET]`: a ModelBlaster codegen net compiled into this walker (the registry
+         * of xw_codegen_main.py --cli lib); the registry model NAME (a replica name, e.g. yolov8_nano_sh_r2), else NET. Units =
+         * its dispatches; the table entry's IMPL selects the registry implementation (e.g. 0 rvv, 1-3 mix_w1/2/4). */
+        const xw_codegen *R = xw_cg_lib();
+        char nb[64] = "";
+        sscanf(line, "model %*s %*s %63s", nb);
+        m->cgi = -1;
+        for (int i = 0; i < R->n; i++) if (!strcmp(R->m[i].name, m->name)) m->cgi = i;
+        for (int i = 0; m->cgi < 0 && nb[0] && i < R->n; i++) if (!strcmp(R->m[i].name, nb)) m->cgi = i;
+        if (m->cgi < 0) { fprintf(stderr, "k3mm: cg model %s: not compiled into this walker\n", m->name); exit(2); }
+        m->type = MT_CG; m->qkind = 0; m->ng = 0;
+        for (int u = 0; u < R->m[m->cgi].job_units; u++) add_unit(m, U_SYNTH, 0, u, 0);
+        printf("MMMODEL %s units=%d impls=%d codegen %s\n", m->name, m->nu, R->m[m->cgi].n_impls, R->m[m->cgi].name);
+#else
+        fprintf(stderr, "k3mm: cg model %s needs a build with CG=<codegen registry>\n", m->name); exit(2);
 #endif
     } else if (!strcmp(ty, "su")) {
 #ifdef XK_SU
@@ -1746,6 +1771,16 @@ static const char *ex_check_entry(void *c, int model, int kind, int accel, int i
 {
     (void)c;
     const mm_model *m = &g_models[model];
+#ifdef XK_CG
+    if (m->type == MT_CG) {             /* (hw-suite K1 v4) codegen net: the registry's implementations */
+        const xw_cg_model *g = &xw_cg_lib()->m[m->cgi];
+        if (accel) return "entry kind has no implementation of its model";
+        if (impl < 0 || impl >= g->n_impls) return "entry impl";
+        if (u0 < 0 || u1 > g->n_units || u0 >= u1) return "entry unit range";
+        g_models[model].kinds_used |= 1 << kind;
+        return NULL;
+    }
+#endif
     if (impl < 0 || impl > 1) return "entry impl";
     /* A43a: a dc model runs only its A100 dc copy (impl 1); impl 1 only for dc models on the A100 */
     if (impl && !kind) return "impl 1 entry on the X100";
@@ -2052,6 +2087,18 @@ static void ex_run(void *ctx, const xw_call *c)
     const int model = c->model, kind = c->kind, impl = c->impl, u0 = c->u0, u1 = c->u1;
     xw_team *team = c->team;
     xl_handoff(c);
+#ifdef XK_CG
+    if (g_models[model].type == MT_CG) {   /* (hw-suite K1 v4) the codegen executor's run on the registry model */
+        static xw_exec cgx; static int cgx_ok;
+        if (!cgx_ok) { xw_codegen_exec((xw_codegen *)xw_cg_lib(), &cgx); cgx_ok = 1; }
+        xw_call c2 = *c;
+        c2.model = g_models[model].cgi;
+        cgx.run(cgx.ctx, &c2);
+        g_models[model].nexec++;
+        xl_push(c);
+        return;
+    }
+#endif
     /* the prepared copy: kind 0 -> 0; kind 1 -> 1 (without --dc-mix a dc model's copy 1 is its dc copy), --dc-mix
      * impl 1 -> the dc copy 2; accelerator kinds keep their kind (unit types decide) */
     const int copy = kind >= KIND_HTP ? kind : !kind ? 0 : (g_dc_mix && impl ? 2 : 1);
@@ -2404,6 +2451,9 @@ int mbpi_mm_main(int argc, char **argv)
                g_pwr_idle_w, g_pwr_win_w, g_pwr_win_w - g_pwr_idle_w, g_pwr_win_n, g_pwr_win_w * Hs * 1e3,
                (g_pwr_win_w - g_pwr_idle_w) * Hs * 1e3);
     }
+#ifdef XK_CG
+    for (int i = 0; i < g_nmodels; i++) if (g_models[i].type == MT_CG) { xw_cg_lib_verify(); break; }
+#endif
     if (mbpi_argval(argc, argv, "--dump", NULL)) {    /* the output of each model's last completed job */
         for (int i = 0; i < g_nmodels; i++) {
             mm_model *m = &g_models[i];
@@ -2416,6 +2466,9 @@ int mbpi_mm_main(int argc, char **argv)
             else if (m->type == MT_HCHUNK) fwrite(m->x, 1, m->noise, f);
             else if (m->type == MT_GMPC || m->type == MT_EMAP || m->type == MT_VAD || m->type == MT_ASR)
                 dump_vq_integ(m, f, mbpi_argval(argc, argv, "--dump", NULL));
+#ifdef XK_CG
+            else if (m->type == MT_CG) xw_cg_lib_dump(m->cgi, f);
+#endif
 #ifdef XK_SU
             else if (m->type == MT_SU) { su_dump(m->su, f); printf("SUHASH %s %08x\n", m->name, su_hash(m->su)); }
 #endif
