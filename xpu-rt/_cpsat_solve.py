@@ -229,6 +229,31 @@ def main(inp, outp):
                     tt = transfer[first_machine[cp_]][first_machine[c]]
                     model.Add(start[i] >= end[p] + tt).OnlyEnforceIf([bi, bp])
 
+    # xm_test (DIAGNOSTIC, opt-in; unset = unchanged): co-run-aware constraint XPURT_CPSAT_CORUN=
+    # "cap=N[,minw=4][,mindur=ms][,scope=all|class]": at most N wide (>= minw cores) op groups whose duration on that
+    # combination is >= mindur ms run at the same time, over the whole SoC (scope=all) or per core class (scope=class:
+    # CPU_P / CPU_E separately). One AddCumulative (demand 1) over the existing optional (op, combination) intervals.
+    _cr = os.environ.get("XPURT_CPSAT_CORUN")
+    if _cr:
+        cfg = dict(kv.split("=") for kv in _cr.split(",") if "=" in kv)
+        cap_c = int(cfg.get("cap", 2)); minw = int(cfg.get("minw", 4))
+        mind = int(float(cfg.get("mindur", 0.0)) * int(m.get("scale", 1000))); scope = cfg.get("scope", "all")
+        names = m.get("machine_names") or [str(x) for x in range(len(transfer))]
+        groups = {}
+        nwide = 0
+        for i in range(n):
+            for c in range(n_combos):
+                b = combo_lit[i][c]
+                if b is None or len(combo_machines[c]) < minw or dur[i][c] < mind:
+                    continue
+                key = "all" if scope == "all" else names[combo_machines[c][0]].split("#")[0]
+                iv = model.NewOptionalIntervalVar(start[i], dur_var[i], end[i], b, f"cr{i}_{c}")
+                groups.setdefault(key, []).append(iv); nwide += 1
+        for key, ivs in groups.items():
+            model.AddCumulative(ivs, [1] * len(ivs), cap_c)
+        print(f"cpsat corun: cap={cap_c} minw={minw} mindur={mind / int(m.get('scale', 1000))} ms scope={scope}: "
+              f"{nwide} wide (op, combination) intervals in {len(groups)} cumulative(s) {sorted(groups)}")
+
     cmax = model.NewIntVar(0, horizon, "cmax")
     model.AddMaxEquality(cmax, [end[i] for i in targets])
 
