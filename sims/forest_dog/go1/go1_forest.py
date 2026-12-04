@@ -35,6 +35,11 @@ class Loco:
         self.kind = kinds; self.T = teachers or {}; self.S = student
         self.m_st = torch.tensor([k == "student" for k in kinds], device=pdev)
         self.m_te = torch.tensor([k == "teacher" for k in kinds], device=pdev)
+        # "board": the student runs on a board (XPU-RT runtime/walker --serve-periodic): step() prepares its input
+        # record (bd_rec) and holds the last board action; apply_board() applies a new one when the board finishes it
+        self.m_bd = torch.tensor([k == "board" for k in kinds], device=pdev)
+        assert not (self.m_bd.any() and self.m_st.any()), "board and GPU student envs share the student's history"
+        self.bd_hold = torch.zeros(N, 12, device=pdev); self.bd_rec = None
         self.dl = torch.tensor(list(delays), device=pdev); self.abuf = torch.zeros(N, int(max(delays)) + 1, 12, device=pdev)
         self.code = torch.tensor([P.SKILLS[n]["code"] for n in NAMES], device=pdev)
         self.t_ep = torch.zeros(N, device=pdev); self.lat = []; self.skill = torch.zeros(N, dtype=torch.long, device=pdev)
@@ -54,6 +59,9 @@ class Loco:
             if str(self.pdev) != "cpu": torch.cuda.synchronize()
             self.lat.append(time.perf_counter() - t0)
             act = torch.where(self.m_st[:, None], a_s, act)
+        if self.m_bd.any():
+            self.bd_rec = self.S.board_record(P.student_obs(prop, self.cmd, self.code[s]))
+            act = torch.where(self.m_bd[:, None], self.bd_hold, act)
         if self.m_te.any():
             for i, n in enumerate(NAMES):
                 m = self.m_te & (s == i)
@@ -64,6 +72,12 @@ class Loco:
         self.t_ep += dt
         if live is not None:
             self.skill_t[torch.arange(self.N, device=self.pdev), s] += live.to(self.pdev).float() * dt
+
+    def apply_board(self, i, a):
+        """a board-computed action for env i, applied now (the other envs keep their current targets)"""
+        self.bd_hold[i] = a.to(self.pdev)
+        full = self.ctl.last.to(self.pdev).clone(); full[i] = self.bd_hold[i]
+        self.ctl.apply(full)
 
     def tilt_up(self):
         q = self.rob.data.root_quat_w
