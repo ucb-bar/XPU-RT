@@ -35,6 +35,9 @@ Configuration (environment):
   XPURT_HEUR_SLACK      window slack factor on long-job ends (default 0.01 of the window)
   XPURT_HEUR_SUBW       CP-SAT workers per subsolve (default 1; >1 is not deterministic unless XPURT_HEUR_INTERLEAVE)
   XPURT_HEUR_INTERLEAVE set: the SUBW-subsolver portfolio interleaved on one thread (deterministic)
+  XPURT_HEUR_REPAIR     co-run repair: best pair-late structures re-timed per round (default 4; 0 = off)
+  XPURT_HEUR_REPAIR_ROUNDS  repair rounds (default 2)
+  XPURT_HEUR_SATP       JSON dict of extra CP-SAT parameters for the subsolves (e.g. {"search_branching": 5})
 """
 from __future__ import annotations
 
@@ -264,7 +267,7 @@ class Search:
                 return []
             fast_opts.append([(h, mg) for h in homes for mg in self.migrate_options(f, h)])
         combos = list(itertools.product(*fast_opts)) if fast_opts else [()]
-        # fast homes must be disjoint
+        # fast homes must be disjoint, and a fast network's migration teams stay off every other fast home (rule R3)
         good = []
         for cb in combos:
             used = set()
@@ -274,6 +277,10 @@ class Search:
                     ok = False
                     break
                 used |= M.harts[h]
+            for i, (h, mg) in enumerate(cb):
+                for t2 in (mg or ()):
+                    if any(M.harts[t2] & M.harts[h2] for j, (h2, _) in enumerate(cb) if j != i):
+                        ok = False
             if ok:
                 good.append(cb)
         per = max(1, self.max_leaves // max(1, len(good)))
@@ -674,6 +681,8 @@ def _payload(P, allowed, window, det):
     if _env("XPURT_HEUR_INTERLEAVE"):
         # the multi-subsolver portfolio interleaved deterministically on one thread (XPURT_HEUR_SUBW subsolvers)
         m["interleave"] = True
+    if _env("XPURT_HEUR_SATP"):
+        m["sat_params"] = json.loads(_env("XPURT_HEUR_SATP"))
     return m
 
 
@@ -731,6 +740,27 @@ def evaluate(P, props, det, batch, stop_on_ok=True, log=None):
     return res
 
 
+def repair(P, r, pad=0.5):
+    """the proposal of evaluated result r with one extra window rule per co-run-late job: the job must end by its
+    subsolved end minus its replay overrun (and pad ms)"""
+    prop = json.loads(json.dumps(r["prop"]))
+    t, combo = np.asarray(r["t"], dtype=float), r["combo"]
+    c = P.ctx
+    for jn, over, _fa, _pairs in r["chk"]["pair"]["late"]:
+        if jn not in P.jobs or over <= 0:
+            continue
+        J = P.jobs[jn]
+        last = J["ops"][-1]
+        e = float(t[last] + c.dur[last, int(combo[last])])
+        hi = e - float(over) - pad
+        rel = P.release(jn)
+        if hi <= rel:
+            continue
+        prop["assign"].append({"net": J["net"], "inst": int(J["inst"]), "window": [round(rel, 3), round(hi, 3)]})
+    prop["notes"] = prop.get("notes", "") + f" | repair of cand {r['idx']}"
+    return prop
+
+
 # ------------------------------------------------------------------------------------------------ the solver
 def heur_solve(P, step_name=""):
     """-> dict(best=..., status, bounds, n_leaves, n_eval, wall) ; best = {'t','combo','chk','prop'} or None"""
@@ -767,6 +797,24 @@ def heur_solve(P, step_name=""):
     props = [to_proposal(M, L) for L in uniq[:K]]
     res = evaluate(P, props, det=float(_env("XPURT_HEUR_DET", "5")), batch=int(_env("XPURT_HEUR_BATCH", "4")),
                    log=lambda s: print(s, flush=True))
+    # repair (rule R10, the agent's feedback round): a structure whose subsolve met every deadline but whose co-run
+    # replay ends some jobs late is re-timed with those jobs' windows tightened by their replay overrun
+    R_ = int(_env("XPURT_HEUR_REPAIR", "4"))
+    for rnd in range(int(_env("XPURT_HEUR_REPAIR_ROUNDS", "2"))):
+        if R_ <= 0 or any(r.get("ok") for r in res):
+            break
+        cand = sorted([r for r in res if r.get("chk") and not r["chk"]["late"] and not r["chk"]["violations"]
+                       and r["chk"].get("pair") and not r["chk"]["pair"]["ok"]],
+                      key=lambda r: (r["score"], r["idx"]))[:R_]
+        if not cand:
+            break
+        props2 = [repair(P, r) for r in cand]
+        res2 = evaluate(P, props2, det=float(_env("XPURT_HEUR_DET", "5")), batch=int(_env("XPURT_HEUR_BATCH", "4")),
+                        log=lambda s: print(s.replace("heur cand", f"heur repair{rnd + 1}"), flush=True), stop_on_ok=False)
+        for j, r in enumerate(res2):
+            r["idx"] = len(res) + j
+            r["repair_of"] = cand[j]["idx"]
+        res += res2
     rec["n_eval"] = len(res)
     rec["evals"] = [{"idx": r["idx"], "status": r.get("sub_status"), "ok": r.get("ok"), "score": r.get("score"),
                      "max_util": (r.get("chk") or {}).get("max_util"), "errs": r["errs"][:3],

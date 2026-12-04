@@ -128,7 +128,8 @@ def main(inp, outp):
         if m.get("interleave_batch"):
             sv.parameters.interleave_batch_size = int(m["interleave_batch"])
     for k, v in (m.get("sat_params") or {}).items():
-        setattr(sv.parameters, k, v)
+        # enum values by name (e.g. "PORTFOLIO_WITH_QUICK_RESTART_SEARCH")
+        setattr(sv.parameters, k, getattr(type(sv.parameters), v) if isinstance(v, str) else v)
     t0 = time.time()
     st = sv.Solve(model)
     out = {"status": sv.StatusName(st), "wall": round(time.time() - t0, 3)}
