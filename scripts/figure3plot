@@ -1,0 +1,116 @@
+"""Fig. 3: speedup over default ROS 2, per pipeline, one panel per board.
+
+Default ROS 2 is the baseline (blue line at 1x). Bars: tuned ROS 2 (grey) and RoboRT (orange).
+One column wide (3.5 in), Times. Writes fig_makespan_final.pdf and .png next to this script.
+
+Run:  python3 make_fig3_makespan.py      (needs matplotlib)
+
+DATA: each value is makespan of default ROS 2 divided by makespan of the system, so
+  tuned  = default_makespan / tuned_makespan
+  robort = default_makespan / robort_makespan
+The values below were read off the old figure (about +/-2 %): replace them with HEADLINE.json.
+RISC-V P4 and P7 are left out because the old figure has no default-ROS 2 value for them.
+"""
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+
+# (board title, y-axis max, y ticks, [(pipeline, tuned over default, RoboRT over default), ...])
+# RISC-V runs scaled-down models, so it has its own scale; the commercial boards share one.
+BOARDS = [
+    ("Custom RISC-V chips", 14, [0, 4, 8, 12], [
+        ("P1", 1.00, 2.64), ("P2", 1.00, 13.25), ("P3", 1.01, 1.93), ("P6", 1.00, 1.50),
+    ]),
+    ("VENTUNO Q", 9, [0, 2, 4, 6, 8], [
+        ("P1", 0.85, 1.00), ("P2", 0.99, 1.03), ("P3", 1.03, 1.16), ("P4", 2.87, 2.78),
+        ("P5", 1.00, 1.06), ("P6", 1.13, 2.04), ("P7", 1.04, 1.27),
+    ]),
+    ("K3", 9, [0, 2, 4, 6, 8], [
+        ("P1", 6.78, 5.83), ("P2", 0.96, 4.70), ("P3", 1.93, 2.24), ("P4", 1.26, 5.03),
+        ("P5", 3.73, 3.69), ("P6", 8.15, 7.74), ("P7", 4.00, 6.24),
+    ]),
+    ("K1", 9, [0, 2, 4, 6, 8], [
+        ("P1", 1.03, 2.18), ("P2", 1.44, 1.96), ("P2", 0.99, 2.12),  # two P2 variants
+        ("P3", 1.88, 2.71), ("P6", 3.66, 3.95), ("P7", 2.64, 3.14),
+    ]),
+]
+TASK_NAMES = {"P1": "Legs", "P2": "Nav", "P3": "Detect", "P4": "Lang",
+              "P5": "VLA", "P6": "Drone", "P7": "Map"}
+
+OUT_DIR = Path(__file__).parent
+FIG_W_IN, FIG_H_IN = 3.5, 3.05
+ROBORT = "#DF6420"       # orange
+TUNED = "#808080"        # grey
+DEFAULT_ROS = "#2F6DB5"  # blue baseline
+TEXT = "#222222"
+AXIS = "#6B6B6B"
+GRID = "#EBEBEB"
+BAR_W = 0.36
+PAIR_GAP = 0.04
+BASELINE_STYLE = {"color": DEFAULT_ROS, "lw": 1.0, "ls": "-"}
+
+
+def setup_style():
+    plt.rcParams.update({
+        "font.family": "serif",
+        "font.serif": ["Times New Roman", "Times", "Nimbus Roman", "STIXGeneral"],
+        "mathtext.fontset": "stix",
+        "font.size": 7,
+        "axes.linewidth": 0.5,
+        "xtick.major.size": 0,
+        "ytick.major.size": 2,
+        "ytick.major.width": 0.5,
+        "xtick.major.pad": 1.5,
+        "ytick.major.pad": 1.5,
+        "pdf.fonttype": 42,
+    })
+
+
+def draw_panel(ax, title, y_max, y_ticks, rows):
+    xs = list(range(len(rows)))
+    offset = (BAR_W + PAIR_GAP) / 2
+    ax.bar([x - offset for x in xs], [r[1] for r in rows], BAR_W, color=TUNED, zorder=2)
+    ax.bar([x + offset for x in xs], [r[2] for r in rows], BAR_W, color=ROBORT, zorder=2)
+    ax.axhline(1.0, zorder=3, **BASELINE_STYLE)
+    ax.set_xticks(xs)
+    ax.set_xticklabels([f"{r[0]}\n{TASK_NAMES[r[0]]}" for r in rows], fontsize=5.0,
+                       linespacing=1.0)
+    ax.set_xlim(-0.55, len(rows) - 0.45)
+    ax.set_ylim(0, y_max)
+    ax.set_yticks(y_ticks)
+    ax.tick_params(axis="y", labelsize=5.8, colors=TEXT)
+    ax.yaxis.grid(True, color=GRID, lw=0.5, zorder=0)
+    ax.set_axisbelow(True)
+    ax.set_title(title, fontsize=6.5, loc="left", pad=2.5)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(AXIS)
+
+
+def main():
+    setup_style()
+    fig = plt.figure(figsize=(FIG_W_IN, FIG_H_IN))
+    grid = fig.add_gridspec(2, 2, left=0.095, right=0.99, top=0.885, bottom=0.085,
+                            wspace=0.2, hspace=0.42)
+    for idx, (title, y_max, y_ticks, rows) in enumerate(BOARDS):
+        draw_panel(fig.add_subplot(grid[idx // 2, idx % 2]), title, y_max, y_ticks, rows)
+
+    fig.legend(handles=[Line2D([], [], label="Default ROS 2 (baseline, 1×)", **BASELINE_STYLE),
+                        Patch(color=TUNED, label="Tuned ROS 2"),
+                        Patch(color=ROBORT, label="RoboRT")],
+               loc="upper center", bbox_to_anchor=(0.55, 1.0), ncol=3, frameon=False,
+               fontsize=6.5, handlelength=1.6, handleheight=0.8, handletextpad=0.4,
+               columnspacing=1.2)
+    fig.text(0.015, 0.495, "Speedup over default ROS 2 (×)", rotation=90, ha="left",
+             va="center", fontsize=7, weight="bold")
+
+    for ext in ("pdf", "png"):
+        fig.savefig(OUT_DIR / f"fig_makespan_final.{ext}", dpi=400)
+    print("wrote", OUT_DIR / "fig_makespan_final.pdf")
+
+
+if __name__ == "__main__":
+    main()
