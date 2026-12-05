@@ -217,6 +217,31 @@ class Problem:
             res += [self.teams[ks[0]]] + ([self.teams[ks[-1]]] if len(ks) > 1 else [])
         return tuple(res)
 
+    def _partial_lines(self, ops, teams_ok):
+        """teams usable on some but not all op groups of a many-group net (e.g. FireSim Gemmini M teams of mixed nets):
+        one line per shown team with its usable group ranges and per-group times (SW-a fix; lines are only added)"""
+        part = [k for k in range(self.ctx.n_combos) if k not in teams_ok and any(k in self.usable[i] for i in ops)]
+        if not part:
+            return []
+        if self.naming == "k1":
+            names = [tn for tn in ("01", "0123", "45", "4567") if self.team_idx.get(tn) in part]
+        else:
+            names = list(self._show_teams(part))
+        out = []
+        for tn in names:
+            k = self.team_idx[tn]
+            gs = [g for g, i in enumerate(ops) if k in self.usable[i]]
+            runs, a = [], gs[0]
+            for p_, q in zip(gs, gs[1:] + [None]):
+                if q != p_ + 1:
+                    runs.append((a, p_))
+                    a = q
+            out.append(f"    groups usable at {tn} ({len(gs)} of {len(ops)}; the other groups cannot run on {tn}): "
+                       + "; ".join((f"{x}..{y}: " if y > x else f"{x}: ")
+                                   + " ".join(f"{self.ctx.dur[ops[g], k]:.1f}" for g in range(x, y + 1))
+                                   for x, y in runs))
+        return out
+
     # -------------------------------------------------------------------------------------------- serialiser
     def serialise(self):
         c, L = self.ctx, []
@@ -270,6 +295,7 @@ class Problem:
                     k = self.team_idx.get(tn)
                     if k is not None and k in teams_ok:
                         L.append(f"    groups 0..{ng - 1} at {tn}: " + " ".join(f"{c.dur[i, k]:.1f}" for i in ops))
+                L += self._partial_lines(ops, teams_ok)
             else:
                 for g, i in enumerate(ops):
                     L.append(f"    group {g}: " + " ".join(f"{self.teams[k]}:{c.dur[i, k]:.2f}" for k in self.usable[i]))
