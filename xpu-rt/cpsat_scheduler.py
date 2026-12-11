@@ -435,6 +435,13 @@ def build_payload(ctx, time_limit: float = 60.0,
         if verbose:
             print(f"  cpsat: power constraints peak {P.get('peak_cap_W')} W, mean {P.get('energy_cap_W')} W; "
                   f"unprofiled (network, placement): {sorted(missing)[:12]}")
+    # hw-suite H12 (opt-in; keys absent unless set, so the default payload is unchanged):
+    # XPURT_CPSAT_CORETIME=1 adds stage 3 (minimise sum width x duration with the
+    # stage-2 slack held); XPURT_CPSAT_STAGE_SPLIT="a,b,c" fixes the per-stage budgets.
+    if os.environ.get("XPURT_CPSAT_CORETIME", "") not in ("", "0"):
+        model["coretime"] = 1
+    if os.environ.get("XPURT_CPSAT_STAGE_SPLIT"):
+        model["stage_split"] = [float(x) for x in os.environ["XPURT_CPSAT_STAGE_SPLIT"].split(",")]
     if warm_start is not None:
         ws_t, ws_alpha = warm_start
         # A hint has to be *complete and self-consistent* to be usable: CP-SAT
@@ -641,6 +648,25 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
     alpha = np.zeros((ctx.n, ctx.n_combos))
     for i, c in enumerate(sol["combo"]):
         alpha[i, int(c)] = 1.0
+    stage3_check = None
+    if "stage2_start" in sol:
+        # hw-suite H12 (a) host test (c), enforced: the core-time stage may never
+        # add planned window misses vs the stage-2 plan (float model, the same
+        # finish > max_end + 1e-6 rule run_xpurt_schedule ranks candidates on).
+        def _miss(tt, combo):
+            return sum(1 for i, c in enumerate(combo)
+                       if np.isfinite(ctx.max_end[i])
+                       and float(tt[i]) + float(ctx.dur[i][int(c)]) > float(ctx.max_end[i]) + 1e-6)
+        t2 = np.array(sol["stage2_start"], dtype=float) / _SCALE
+        m2, m3 = _miss(t2, sol["stage2_combo"]), _miss(t, sol["combo"])
+        stage3_check = {"stage2_misses": m2, "stage3_misses": m3, "reverted": m3 > m2}
+        print(f"x2stage check=stage3_vs_stage2 stage2_misses={m2} stage3_misses={m3} "
+              f"reverted={int(m3 > m2)}", flush=True)
+        if m3 > m2:
+            t = t2
+            alpha = np.zeros((ctx.n, ctx.n_combos))
+            for i, c in enumerate(sol["stage2_combo"]):
+                alpha[i, int(c)] = 1.0
     LAST_SOLVE.clear()
     LAST_SOLVE.update(
         status=sol["status"],
@@ -653,6 +679,8 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
         objective_mode=sol.get("objective_mode", "makespan"),
         stages=sol.get("stages", []),
     )
+    if stage3_check is not None:
+        LAST_SOLVE["stage3_check"] = stage3_check
     if "horizon" in sol:
         LAST_SOLVE.update(horizon=sol["horizon"] / _SCALE,
                           horizon_sum_of_max=sol["horizon_sum_of_max"] / _SCALE)

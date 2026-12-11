@@ -782,6 +782,27 @@ def schedule_iree_networks(
         # Network names for job -> (network, instance) splits (job_names.split_job_name); read by the
         # memctn adapter (memctn_sched), where a trailing-digit split would merge det0..det7 into one network.
         workload.network_names = sorted({str(v.get("identifier", k)) for k, v in networks.items()})
+        _opf = os.environ.get("XPURT_OP_FACTORS")
+        if _opf:
+            # hw-suite H12a (xf2c, opt-in): per-operation duration factors by machine kind,
+            # {"<operation_name>": {"cpu_p": f, "cpu_e": f}} (operation_name = "<job><dispatch>",
+            # e.g. "det00_dispatch_1"). Each factor multiplies that op's profiled times on every
+            # combination of that kind; priced-out options (>= 1e5 ms) and ops not in the file
+            # are unchanged. Periodic instances share one times list, so each scaled op gets a copy.
+            _F = json.load(open(_opf))
+            _ck = [machine_type_prefix(c[0]).lower() for c in workload.get_machine_combinations()]
+            _n_ops = _n_vals = 0
+            for _op in workload.operations:
+                _f = _F.get(str(_op.operation_name or ""))
+                if not _f:
+                    continue
+                _pt = list(_op.processing_times)
+                for _c, _t in enumerate(_pt):
+                    if _c < len(_ck) and _t is not None and np.isfinite(_t) and float(_t) < 1e5 and _ck[_c] in _f:
+                        _pt[_c] = float(_t) * float(_f[_ck[_c]]); _n_vals += 1
+                _op.processing_times = _pt
+                _n_ops += 1
+            print(f"  XPURT_OP_FACTORS={_opf}: scaled {_n_ops} op(s), {_n_vals} value(s)")
         return workload
 
     def _create_workload():
@@ -1193,6 +1214,8 @@ def schedule_iree_networks(
                             print(f"  cpsat warm-best picker {_n}: has_misses={_k[0]} missed_windows={_k[1]} objective_makespan={_k[2]}", flush=True)
                         if cands:
                             print(f"  cpsat warm-best hint = {cands[0][2]}", flush=True)
+                        if os.environ.get("XPURT_CPSAT_HINTS"):
+                            print(f"  cpsat warm-best hint key = {cands[0][0] if cands else None}", flush=True)
                         return cands[0][1] if cands else None
 
                     def _greedy_fn(_w, _cp=_cp):
