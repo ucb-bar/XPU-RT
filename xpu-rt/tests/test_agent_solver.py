@@ -93,3 +93,26 @@ def test_subsolve_and_check():
     chk = A.check(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
     assert not chk["ok"] and chk["over_ms"] and chk["score"] > 0
     assert "h0 busy" in A.gantt_text(P, np.asarray(sub["start"]) / 1000.0, sub["combo"])
+
+
+def test_generic_naming():
+    """non-K1 machine sets (K3 8 + 8, VENTUNO with an HTP lane): kind letter + core indices, per-machine accounting"""
+    mach = ["CPU_P#0", "CPU_P#1", "CPU_E#0", "HTP#0"]
+    combos = [["CPU_P#0"], ["CPU_P#1"], ["CPU_P#0", "CPU_P#1"], ["CPU_E#0"], ["HTP#0"]]
+    ops = [Operation([6, 6, 4, 7, 2], operation_name=f"per{k}_dispatch_0", job_id=k, min_start_t=10.0 * k,
+                     max_end_t=10.0 * k + 10.0) for k in range(4)]
+    w = Workload(ops, mach, np.zeros((4, 4)), job_names=[f"per{k}" for k in range(4)], machine_combinations=combos)
+    spec = {"hyperperiod_ms": 40.0, "networks": {"per": {"period": 10.0, "window_duration": 10.0, "num_instances": 4}},
+            "edges": []}
+    os.environ["XPURT_AGENT_KINDS"] = "CPU_P=X,CPU_E=A"
+    try:
+        P = A.Problem(w, spec)
+    finally:
+        del os.environ["XPURT_AGENT_KINDS"]
+    assert P.naming == "generic" and P.teams == ["X0", "X1", "X01", "A0", "H0"]
+    assert "MACHINES: X0-X1 = CPU_P (2); A0-A0 = CPU_E (1); H0-H0 = HTP (1)" in P.serialise()
+    al, win, errs, _ = A.validate(P, {"assign": [{"net": "per", "cycle": ["H0", "X01"]}]})
+    assert not errs
+    chk = A.check(P, np.array([0.0, 10.0, 20.0, 30.0]), [4, 2, 4, 2])
+    assert chk["ok"] and set(chk["util"]) == {0, 1, 2, 3} and abs(chk["util"][3] - 0.1) < 1e-9
+    assert "H0 busy 4 ms" in A.gantt_text(P, np.array([0.0, 10.0, 20.0, 30.0]), [4, 2, 4, 2])

@@ -28,6 +28,14 @@ def main(inp, outp):
     guard = float(m.get("guard", 1.0))
     horizon = int(-(-horizon * max(1.0, guard) // 1))
     horizon = max(horizon, max((v for v in max_end if v >= 0), default=0)) + 1
+    # XPURT_CPSAT_APER_HORIZON (computed in cpsat_scheduler.build_payload): a
+    # bound every aperiodic end fits under in some feasible schedule, in place
+    # of the sum of every op's largest duration. Periodic ops keep max_end.
+    horizon_sum_of_max = horizon
+    if m.get("aper_horizon") is not None:
+        horizon = max(int(m["aper_horizon"]), max((v for v in max_end if v >= 0), default=0)) + 1
+        print(f"cpsat horizon: aper_horizon bound {horizon - 1} (sum-of-max was {horizon_sum_of_max - 1}); "
+              f"guards={json.dumps(m.get('guards', {}))}")
 
     # ------------------------------------------------------------------
     # Redundant bounds.
@@ -434,6 +442,16 @@ def main(inp, outp):
         # reliable way to tell a used hint from a silently-discarded one.
         if os.environ.get("CPSAT_LOG"):
             sv.parameters.log_search_progress = True
+        # XPURT_CPSAT_PARAMS (opt-in; unset = unchanged; port of 4e7f653 into the staged solver, every stage):
+        # SatParameters in text format merged over the above, e.g. "cp_model_probing_level:0".
+        _extra = os.environ.get("XPURT_CPSAT_PARAMS")
+        if _extra:
+            if hasattr(sv.parameters, "merge_text_format"):      # ortools >= 9.13 (pybind parameters)
+                sv.parameters.merge_text_format(_extra)
+            else:
+                from google.protobuf import text_format
+                text_format.Merge(_extra, sv.parameters)
+            print(f"cpsat params: {_extra}")
         return sv
 
     def _snapshot(sv):
@@ -472,6 +490,9 @@ def main(inp, outp):
     stages = [{"stage": "makespan", "status": name, "wall": round(time.time() - t0, 3)}]
     out = {"status": name, "objective_mode": mode}
     snap = None
+    if m.get("aper_horizon") is not None:
+        out["horizon"] = horizon - 1
+        out["horizon_sum_of_max"] = horizon_sum_of_max - 1
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         snap = _snapshot(solver)
         out["objective"] = solver.ObjectiveValue()

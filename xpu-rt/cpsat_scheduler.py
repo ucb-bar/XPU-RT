@@ -16,11 +16,14 @@ that interpreter.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import math
 import os
 import subprocess
 import tempfile
+import time
 
 import numpy as np
 
@@ -40,6 +43,9 @@ _SCALE = 1000
 # optimality gap is indistinguishable from a proven OPTIMAL one.
 LAST_SOLVE: dict = {}
 LAST_PHASES: dict = {}   # k1-gran: network -> chosen release phase (ms) under XPURT_CPSAT_PHASE
+# What the opt-in model guards (XPURT_DROP_PENALTY_OPTIONS, XPURT_CPSAT_APER_HORIZON) did to the
+# last payload; run_xpurt_schedule copies it into the schedule metadata. Empty when neither is set.
+LAST_GUARDS: dict = {}
 
 # Milliseconds -> integer microseconds, rounded outwards. The epsilon absorbs
 # binary-representation noise so an exact 3.0 ms does not become 3001 us.
@@ -116,6 +122,93 @@ def _phase_slack():
     """k1-gran: with XPURT_CPSAT_PHASE a hint may sit up to the phase maximum past an op's unshifted window"""
     ph = os.environ.get("XPURT_CPSAT_PHASE")
     return int(round(float(ph.split(":")[0]) * _SCALE)) if ph else 0
+def _penalty_options(ctx) -> list[list[int]]:
+    """Per op, the combinations priced as unsupported. First idiom, profile_loader's: best_real + min(COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT * best_real),
+    where best_real is the op's cheapest option. Matched exactly (relative
+    1e-9), so a real but slow option (a 1.1 s fp16 conv on Gemmini against a
+    17.7 ms rvv one) is never mistaken for a penalty."""
+    from profile_loader import COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT
+    # Second idiom: the hw-suite kits (k1kit / vqkit / calibrate_h9 / calibrate_h14 fix_sentinels) write an
+    # unsupported option as a finite max(10 x H, 10 s). Any option at or above XPURT_DROP_PENALTY_MIN_MS
+    # (default 10000 ms) that is not the op's cheapest counts as penalty-priced too.
+    big = float(os.environ.get("XPURT_DROP_PENALTY_MIN_MS", "10000"))
+    out = []
+    for i in range(ctx.n):
+        row = ctx.dur[i]
+        fin = [float(d) for d in row if np.isfinite(d) and d >= 0]
+        if not fin:
+            out.append([]); continue
+        best = min(fin)
+        pen = best + min(COMBO_PENALTY_CAP_MS, COMBO_PENALTY_MULT * (best or 1.0))
+        out.append([c for c in range(ctx.n_combos)
+                    if np.isfinite(row[c]) and float(row[c]) > best
+                    and (abs(float(row[c]) - pen) <= 1e-9 * max(1.0, pen) or float(row[c]) >= big)])
+    return out
+
+
+def _aper_horizon(ctx, model, mode: str, margin: float, restrict_to_nonperiodic: bool) -> dict:
+    """XPURT_CPSAT_APER_HORIZON: an upper bound for the one-shot (aperiodic)
+    ops' domain that a feasible schedule always fits under, in place of the
+    sum of every op's largest duration.
+
+      worst : H_p + sum over aperiodic ops of their largest remaining option
+              + their largest incoming transfer, where H_p is the last periodic
+              deadline. Every periodic instance is done by H_p, so running the
+              one-shot ops serially after it, each on any option, is feasible
+              whatever the periodic work does to them.
+      greedy: margin x the aperiodic makespan of a feasible list schedule,
+              floored at H_p. The schedule is the warm-start hint when one was
+              integerised (it is feasible in the integer model), else a naive
+              periodic-first list schedule (heft_edf with every periodic op
+              lifted: periodic ops by deadline on their fastest free option,
+              one-shot ops backfilled).
+      auto  : min(worst, greedy), but never below the greedy schedule's own
+              aperiodic makespan, so a feasible solution is always inside.
+    """
+    dur = model["dur"]
+    aper = [i for i in range(ctx.n) if not ctx.periodic[i]]
+    pmax = max((v for v in model["max_end"] if v >= 0), default=0)
+    info = {"mode": mode, "margin": margin, "H_p": pmax / _SCALE}
+    if not aper:
+        info["note"] = "no aperiodic ops; horizon unchanged"
+        return info
+    tr = model["transfer"]
+    tmax = max((max(r) for r in tr), default=0) if tr else 0
+    worst = pmax + sum(max(d for d in dur[i] if d >= 0) + (tmax if ctx.pred[i] else 0)
+                       for i in aper if any(d >= 0 for d in dur[i]))
+    info["worst"] = worst / _SCALE
+    g_end, g_src = None, None
+    if "hint_end" in model:
+        g_end = max(model["hint_end"][i] for i in aper)
+        g_src = "hint"
+    else:
+        try:
+            from metaheuristics import heft_edf_schedule
+            t, al = heft_edf_schedule(ctx.workload, gate=float("inf"),
+                                      restrict_to_nonperiodic=restrict_to_nonperiodic,
+                                      core_time_price=None)
+            placed = _integerize(ctx, t, al, dur)
+            if placed is not None:
+                g_end = max(placed[1][i] for i in aper)
+                g_src = "periodic-first list schedule"
+        except Exception as e:                          # noqa: BLE001
+            info["greedy_error"] = f"{type(e).__name__}: {e}"
+    if g_end is not None:
+        greedy = max(pmax, int(math.ceil(g_end * margin)))
+        info.update(greedy=greedy / _SCALE, greedy_makespan=g_end / _SCALE, greedy_source=g_src)
+    if mode == "worst" or g_end is None:
+        bound = worst
+        if mode != "worst":
+            info["note"] = "no feasible greedy schedule; using worst"
+    elif mode == "greedy":
+        bound = greedy
+    else:
+        bound = min(worst, greedy)
+        if bound < g_end:
+            bound = greedy
+    info["bound"] = bound / _SCALE
+    info["bound_int"] = int(bound)
+    return info
 
 
 def build_payload(ctx, time_limit: float = 60.0,
@@ -272,7 +365,64 @@ def build_payload(ctx, time_limit: float = 60.0,
             model["hint_combo"] = combos
             model["hint_dur"] = [dur_int[i][combos[i]] for i in range(ctx.n)]
             model["hint_end"] = ends
+    # Opt-in model guards (Q675). Both unset: the payload is byte-identical.
+    guards = {}
+    if os.environ.get("XPURT_DROP_PENALTY_OPTIONS") == "1":
+        pen = _penalty_options(ctx)
+        hc = model.get("hint_combo")
+        dropped = kept_for_hint = 0
+        for i, cs in enumerate(pen):
+            real = [c for c in range(ctx.n_combos) if model["dur"][i][c] >= 0 and c not in cs]
+            if not real:
+                continue                     # no supported option: keep the penalised ones
+            for c in cs:
+                if hc is not None and hc[i] == c:
+                    kept_for_hint += 1       # the hint sits on it; dropping would void the hint
+                    continue
+                model["dur"][i][c] = -1
+                dropped += 1
+        guards["drop_penalty_options"] = {"dropped": dropped, "kept_for_hint": kept_for_hint,
+                                          "ops_with_penalty": sum(1 for cs in pen if cs)}
+    _ah = os.environ.get("XPURT_CPSAT_APER_HORIZON")
+    if _ah:
+        mode = _ah.strip().lower()
+        if mode in ("1", "on", "default"):
+            mode = "auto"
+        if mode not in ("auto", "worst", "greedy"):
+            raise ValueError(f"XPURT_CPSAT_APER_HORIZON={_ah!r}: expected auto, worst or greedy")
+        margin = float(os.environ.get("XPURT_CPSAT_APER_HORIZON_MARGIN", "1.2"))
+        info = _aper_horizon(ctx, model, mode, margin, restrict_to_nonperiodic)
+        if "bound_int" in info:
+            model["aper_horizon"] = info["bound_int"]
+        guards["aper_horizon"] = {k: v for k, v in info.items() if k != "bound_int"}
+    LAST_GUARDS.clear()
+    LAST_GUARDS.update(guards)
+    if guards:
+        model["guards"] = guards
+        if verbose:
+            print(f"  cpsat guards: {json.dumps(guards)}")
     return model
+
+
+@contextlib.contextmanager
+def solve_lock():
+    """Opt-in (hw-suite H9 d): XPURT_SOLVE_LOCK=<path> holds flock(2) on <path> (the study's shared solve lock, the
+    same lock flock(1) takes) around each CP-SAT subprocess only, so a long agent solve never holds it between its
+    CP-SAT calls. Unset = no lock (unchanged)."""
+    p = os.environ.get("XPURT_SOLVE_LOCK")
+    if not p:
+        yield
+        return
+    fd = os.open(p, os.O_RDONLY | os.O_CREAT, 0o664)
+    try:
+        t0 = time.time()
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        w = time.time() - t0
+        if w > 1.0:
+            print(f"  solve lock: waited {w:.0f} s", flush=True)
+        yield
+    finally:
+        os.close(fd)
 
 
 def cpsat_available() -> str | None:
@@ -345,9 +495,10 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
         inp, outp = os.path.join(td, "model.json"), os.path.join(td, "sol.json")
         with open(inp, "w") as fh:
             json.dump(model, fh)
-        proc = subprocess.run([python, _SOLVER_SCRIPT, inp, outp],
-                              capture_output=True, text=True,
-                              timeout=time_limit + 300)
+        with solve_lock():
+            proc = subprocess.run([python, _SOLVER_SCRIPT, inp, outp],
+                                  capture_output=True, text=True,
+                                  timeout=time_limit + 300)
         if verbose and proc.stdout:
             print(proc.stdout.rstrip())
         if proc.returncode != 0 or not os.path.exists(outp):
@@ -389,6 +540,9 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
         objective_mode=sol.get("objective_mode", "makespan"),
         stages=sol.get("stages", []),
     )
+    if "horizon" in sol:
+        LAST_SOLVE.update(horizon=sol["horizon"] / _SCALE,
+                          horizon_sum_of_max=sol["horizon_sum_of_max"] / _SCALE)
     if verbose:
         print(f"  cpsat: status={sol['status']} objective={sol['objective'] / _SCALE:.2f} ms "
               f"bound={sol['best_bound'] / _SCALE:.2f} ms wall={sol['wall']:.1f}s")

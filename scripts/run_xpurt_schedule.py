@@ -1479,6 +1479,24 @@ def schedule_iree_networks(
             }
         with open(json_output_path, "w") as f:
             json.dump(_out, f, indent=2)
+    try:
+        import cpsat_scheduler as _cs_mod
+        _guards = dict(getattr(_cs_mod, "LAST_GUARDS", {}) or {})
+    except Exception:
+        _guards = {}
+    if _guards:
+        # Opt-in CP-SAT model guards (XPURT_DROP_PENALTY_OPTIONS / XPURT_CPSAT_APER_HORIZON):
+        # what they did, and the horizon CP-SAT used. Absent when neither is set.
+        with open(json_output_path) as f:
+            _out = json.load(f)
+        _g = dict(_guards)
+        _ls = dict(getattr(_cs_mod, "LAST_SOLVE", {}) or {})
+        if "horizon" in _ls:
+            _g["cpsat_horizon_ms"] = _ls["horizon"]
+            _g["cpsat_horizon_sum_of_max_ms"] = _ls["horizon_sum_of_max"]
+        _out.setdefault("metadata", {})["cpsat_guards"] = _g
+        with open(json_output_path, "w") as f:
+            json.dump(_out, f, indent=2)
     if contract is not None:
         with open(json_output_path) as f:
             _out = json.load(f)
