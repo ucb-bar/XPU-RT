@@ -199,6 +199,7 @@ def main(inp, outp):
     n_machines = len(transfer)
     per_machine = [[] for _ in range(n_machines)]
     ivs = {}
+    op_iv = {}   # (op, combination) -> its optional interval (read only by the opt-in start-slack rows below)
     for i in range(n):
         for c in range(n_combos):
             b = combo_lit[i][c]
@@ -214,6 +215,7 @@ def main(inp, outp):
             else:
                 iv = model.NewOptionalIntervalVar(start[i], dur_var[i], end[i], b,
                                                   f"iv{i}_{c}")
+            op_iv[(i, c)] = iv
             # One interval per machine the combination actually occupies.
             #
             # This used to walk the conflict row and file the interval under
@@ -236,6 +238,39 @@ def main(inp, outp):
     for machine_intervals in per_machine:
         if len(machine_intervals) > 1:
             model.AddNoOverlap(machine_intervals)
+
+    # hw-suite H26 (b), opt-in (payload key "start_slack", set by XPURT_START_SLACK_MARGINS; absent = unchanged model):
+    # for a guarded op i with margin m and every machine its combination occupies, a guard interval [s_i - m, s_i) that no
+    # op of the predecessor set may overlap on that machine. With the machine's no-overlap above this is exactly: every
+    # predecessor-set op on the machine ends <= s_i - m or starts >= e_i. Guards may overlap each other and any op outside
+    # the predecessor set (other periodic instances): one cumulative per machine, guards demand 1, predecessor ops demand
+    # K = #guards on the machine, capacity K.
+    ss = m.get("start_slack")
+    if ss:
+        g_m = [[] for _ in range(n_machines)]
+        p_m = [[] for _ in range(n_machines)]
+        for i, mm in ss["guard"]:
+            mm = int(mm)
+            for c in range(n_combos):
+                b = combo_lit[i][c]
+                if b is None or mm <= 0:
+                    continue
+                g = model.NewOptionalIntervalVar(start[i] - mm, mm, start[i], b, f"g{i}_{c}")
+                for mi in combo_machines[c]:
+                    g_m[mi].append(g)
+        for j in ss["pred_ops"]:
+            for c in range(n_combos):
+                if (j, c) in op_iv:
+                    for mi in combo_machines[c]:
+                        p_m[mi].append(op_iv[(j, c)])
+        n_rows = 0
+        for mi in range(n_machines):
+            if g_m[mi] and p_m[mi]:
+                K = len(g_m[mi])
+                model.AddCumulative(p_m[mi] + g_m[mi], [K] * len(p_m[mi]) + [1] * len(g_m[mi]), K)
+                n_rows += 1
+        print(f"cpsat start_slack: {len(ss['guard'])} guarded ops, {len(ss['pred_ops'])} predecessor-set ops, "
+              f"{sum(map(len, g_m))} guard intervals, {n_rows} machine cumulatives")
 
     # Precedence, including the transfer cost between the predecessor's
     # combination and this op's.
