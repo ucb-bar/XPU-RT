@@ -12,6 +12,7 @@ scaled by the largest factor of the co-runners that overlap it; overlaps move wh
 `stu_margin_ms` before its window end) and per-hart busy against the cap.
 """
 import collections
+import re
 import json
 import os
 
@@ -21,6 +22,7 @@ OVL = 0.3
 
 
 def canon(net):
+    net = re.sub(r"__c\d+$", "", net)          # k1-optab t9: nav-chain copies <net>__c<k> share their network's factors
     if net.startswith("mpc_"):
         return "mpc"
     return ALIAS.get(net, STANDIN.get(net, net))
@@ -43,7 +45,8 @@ def _hart(m):
 
 
 def _net_of(job, names):
-    return next((n for n in names if job.startswith(n) and job[len(n):].isdigit()), None)
+    # k1-optab t9: a one-shot (aperiodic) network's job name is the network name itself (no instance number)
+    return next((n for n in names if job == n or (job.startswith(n) and job[len(n):].isdigit())), None)
 
 
 def factor(table, victim, same, other, key="factor"):
@@ -69,7 +72,7 @@ def retime(dispatches, spec, table, iters=8, key="factor"):
         job = str(d["job_name"])
         n = _net_of(job, names)
         g = int(str(k).rsplit("_dispatch_", 1)[1]) if "_dispatch_" in str(k) else int(d.get("id", 0))
-        rows.append({"key": k, "job": job, "net": n, "inst": int(job[len(n):]) if n else 0, "g": g,
+        rows.append({"key": k, "job": job, "net": n, "inst": int(job[len(n):]) if (n and job[len(n):]) else 0, "g": g,
                      "harts": [_hart(m) for m in str(d["hardware_target"]).split("+")],
                      "s0": float(d["start_time"]), "d0": float(d["duration"]),
                      "rel_us": d.get("release_us")})
@@ -95,7 +98,7 @@ def retime(dispatches, spec, table, iters=8, key="factor"):
                 t = max(t, jend[r["job"]])
             if r["g"] == 0 and r["net"]:
                 for (pn, lag) in preds.get(r["net"], []):
-                    pe = jend.get(f"{pn}{r['inst'] - lag}")
+                    pe = jend.get(pn if (pn in nets and not nets[pn].get("period")) else f"{pn}{r['inst'] - lag}")
                     if pe is not None and r["inst"] - lag >= 0:
                         t = max(t, pe)
             d = r["d0"] * fac[r["job"]]
@@ -188,7 +191,10 @@ def check(dispatches, spec, table, cap=0.91, stu_margin_ms=3.0, prop=None):
         W = float(nets[r["net"]].get("window_duration") or P)
         ph = nets[r["net"]].get("phase", nets[r["net"]].get("start_time", 0.0))
         rel = rel_us.get(j, float(ph or 0.0) + r["inst"] * P)
-        m = stu_margin_ms if r["net"].startswith("stu") else 0.0
+        # k1-optab t9: XPURT_PAIR_SUP_MARGIN_MS = the support net's check margin (negative when it is planned early by the same
+        # amount, as the student's: the accepted end stays the real window end)
+        m = stu_margin_ms if r["net"].startswith("stu") else (float(os.environ.get("XPURT_PAIR_SUP_MARGIN_MS", "0"))
+                                                             if r["net"].startswith("sup") else 0.0)
         if jend[j] > rel + W - m + 1e-6:
             late.append({"job": j, "net": r["net"], "cl": "C" if r["harts"][0] < 4 else "E", "end": round(jend[j], 3), "deadline": round(rel + W, 3), "margin": m,
                          "factor": round(R["factor"].get(j, 1.0), 3), "pairs": R["pairs"].get(j)})
