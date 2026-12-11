@@ -137,38 +137,47 @@ def insert_chain(ents, chain):
     return sim
 
 
-def command_table(out, frames_asr, frames_parse, calls=6, stretch=0.0, comment=""):
+def command_table(out, frames_asr, frames_parse, calls=6, stretch=0.0, comment="", asr=True):
     """frames_asr: base tables (xt dicts) covering the ASR; frames_parse: the tables repeated after it until the chain
-    fits (at most 80 frames). Returns info (H, planned ASR / parser / grounding ends) or None if nothing fits."""
+    fits (at most 80 frames). asr=False leaves the ASR out (the parser starts at 0; calibration of the parts).
+    Returns info (H, planned ASR / parser / grounding ends) or None if nothing fits."""
     for extra in range(1, 81):
         frames = list(frames_asr) + [frames_parse] * extra
         nodes, ents, jobs, HE = composite(frames)
         nid = len(ents)
-        a = xt.Entry(id=nid, node="asr", inst=0, group=0, job=len(jobs), u0=0, u1=1, start=0.0, dur=ASR_P50, rem=ASR_P50,
-                     rel=0.0, dl=HE, root=True, cpus=list(B4), preds=[])
-        ents.append(a); jobs[("asr", 0)] = len(jobs); nodes["asr"] = ("asr", "asr", HE, HE)
-        nid += 1
-        chain, prev = [], a.id
+        t_asr = ASR_P50 if asr else 0.0
+        chain, prev = [], None
+        if asr:
+            a = xt.Entry(id=nid, node="asr", inst=0, group=0, job=len(jobs), u0=0, u1=1, start=0.0, dur=ASR_P50, rem=ASR_P50,
+                         rel=0.0, dl=HE, root=True, cpus=list(B4), preds=[])
+            ents.append(a); jobs[("asr", 0)] = len(jobs); nodes["asr"] = ("asr", "asr", HE, HE)
+            nid += 1
+            prev = a.id
         nodes["q"] = ("q", "q0@H", HE, HE); nodes["qh"] = ("qh", "qh@H", HE, HE)
         for c in range(calls):
             for k, (nd, md) in enumerate([("q", "q0")] * 4 + [("qh", "qh")]):
                 inst = c * 4 + k if nd == "q" else c
                 jobs[(nd, inst)] = len(jobs)
-                gate = ASR_P50 + c * (CALL_MS + stretch) if (stretch > 0 and c > 0 and k == 0) else None
+                gate = t_asr + c * (CALL_MS + stretch) if (stretch > 0 and c > 0 and k == 0) else None
+                if prev is None and gate is None:
+                    gate = 0.0                      # no ASR: the first call is a root at 0
                 e = xt.Entry(id=nid, node=nd, inst=inst, group=0, job=jobs[(nd, inst)], u0=0, u1=UNITS[md],
                              start=gate or 0.0, dur=P[md][0], rem=P[md][0], rel=gate or 0.0, dl=HE, root=gate is not None,
-                             cpus=[16], preds=[(prev, 0)])
+                             cpus=[16], preds=[(prev, 0)] if prev is not None else [])
                 chain.append(e); prev = nid; nid += 1
+        if not calls:
+            nodes.pop("q"); nodes.pop("qh")
         nodes["gnd"] = ("gnd", "clips@H", HE, HE)
         jobs[("gnd", 0)] = len(jobs)
         chain.append(xt.Entry(id=nid, node="gnd", inst=0, group=0, job=jobs[("gnd", 0)], u0=0, u1=UNITS["clips"], start=0.0,
-                              dur=sum(P["clips"]), rem=sum(P["clips"]), rel=0.0, dl=HE, root=False, cpus=[16], preds=[(prev, 0)]))
+                              dur=sum(P["clips"]), rem=sum(P["clips"]), rel=0.0, dl=HE, root=prev is None, cpus=[16],
+                              preds=[(prev, 0)] if prev is not None else []))
         sim = insert_chain(ents, chain)
         if sim is None or sim[chain[-1].id][1] > HE:
             continue
         xt.write_table(out, HE, 1, 0, 0.0, list(nodes.values()), len(jobs), ents, comment=comment)
-        return {"H_ms": HE, "frames": len(frames), "asr_planned_end_ms": ASR_P50,
+        return {"H_ms": HE, "frames": len(frames), "asr_planned_end_ms": t_asr,
                 "parser_planned_start_ms": round(sim[chain[0].id][0], 2),
-                "parser_planned_end_ms": round(sim[chain[-2].id][1], 2),
+                "parser_planned_end_ms": round(sim[chain[-2 if calls else -1].id][1], 2),
                 "grounding_planned_end_ms": round(sim[chain[-1].id][1], 2), "stretch_ms": stretch}
     return None
