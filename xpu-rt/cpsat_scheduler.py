@@ -299,6 +299,8 @@ def build_payload(ctx, time_limit: float = 60.0,
         # multi-core combination's hold on its non-first cores is invisible.
         "combo_machines": [[ctx.machines.index(mname) for mname in combo]
                            for combo in ctx.combos],
+        # xm_test co-run hook (opt-in XPURT_CPSAT_CORUN in _cpsat_solve.py): machine names for per-class scopes.
+        "machine_names": [str(mname) for mname in ctx.machines],
         "conflict": [[bool(x) for x in row] for row in ctx.conflict],
         "min_start": [_ceil(v) for v in ctx.min_start],
         "max_end": [_floor(v) if np.isfinite(v) else -1 for v in ctx.max_end],
