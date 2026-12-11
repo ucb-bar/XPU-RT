@@ -418,7 +418,7 @@ def schedule_iree_networks(
     """
     _SOLVERS = ("milp", "milp_native", "greedy", "greedy_periodic",
                 "greedy_reserved", "decomposed", "heft", "heft_edf", "pso",
-                "sa", "cpsat", "agent", "agent+cpsat", "heur", "heur+cpsat", "auto")
+                "sa", "cpsat", "agent", "agent+cpsat", "heur", "heur+cpsat", "auto", "periodic_pin")
     if solver not in _SOLVERS:
         raise ValueError(f"solver must be one of {_SOLVERS}, got {solver!r}")
     solver_used = solver
@@ -983,6 +983,13 @@ def schedule_iree_networks(
                 _greedy_fn = heft_schedule
             elif candidate == "heft_edf":
                 _greedy_fn = heft_edf_schedule
+            elif candidate == "periodic_pin":
+                # Opt-in: each periodic network pinned whole to one core, then the
+                # aperiodic dispatches on the residual capacity (xpu-rt/periodic_pin.py).
+                from periodic_pin import periodic_pin_schedule
+                _greedy_fn = functools.partial(
+                    periodic_pin_schedule, time_limit=cfg["cpsat_time_limit"],
+                    restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic)
             elif candidate == "pso":
                 _greedy_fn = functools.partial(
                     pso_schedule, seed=effective_random_seed or 0,
@@ -1616,7 +1623,7 @@ def schedule_iree_networks(
     elif solver == "greedy_reserved":
         solver_tag = "_greedy_reserved"
         title_solver = "Greedy-reserved "
-    elif solver in ("heft", "heft_edf", "pso", "sa", "cpsat", "milp_native"):
+    elif solver in ("heft", "heft_edf", "pso", "sa", "cpsat", "milp_native", "periodic_pin"):
         solver_tag = f"_{solver}"
         title_solver = f"{solver.upper()} "
     elif solver == "auto":
@@ -1679,6 +1686,13 @@ def schedule_iree_networks(
         profiled_times_by_network=profiled_by_network,
         combo_impls=combo_impls,
     )
+    if solver_used == "periodic_pin":
+        import periodic_pin as _pp
+        with open(json_output_path) as f:
+            _out = json.load(f)
+        _out.setdefault("metadata", {})["periodic_pin"] = dict(_pp.LAST_RESULT)
+        with open(json_output_path, "w") as f:
+            json.dump(_out, f, indent=2)
     _overrun_eps = float(os.environ.get("XPURT_RELEASE_OVERRUN_MARGIN") or 0.0)
     if _price_policy is not None or _overrun_eps > 0.0:
         # What the schedule was solved with. Absent on a solve without these
@@ -1949,8 +1963,11 @@ if __name__ == "__main__":
         default="milp",
         choices=["milp", "milp_native", "greedy", "greedy_periodic",
                  "greedy_reserved", "decomposed", "heft", "heft_edf", "pso",
-                 "sa", "cpsat", "agent", "agent+cpsat", "heur", "heur+cpsat", "auto"],
-        help="Scheduling algorithm. 'milp' (default) is the global cvxpy/mosek "
+                 "sa", "cpsat", "agent", "agent+cpsat", "heur", "heur+cpsat", "auto", "periodic_pin"],
+        help="Scheduling algorithm. 'periodic_pin' (opt-in) pins each periodic "
+             "network whole to one core (one affinity per network, all instances "
+             "phase-locked there) and solves only the aperiodic dispatches on the "
+             "residual capacity (CP-SAT, --cpsat-time-limit per affinity).  'milp' (default) is the global cvxpy/mosek "
              "solver. 'greedy' is a list-scheduling heuristic with iterative "
              "periodic-instance refinement — fast, no external solver needed, "
              "and suitable for large workloads where the MILP times out. "
