@@ -2,4 +2,16 @@ config XW_STACK_SIZE
 	int "Stack size of each walker thread"
 	default 16384
 
+config XW_TEST_PRINT_TRACE
+	bool "Print every record as an XWREC line (off on FireSim: the HTIF console prints ~1.7 lines/s)"
+	default y
+
+config XW_TEST_HTIF_EXIT
+	bool "End with the HTIF exit (FireSim / Spike: code 0 = PASSED, 1 = a check failed)"
+	default n
+
+config XW_TEST_LANE_REPEAT
+	int "Run the S8 lane table this many times (wake classification sample size)"
+	default 1
+
 source "Kconfig.zephyr"

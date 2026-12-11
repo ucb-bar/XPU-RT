@@ -70,12 +70,22 @@ def order_entries(ents):
 
 
 def write_table(path, hyper_ms, epochs, warm, dur_s, nodes, njobs, ents, comment="", lanes=None, dc_nodes=None,
-                version=None):
+                version=None, order="key"):
     """nodes: list of (name, model, period_ms, deadline_ms); ents: Entry list with ids 0..M-1.
     lanes: {node: boost}: MMTABLE >= 2, those nodes' entries (width 1, CPU harts) go to the lane list 32 + cpu.
     dc_nodes: nodes whose entries get IMPL 1 (plan interpreter A43a dc copy; A100 harts only). Any entry with impl != 0 makes the
-    table MMTABLE 3. version forces a version (>= the needed one)."""
-    order_entries(ents)
+    table MMTABLE 3. version forces a version (>= the needed one).
+    order: "key" = lists in order_entries order (virtual start, then topological); "id" = lists in entry id order, for
+    tables whose ids already are a dependency-respecting global order (ModelBlaster's ingest: topological sort keyed by
+    start time); every same-epoch edge must then point to a smaller id."""
+    if order == "id":
+        for e in ents:
+            for p, eoff in e.preds:
+                if eoff == 0 and not p < e.id:
+                    raise SystemExit(f"order id: edge {p}->{e.id} points forward")
+            e.key = (e.id,)
+    else:
+        order_entries(ents)
     lanes = lanes or {}
     dc_nodes = set(dc_nodes or ())
     for e in ents:

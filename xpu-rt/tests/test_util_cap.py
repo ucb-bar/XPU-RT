@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the per-device utilisation cap (xpu-rt/util_cap.py, Q566) and its scheduler / table integration.
 
-Unit part: cap resolution (VENTUNO default on, other targets off, spec and CLI overrides), per-machine utilisation of a
+Unit part: cap resolution (off by default for every target, spec and CLI overrides), per-machine utilisation of a
 schedule (core groups occupy every machine), the over-cap test at the boundary, ladder steps (rate, drop, lower-rung
 rename), and the single-kind lower bound from a device-model gen tree.
 Integration part (VENTUNO device model, solver heft): a spec within the cap gives the same schedule bytes with the cap
@@ -36,7 +36,7 @@ SCHED = os.path.join(REPO, "scripts", "run_xpurt_schedule.py")
 def test_resolve_caps_defaults_and_overrides():
     vq = {"hardware": {"profile": {"target": "qcs8275"}}}
     k3 = {"hardware": {"profile": {"target": "spacemit_x60"}}}
-    assert uc.resolve_caps(vq) == {"htp": 0.91, "gpu": 0.91, "cpu_p": 0.91, "cpu_e": 0.91}
+    assert uc.resolve_caps(vq) is None                                   # default: no cap on any target (origin/main)
     assert uc.resolve_caps(k3) is None                                   # other targets: unchanged (no cap)
     assert uc.resolve_caps(vq, uc.parse_cli("off")) is None
     assert uc.resolve_caps(vq, uc.parse_cli("htp=0.8"))["htp"] == 0.8
@@ -134,6 +134,8 @@ def _solve(tmp, name, W, *extra):
     subprocess.run([sys.executable, VQD, "spec", wl, "--gen", gen, "--out", spec], check=True, capture_output=True)
     env = dict(os.environ, MPLBACKEND="Agg", XPURT_UNSUPPORTED_PENALTY_MS="100000")   # the VENTUNO solve settings
     env.setdefault("XPURT_CODEGEN_CONTRACT", os.path.join(REPO, "data", "k3_mmkopt", "contract_k3ir_mm.json"))
+    if "--util-cap" not in extra:      # the cap is off by default (origin/main); the VENTUNO studies ran with 0.91
+        extra = ("--util-cap", "0.91") + tuple(extra)
     p = subprocess.run([sys.executable, SCHED, "--networks-json", spec, "--solver", "heft", "--profiled", *extra],
                        cwd=tmp, capture_output=True, text=True, env=env)
     return p, spec, os.path.join(tmp, "schedules", f"scheduled_spec_{name}_heft_profiled.json")

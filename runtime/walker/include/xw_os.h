@@ -62,6 +62,12 @@ int xw_os_wait32(_Atomic uint32_t *w, uint32_t v, int64_t timeout_ns);
 /* wake every thread sleeping in xw_os_wait32 on w */
 void xw_os_wake32(_Atomic uint32_t *w);
 
+/* Mask interrupts on the calling CPU (Zephyr: arch_irq_lock; Linux and other hosted back ends: a no-op returning 0)
+ * and restore them. Nests. Used by the codegen executor's IRQ guard around kernel calls (FireSim: a timer interrupt in
+ * the middle of a vector kernel can return with a scalar register corrupted). */
+unsigned long xw_os_irq_lock(void);
+void xw_os_irq_unlock(unsigned long key);
+
 /* zeroed, 64-byte aligned allocation that lives for the process (tables, records, teams) */
 void *xw_os_calloc(size_t n, size_t sz);
 void xw_os_free(void *p);

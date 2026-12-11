@@ -1,7 +1,7 @@
 /* gmpc_bench: latency of gmpc plans, and the validation dump.
  *   gmpc_bench [--model full|srbd] [--backend gpu|cpu|split] [--N 256,1024] [--H 8,16] [--nd 1,2] [--nsub 1] [--hn 4]
  *              [--iters 50] [--warm 5] [--period MS (0 = back-to-back)] [--wait 0|1|2] [--threads 4] [--terrain flat|rough]
- *              [--jlim 0|1 (joint limits, default 1)] [--costv1 0|1 (round-1 reward)] [--wclr W (its clearance weight)] [--penmax M] [--slopemax S] (contact lip fix, 0 = off) [--jrange lo0,hi0,lo1,hi1,lo2,hi2] [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
+ *              [--jlim 0|1 (joint limits, default 1)] [--costv1 0|1 (round-1 reward)] [--wclr W (its clearance weight)] [--wtau W] [--wpos W] (energy cost) [--gaitdyn 1] (gait parameters per plan on the GPU) [--penmax M] [--slopemax S] (contact lip fix, 0 = off) [--jrange lo0,hi0,lo1,hi1,lo2,hi2] [--in IN.bin --out OUT.bin]  (validation: one plan from a dumped input, writes nodes / rewards / samples / traj)
  *              vq-concurrent: [--trace FILE] (per measured plan: release / start / end CLOCK_MONOTONIC ns, wall, dev, pre ms)
  *              [--prewarm LEAD_MS] (periodic: a tiny plan on a second handle LEAD_MS before each release)
  *              [--keepwarm MS] (periodic: a tiny plan every MS ms while waiting for the release) [--pin CPU] [--fifo PRIO]
@@ -49,7 +49,7 @@ __attribute__((noinline)) static int bench_main(int argc, char **argv)
     double prewarm = 0, keepwarm = 0, cpuwake = 0;
     int pin = -1, fifo = 0;
     int probe = 0, jlim = 1, costv1 = 0;
-    float wclr = 400, penmax = 0, slopemax = 0, jr[6];
+    float wclr = 400, penmax = 0, slopemax = 0, wtau = 0, wpos = 0, gaitdyn = 0, jr[6];
     int have_jr = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
@@ -71,6 +71,9 @@ __attribute__((noinline)) static int bench_main(int argc, char **argv)
         else if (!strcmp(a, "--jlim")) { jlim = atoi(v); i++; }
         else if (!strcmp(a, "--costv1")) { costv1 = atoi(v); i++; }
         else if (!strcmp(a, "--wclr")) { wclr = atof(v); i++; }
+        else if (!strcmp(a, "--wtau")) { wtau = atof(v); i++; }
+        else if (!strcmp(a, "--wpos")) { wpos = atof(v); i++; }
+        else if (!strcmp(a, "--gaitdyn")) { gaitdyn = atof(v); i++; }
         else if (!strcmp(a, "--penmax")) { penmax = atof(v); i++; }
         else if (!strcmp(a, "--jrange")) { have_jr = sscanf(v, "%f,%f,%f,%f,%f,%f", jr, jr + 1, jr + 2, jr + 3, jr + 4, jr + 5) == 6; i++; }
         else if (!strcmp(a, "--slopemax")) { slopemax = atof(v); i++; }
@@ -92,6 +95,7 @@ __attribute__((noinline)) static int bench_main(int argc, char **argv)
             c.params[GP_JLIM] = (float)jlim;
             c.params[GP_COSTV1] = (float)costv1;
             c.params[GP_WCLR] = wclr; c.params[GP_PENMAX] = penmax; c.params[GP_SLOPEMAX] = slopemax;
+            c.params[GP_WTAU] = wtau; c.params[GP_WPOS] = wpos; c.params[GP_GAITDYN] = gaitdyn;
             for (const char *ps = getenv("GMPC_P"); ps && *ps; ) {      /* idle-opt: GMPC_P="idx=v,..." as the walker */
                 int ix = atoi(ps); const char *eq = strchr(ps, '=');
                 if (!eq) break;

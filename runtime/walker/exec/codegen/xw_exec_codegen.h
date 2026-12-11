@@ -44,7 +44,16 @@ typedef struct {
 typedef struct {
     int n;
     const xw_cg_model *m;
+    /* IRQ guard (FireSim / Zephyr, the generated walker's XPURT_IRQ_GUARD): every dispatch function runs with
+     * interrupts masked on its hart (xw_os_irq_lock), and so does every helper slice of a team entry (the pool shim).
+     * A timer interrupt in the middle of a vector kernel can return with a scalar register corrupted (store fault at a
+     * garbage address, seen on FireSim rvv yolov8_nano_sh). Set xw_config.team_spin_only with it: the master then
+     * never blocks in the scheduler with interrupts masked. */
+    int irq_guard;
 } xw_codegen;
+
+/* the guard flag the pool shim reads (set by xw_codegen_exec from cg->irq_guard) */
+extern int xw_cg_irq_guard;
 
 void xw_codegen_exec(xw_codegen *cg, xw_exec *ex);
 #endif

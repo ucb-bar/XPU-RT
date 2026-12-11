@@ -18,12 +18,19 @@
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
+#ifdef CONFIG_UART_HTIF
+#include <zephyr/drivers/htif.h>
+#endif
 
 #ifndef CONFIG_XW_STACK_SIZE
 #define CONFIG_XW_STACK_SIZE 16384
 #endif
 #ifndef XW_OS_MAX_THREADS
+#ifdef CONFIG_XW_MAX_THREADS
+#define XW_OS_MAX_THREADS CONFIG_XW_MAX_THREADS     /* walker slots 0 .. N-1 (FireSim: harts 0-3, no lanes) */
+#else
 #define XW_OS_MAX_THREADS 40            /* XW_MAXW */
+#endif
 #endif
 #define XW_LOT 64
 
@@ -155,6 +162,9 @@ void xw_os_wake32(_Atomic uint32_t *w)
     k_mutex_unlock(&lot[b].m);
 }
 
+unsigned long xw_os_irq_lock(void) { return (unsigned long)arch_irq_lock(); }
+void xw_os_irq_unlock(unsigned long key) { arch_irq_unlock((unsigned int)key); }
+
 void *xw_os_calloc(size_t n, size_t sz)
 {
     const size_t b = (n * sz + 63) & ~(size_t)63;
@@ -168,10 +178,21 @@ void *xw_os_calloc(size_t n, size_t sz)
 }
 void xw_os_free(void *p) { k_free(p); }
 
-/* the target's exit path (FireSim: the HTIF exit with a code; qemu: halt); weak, so a board app can supply its own */
+/* the target's exit path, weak, so a board app can supply its own. HTIF targets (FireSim, Spike): the HTIF exit
+ * command with the code (0 = "*** PASSED ***"; the reboot path is an HTIF exit 0 and cannot carry a code); else halt. */
 __attribute__((weak)) void xw_os_zephyr_exit(int code)
 {
     printf("XW_EXIT code=%d\n", code);
+#ifdef CONFIG_UART_HTIF
+    fflush(stdout);
+    k_mutex_lock(&htif_lock, K_FOREVER);    /* the console line before is flushed */
+    while (tohost != 0) {
+        if (fromhost != 0) fromhost = 0;
+    }
+    tohost = ((uint64_t)(unsigned)code << 1) | 1;
+    for (;;) {
+    }
+#endif
     k_fatal_halt(code);
 }
 void xw_os_abort(int code)

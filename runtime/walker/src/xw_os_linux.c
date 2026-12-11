@@ -98,6 +98,9 @@ int xw_os_wait32(_Atomic uint32_t *w, uint32_t v, int64_t timeout_ns)
 }
 void xw_os_wake32(_Atomic uint32_t *w) { syscall(SYS_futex, w, FUTEX_WAKE_PRIVATE, INT_MAX, NULL, NULL, 0); }
 
+unsigned long xw_os_irq_lock(void) { return 0; }   /* user space: interrupts are the kernel's */
+void xw_os_irq_unlock(unsigned long key) { (void)key; }
+
 void *xw_os_calloc(size_t n, size_t sz)
 {
     const size_t b = (n * sz + 63) & ~(size_t)63;

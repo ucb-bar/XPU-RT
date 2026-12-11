@@ -1539,7 +1539,7 @@ def schedule_with_util_cap(networks_json_path: str, util_cap_cli=None, power_bud
     """schedule_iree_networks under the per-device utilisation cap (xpu-rt/util_cap.py, Q566) and the board power budget
     (xpu-rt/power_budget.py, 2026-12-02).
 
-    No cap and no budget in force for this spec (non-VENTUNO targets by default, --util-cap off, hardware.util_cap false;
+    No cap and no budget in force for this spec (the default for every target, --util-cap off, hardware.util_cap false;
     the budget is off unless hardware.power_budget or --power-budget gives one): exactly schedule_iree_networks.
     Otherwise the spec as written is solved first; a schedule whose modelled utilisation is within the cap on every
     machine (and, with a budget, whose modelled power above idle is within budget - guard, the guard band of
@@ -1959,8 +1959,8 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--util-cap", default=None, metavar="off|CAP|kind=CAP,...",
-        help=("Per-device modelled-utilisation cap (xpu-rt/util_cap.py, Q566). Default: on for VENTUNO Q specs "
-              "(hardware.profile.target qcs8275: htp / gpu / cpu_p / cpu_e 0.91), off otherwise; hardware.util_cap in "
+        help=("Per-device modelled-utilisation cap (xpu-rt/util_cap.py, Q566). Default: off for every target (the "
+              "VENTUNO Q studies ran with htp / gpu / cpu_p / cpu_e 0.91: --util-cap 0.91); hardware.util_cap in "
               "the spec overrides the default, this flag overrides both. Above the cap the solve degrades along "
               "scheduler.fidelity_ladder or exits 3 (infeasible)."),
     )

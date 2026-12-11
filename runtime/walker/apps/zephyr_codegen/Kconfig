@@ -1,0 +1,42 @@
+config XW_STACK_SIZE
+	int "Stack size of each walker thread"
+	default 1048576
+	help
+	  The kernels run on the walker threads; the largest stack VLAs of the Fig 5.10 models (DroNet's im2col buffer,
+	  ~295 KB) need the 1 MB of the generated walker's pthread stacks.
+
+config XW_MAX_THREADS
+	int "Walker thread slots (static stacks)"
+	default 4
+	help
+	  Walker slot s runs hart s (no S8 lanes on this target), so the quad SoC needs 4.
+
+config XWFS_IRQ_GUARD
+	bool "Mask interrupts around every kernel call and helper slice"
+	default y
+
+config XWFS_FIFO
+	int "Walker priority level (xw_config.fifo; Zephyr preemptible priority NUM_PREEMPT_PRIORITIES - 1 - level)"
+	default 1
+
+config XWFS_EAGER_OPV
+	bool "One OP-V at walker start on harts with misa.V, regardless of CONFIG_RISCV_V_DECOUPLED_LAZY"
+	default n
+
+config XWFS_SPIN_NS
+	int "Dependency / session spin before sleeping, ns (xw_config.spin_ns)"
+	default 20000
+
+config XWFS_RODATA_PAD
+	int "Bytes of padding at the start of rodata (.srodata; layout experiments: shifts the models' weights)"
+	default 0
+
+config XWFS_TEXT_PAD
+	int "Bytes of padding at the start of .text (layout experiments: shifts the models' code)"
+	default 0
+
+config XWFS_BSS_PAD
+	int "Bytes of padding at the start of bss (.sbss; layout experiments: shifts the models' buffers)"
+	default 0
+
+source "Kconfig.zephyr"

@@ -20,7 +20,7 @@ OCLI := $(if $(OCL),-I$(OCL)/include)
 comma := ,
 OCLL := $(if $(OCL),-L$(OCL)/lib -Wl$(comma)-rpath$(comma)$(OCL)/lib) -lOpenCL
 GEN := build/gmpc_gen_h.h build/gmpc_model_h.h build/gmpc_idx_h.h build/go1_params_h.h build/gmpc_cl.h
-HDR := src/gmpc.h src/gmpc_int.h src/gmpc_idx.h src/gmpc_model.h src/go1_params.h src/gmpc_genrvv.h
+HDR := src/gmpc_eff.h src/gmpc.h src/gmpc_int.h src/gmpc_idx.h src/gmpc_model.h src/go1_params.h src/gmpc_genrvv.h
 all: build/gmpc_bench build/libgmpc.a
 build/%_h.h: src/%.h
 	mkdir -p build && { echo 'static const char $*_h_src[] ='; \
@@ -44,7 +44,7 @@ build/o/%.o: src/%.c $(HDR) $(GEN)
 	mkdir -p build/o && $(CC) $(CFLAGS) $(OCLI) -Isrc -Ibuild -c $< -o $@
 build/o/gmpc_cpu.o: src/gmpc_cpu.c $(HDR)
 	mkdir -p build/o && $(CC) $(CFLAGS) $(VEC) -ffp-contract=fast -DGMPC_VEC -Isrc -c $< -o $@
-OBJ := build/o/gmpc_rt.o build/o/gmpc_cpu.o build/o/gmpc_common.o build/o/gmpc_split.o
+OBJ := build/o/gmpc_rt.o build/o/gmpc_cpu.o build/o/gmpc_common.o build/o/gmpc_split.o build/o/gmpc_eff.o
 build/libgmpc.a: $(OBJ)
 	ar rcs $@ $^
 build/gmpc_bench: tools/gmpc_bench.c build/libgmpc.a
@@ -93,8 +93,8 @@ build_k3/gmpc_bench_cpu: tools/gmpc_bench.c build_k3/o/gmpc_cpu.o src/gmpc_commo
 	$(K3CC) $(CFLAGS) $(K3VEC) $(K3PL) -DGMPC_NO_GPU -Isrc -static -o $@ tools/gmpc_bench.c build_k3/o/gmpc_cpu.o src/gmpc_common.c -lpthread -lm
 ref: build/libgmpc_ref64.so build/libgmpc_ref32.so build/libgmpc_cpu.so
 # host CPU backend for ctypes (scripts/closed_loop.py)
-build/libgmpc_cpu.so: tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c $(HDR)
-	mkdir -p build && $(CC) -O3 -shared -fPIC -DGMPC_VEC -DGMPC_NO_GPU -Isrc -o $@ tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c -lpthread -lm
+build/libgmpc_cpu.so: tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c src/gmpc_eff.c $(HDR)
+	mkdir -p build && $(CC) -O3 -shared -fPIC -DGMPC_VEC -DGMPC_NO_GPU -Isrc -o $@ tools/gmpc_py_shim.c src/gmpc_cpu.c src/gmpc_common.c src/gmpc_eff.c -lpthread -lm
 build/libgmpc_ref64.so: src/gmpc_ref.c $(HDR)
 	mkdir -p build && $(CC) -O2 -shared -fPIC -DREAL=double -Isrc -o $@ $< -lm
 build/libgmpc_ref32.so: src/gmpc_ref.c $(HDR)

@@ -12,8 +12,9 @@ Caps (fractions of the hyperperiod, per machine of a kind):
   gpu   0.91   no saturation data on the Adreno 623 yet: the NPU value
   cpu_p 0.91   no saturation data on the A78C yet: the NPU value
   cpu_e 0.91   no saturation data on the A55 yet: the NPU value
-The cap is on by default for VENTUNO device-model specs (hardware.profile.target "qcs8275", xw_vq_devices.py spec) and
-off for every other target, whose schedules are unchanged. A spec overrides with hardware.util_cap ({kind: cap},
+The cap is off by default for every target, whose schedules are then unchanged (CAP_TARGETS lists targets that turn it
+on by default; empty here: origin/main behaviour; the VENTUNO studies set it on with hardware.util_cap or --util-cap
+0.91, or CAP_TARGETS = ("qcs8275",) restores the studies' default). A spec overrides with hardware.util_cap ({kind: cap},
 partial maps merge with the defaults; false = off); the scheduler CLI overrides both (--util-cap off | 0.9 |
 htp=0.9,gpu=0.85).
 
@@ -45,7 +46,8 @@ CAP_NOTES = {
     "cpu_p": "no A78C saturation data yet: the NPU value",
     "cpu_e": "no A55 saturation data yet: the NPU value",
 }
-CAP_TARGETS = ("qcs8275",)       # targets with the cap on by default (VENTUNO Q device model)
+CAP_TARGETS = ()                 # targets with the cap on by default (none: opt-in through the spec or the CLI;
+                                 # the VENTUNO studies ran with ("qcs8275",))
 SENTINEL_MS = 1e5                # profile values at or above this are XPU-RT's "unsupported" sentinel
 EPS = 1e-9
 
