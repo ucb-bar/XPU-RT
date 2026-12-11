@@ -193,6 +193,8 @@ def _solve(tmp, name, W, *extra, model=MODEL, budget=None, guard=None):
         json.dump(S, open(spec, "w"))
     env = dict(os.environ, MPLBACKEND="Agg", XPURT_UNSUPPORTED_PENALTY_MS="100000")
     env.setdefault("XPURT_CODEGEN_CONTRACT", os.path.join(REPO, "data", "k3_mmkopt", "contract_k3ir_mm.json"))
+    if "--util-cap" not in extra:      # the cap is off by default (origin/main); the VENTUNO studies ran with 0.91
+        extra = ("--util-cap", "0.91") + tuple(extra)
     p = subprocess.run([sys.executable, SCHED, "--networks-json", spec, "--solver", "heft", "--profiled", *extra],
                        cwd=tmp, capture_output=True, text=True, env=env)
     return p, spec, os.path.join(tmp, "schedules", f"scheduled_spec_{name}_heft_profiled.json")

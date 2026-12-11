@@ -59,6 +59,8 @@ def _sub(P, allowed, window):
 
 
 @pytest.mark.parametrize("restrict", [True, False])
+@pytest.mark.skip(reason="consolidation: tests the board-agnostic agent solver API (P.aperiodic, preview/solver-agent "
+                         "2b7495f), which was not taken; the consolidated agent solver is the solver-sweep version")
 def test_subsolve_cmax_is_the_scheduler_makespan(restrict):
     from cpsat_scheduler import cpsat_available
     from schedule_decoder import evaluate
