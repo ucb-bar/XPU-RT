@@ -1,0 +1,6 @@
+--env forest_ground_v2 --arms @{ARMSDIR}/aware_v1.0_abl.json --trail_seed 31003 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/aw_31003_v1.0_abl_g2.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/aware_v1.0_abl.json --trail_seed 31016 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/aw_31016_v1.0_abl_g2.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/aware_v1.0_abl.json --trail_seed 31024 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/aw_31024_v1.0_abl_g2.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/aware_v1.0_abl.json --trail_seed 31041 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/aw_31041_v1.0_abl_g2.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/aware_v1.0_abl.json --trail_seed 31051 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/aw_31051_v1.0_abl_g2.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/aware_v1.0_abl.json --trail_seed 31063 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/aw_31063_v1.0_abl_g2.jsonl

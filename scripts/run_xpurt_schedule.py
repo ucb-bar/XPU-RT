@@ -303,7 +303,7 @@ def schedule_iree_networks(
     """
     _SOLVERS = ("milp", "milp_native", "greedy", "greedy_periodic",
                 "greedy_reserved", "decomposed", "heft", "heft_edf", "pso",
-                "sa", "cpsat", "auto")
+                "sa", "cpsat", "agent", "agent+cpsat", "heur", "heur+cpsat", "auto")
     if solver not in _SOLVERS:
         raise ValueError(f"solver must be one of {_SOLVERS}, got {solver!r}")
     solver_used = solver
@@ -891,7 +891,7 @@ def schedule_iree_networks(
                         _w, time_limit=_tl, warm_start=ws,
                         restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic,
                         verbose=effective_solver_verbosity > 0)
-            elif candidate.split(":")[0] == "cpsat":
+            elif candidate.split(":")[0] in ("cpsat", "agent+cpsat", "heur+cpsat"):
                 from cpsat_scheduler import cpsat_schedule
                 _cp = functools.partial(
                     cpsat_schedule, time_limit=cfg["cpsat_time_limit"],
@@ -921,6 +921,42 @@ def schedule_iree_networks(
                             except Exception as _x:
                                 print(f"  cpsat warm-best picker {f.__name__}: failed ({_x})", flush=True)
                                 continue
+                        # k1-gran (Dima 2026-12-04), opt-in: XPURT_CPSAT_HINTS=a.json,b.json -- external schedules in
+                        # the XPU-RT output format (e.g. hand-built tables re-expressed on this workload's op groups)
+                        # join the seed set; ops a hint does not cover take the best constructive picker's placement
+                        for _hp in [x for x in os.environ.get("XPURT_CPSAT_HINTS", "").split(",") if x]:
+                            try:
+                                _H = json.load(open(_hp))["dispatches"]
+                                _cmap = {"+".join(sorted(cb)): ci for ci, cb in enumerate(c.combos)}
+                                _base = min(cands, key=lambda x: x[0])[1] if cands else None
+                                _t = np.array(_base[0], dtype=float) if _base else np.zeros(c.n)
+                                _al = np.array(_base[1], dtype=float) if _base else np.zeros((c.n, c.n_combos))
+                                _hit = 0
+                                for _i, _op in enumerate(c.ops):
+                                    _d = _H.get(getattr(_op, "operation_name", None) or "")
+                                    if _d is None:
+                                        continue
+                                    _ci = _cmap.get("+".join(sorted(str(_d["hardware_target"]).split("+"))))
+                                    if _ci is None or not np.isfinite(c.dur[_i][_ci]):
+                                        if os.environ.get("XPURT_HINT_DEBUG"):
+                                            print(f"  hint: {_op.operation_name} on {_d['hardware_target']}: "
+                                                  f"{'no such combination' if _ci is None else 'no duration'}", flush=True)
+                                        continue
+                                    _t[_i] = float(_d["start_time"])
+                                    _al[_i] = 0.0
+                                    _al[_i][_ci] = 1.0
+                                    _hit += 1
+                                o, ms, _ = _ev(c, _t, _al, True)
+                                _miss = [getattr(_op, "operation_name", None) for _op in c.ops
+                                         if (getattr(_op, "operation_name", None) or "") not in _H][:4]
+                                print(f"  cpsat warm-best hint file {os.path.basename(_hp)}: {_hit}/{c.n} ops placed from it"
+                                      + (f" (not in it: {_miss})" if _miss else ""), flush=True)
+                                # with release phases on, the evaluation's unshifted windows misjudge a phased hint:
+                                # rank the hint first (k1-gran [D]); otherwise it competes on the usual key
+                                _key = (-1, 0, o) if os.environ.get("XPURT_CPSAT_PHASE") else (1 if ms > 0 else 0, ms, o)
+                                cands.append((_key, (_t, _al), f"hint:{os.path.basename(_hp)}"))
+                            except Exception as _x:
+                                print(f"  cpsat warm-best hint file {_hp}: failed ({_x})", flush=True)
                         cands.sort(key=lambda x: x[0])
                         # log only: the ranking of the six constructive pickers (key = any missed periodic window, missed windows, objective makespan)
                         for _k, _, _n in cands:
@@ -947,6 +983,36 @@ def schedule_iree_networks(
                         return _cp(_w, warm_start=_seed(_w))
                 else:
                     _greedy_fn = _cp
+                if candidate.split(":")[0] == "agent+cpsat":
+                    # Opt-in (2026-12-04): the agent's best checker-passing table is CP-SAT's hint, so the final
+                    # solve can only improve on it; where the agent finds none, this candidate is plain `cpsat`.
+                    import agent_solver
+                    _greedy_fn = agent_solver.make_solver(
+                        "agent+cpsat", spec=networks_data, spec_path=networks_json_path,
+                        cpsat_fn=_cp, fallback_fn=_greedy_fn,
+                        restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic)
+                if candidate.split(":")[0] == "heur+cpsat":
+                    # Opt-in (2026-12-04): the rule-based structure solver's best checker-passing table is CP-SAT's
+                    # hint (as agent+cpsat); where no structure passes, this candidate is plain `cpsat`.
+                    import heur_solver
+                    _greedy_fn = heur_solver.make_solver(
+                        "heur+cpsat", spec=networks_data, spec_path=networks_json_path,
+                        cpsat_fn=_cp, fallback_fn=_greedy_fn,
+                        restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic)
+            elif candidate.split(":")[0] == "heur":
+                # Opt-in (2026-12-04): deterministic rule-based structure proposals (xpu-rt/heur_solver.py), timed by
+                # the agent solver's structure-fixed CP-SAT subsolve and checked by its checker; no LLM.
+                import heur_solver
+                _greedy_fn = heur_solver.make_solver(
+                    "heur", spec=networks_data, spec_path=networks_json_path,
+                    restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic)
+            elif candidate.split(":")[0] == "agent":
+                # Opt-in (2026-12-04): structure proposals from a Claude Code session, timed by a structure-fixed
+                # CP-SAT subsolve and checked here (xpu-rt/agent_solver.py).
+                import agent_solver
+                _greedy_fn = agent_solver.make_solver(
+                    "agent", spec=networks_data, spec_path=networks_json_path,
+                    restrict_to_nonperiodic=effective_restrict_makespan_to_nonperiodic)
             else:
                 _greedy_fn = greedy_schedule
 
@@ -1499,6 +1565,17 @@ def schedule_with_util_cap(networks_json_path: str, util_cap_cli=None, **kw):
             if nm:
                 print(f"UTILCAP step '{name}': {nm} jobs late in the plan (solver fallback): rejected", flush=True)
                 continue
+        if os.environ.get("XPURT_PAIR_FACTORS"):     # k1-gran Q623, opt-in: pairwise measured co-run factors
+            import pair_factors
+            pr = pair_factors.check(sched["dispatches"], S, pair_factors.load(), cap=max(caps.values()),
+                                    stu_margin_ms=float(os.environ.get("XPURT_PAIR_STU_MARGIN_MS", "3")))
+            tried[-1]["pair"] = {k: pr[k] for k in ("ok", "n_late", "n_late_past_deadline", "inflated", "prop",
+                                                    "stu_margin_ms", "util_inflated")}
+            tried[-1]["pair"]["late"] = pr["late"][:40]
+            if not pr["ok"]:
+                print(f"UTILCAP step '{name}': {pr['n_late']} jobs late under the pair factors "
+                      f"({pr['n_late_past_deadline']} past the deadline): rejected", flush=True)
+                continue
         lb = util_cap.lower_bound_util(S)
         if step is None:            # within the cap as written: the schedule stays the file it always was
             util_cap.write_json(util_cap.sidecar_path(out), util_cap.record(caps, util, [], "within_cap", tried, lb=lb))
@@ -1540,7 +1617,7 @@ if __name__ == "__main__":
         default="milp",
         choices=["milp", "milp_native", "greedy", "greedy_periodic",
                  "greedy_reserved", "decomposed", "heft", "heft_edf", "pso",
-                 "sa", "cpsat", "auto"],
+                 "sa", "cpsat", "agent", "agent+cpsat", "heur", "heur+cpsat", "auto"],
         help="Scheduling algorithm. 'milp' (default) is the global cvxpy/mosek "
              "solver. 'greedy' is a list-scheduling heuristic with iterative "
              "periodic-instance refinement — fast, no external solver needed, "
@@ -1567,6 +1644,18 @@ if __name__ == "__main__":
              "beat its own best candidate, it just identifies which one that "
              "is without you having to guess.",
     )
+    parser.add_argument("--agent-model", default=None,
+                        help="(agent / agent+cpsat) Claude Code model alias; default opus (XPURT_AGENT_MODEL).")
+    parser.add_argument("--agent-max-usd", type=float, default=None,
+                        help="(agent / agent+cpsat) hard $ budget for this solve; default 5 (XPURT_AGENT_MAX_USD).")
+    parser.add_argument("--agent-rounds", type=int, default=None,
+                        help="(agent / agent+cpsat) proposal rounds per ladder step; default 6 (XPURT_AGENT_ROUNDS).")
+    parser.add_argument("--agent-patience", type=int, default=None,
+                        help="(agent / agent+cpsat) stop a step after K rounds without improvement; default 2.")
+    parser.add_argument("--agent-prompt", default=None,
+                        help="(agent / agent+cpsat) prompt template file, kept outside the repo (XPURT_AGENT_PROMPT).")
+    parser.add_argument("--agent-runs", default=None,
+                        help="(agent / agent+cpsat) directory for transcripts / cache / records (XPURT_AGENT_RUNS).")
     parser.add_argument(
         "--seed-solver",
         type=str,
@@ -1758,6 +1847,11 @@ if __name__ == "__main__":
               "scheduler.fidelity_ladder or exits 3 (infeasible)."),
     )
     args = parser.parse_args()
+    for _flag, _var in (("agent_model", "XPURT_AGENT_MODEL"), ("agent_max_usd", "XPURT_AGENT_MAX_USD"),
+                        ("agent_rounds", "XPURT_AGENT_ROUNDS"), ("agent_patience", "XPURT_AGENT_PATIENCE"),
+                        ("agent_prompt", "XPURT_AGENT_PROMPT"), ("agent_runs", "XPURT_AGENT_RUNS")):
+        if getattr(args, _flag) is not None:
+            os.environ[_var] = str(getattr(args, _flag))
     if args.release_overrun_margin:
         os.environ["XPURT_RELEASE_OVERRUN_MARGIN"] = str(args.release_overrun_margin)
         print(f"  release_overrun_margin: {args.release_overrun_margin}")

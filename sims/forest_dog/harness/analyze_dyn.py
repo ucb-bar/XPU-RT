@@ -18,7 +18,7 @@ import collections, json, math, re, sys
 import numpy as np
 
 import os
-REF = os.environ.get("DYN_REF", "R0_h10")      # forest-speed: DYN_REF=R2_h10 (R2 is the default rung since 2026-12-03)
+REF = os.environ.get("DYN_REF", "R0_h10")      # forest-speed / k1-validate: DYN_REF=R2_h10 (R2 is the default rung since 2026-12-03)
 _NPU = {"R0": 60.0, "R2": 35.0, "R3": 27.2, "R5": 21.3, "G2": 12.8}
 
 
@@ -47,11 +47,16 @@ def load(files):
             if d.get("dyn") and d["dyn"].get("agents"):
                 agents[(d["trail_seed"], d["rep"], f)] = d["dyn"]["agents"]
         for d in recs:
-            m = re.match(r"([RG]\d)_h(\d+)_v([\d.]+)(?:_(\w+))?$", d["arm"])
+            m = re.match(r"([RG]\d|K1[a-z])_h([\d.]+?)_v([\d.]+)(?:_(\w+))?$", d["arm"])      # k1-lightrung: K1a / K1b rungs
             if not m or not d.get("dyn"):
                 continue
             ag = agents.get((d["trail_seed"], d["rep"], f))
-            r, hz, v = m.group(1) + (m.group(4) or ""), int(m.group(2)), float(m.group(3))
+            r, hz, v = m.group(1) + (m.group(4) or ""), float(m.group(2)), float(m.group(3)); hz = int(hz) if hz == int(hz) else hz
+            _dflt = NPU[r] if (r in NPU or r[:2] in _NPU) else 0.0
+            ms_ = float(((d.get("arm_spec") or {}).get("vip") or {}).get("npu_ms", _dflt))
+            NPU.setdefault(r, ms_)
+            if abs(ms_ - NPU[r]) > 0.5:      # latency variant of the rung: its own cell
+                NPU[f"{r}L{int(round(ms_))}"] = ms_; r = f"{r}L{int(round(ms_))}"
             enc = d["dyn"]["enc"]
             goal = d["goal_len"]; cap = 1.6 * goal / v
             coll = [e["coll"] for e in enc]
@@ -173,14 +178,14 @@ def main():
                     f"{np.mean([e['halts'] for e in E]):.1f} | {np.mean([e['halt_s'] for e in E]):.1f} | {oc['fall']} | "
                     f"{oc['timeout'] + oc['late']} | {oc['obstacle']} | {np.median(ts) if ts else float('nan'):.1f} | "
                     f"{sum(e['success_all'] for e in E) / n:.2f} | {sum(sum(e['coll_un']) for e in E)}/{sum(len(e['coll_un']) for e in E)} |")
-        J["%s_h%d_v%.1f" % key] = dict(n=n, success=k_, ci=[lo, hi], util=util, diff=dtxt,
+        J["%s_h%g_v%.1f" % key] = dict(n=n, success=k_, ci=[lo, hi], util=util, diff=dtxt,
                                        eps=[{kk: vv for kk, vv in e.items() if kk not in ("agents", "cmd_log")} for e in E])
     # per-encounter collision vs timing (pcross / bcross: tau s; bstop: D m), pooled over speeds, per rung x rate
     enc_rows = ["| kind | timing bin | " + " | ".join(f"{r}@{hz}" for r, hz in sorted({(k[0], k[1]) for k in cells}, key=lambda x: (-NPU[x[0]] * x[1], x)))
                 + " |"]
     rh = sorted({(k[0], k[1]) for k in cells}, key=lambda x: (-NPU[x[0]] * x[1], x))
     enc_rows.append("|" + "---|" * (len(rh) + 2))
-    bins = {"pcross": [0, 0.5, 1.0, 1.5, 2.0], "bcross": [0, 0.5, 1.0, 1.5, 2.0], "bstop": [2.0, 2.5, 3.0, 3.5, 4.0]}
+    bins = {"pcross": [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], "bcross": [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], "bstop": [2.0, 2.5, 3.0, 3.5, 4.0]}
     for kind, B in bins.items():
         for lo_, hi_ in zip(B[:-1], B[1:]):
             cellv = []
@@ -225,8 +230,9 @@ def main():
         import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
         speeds = sorted({k[2] for k in cells})
         fig, axs = plt.subplots(1, len(speeds), figsize=(3.6 * len(speeds), 3.4), sharey=True, squeeze=False)
-        col = {"R0": "#1b6ca8", "R2": "#d1495b", "R3": "#e09f3e", "R5": "#2e933c", "G2": "#8d6a9f", "R2ns": "#888888"}
-        mk = {5: "o", 10: "s", 20: "^"}
+        col = collections.defaultdict(lambda: "#777777", {"R0": "#1b6ca8", "R2": "#d1495b", "R3": "#e09f3e", "R5": "#2e933c",
+                                                          "G2": "#8d6a9f", "R2ns": "#888888"})
+        mk = collections.defaultdict(lambda: "D", {5: "o", 10: "s", 20: "^"})
         for ax, v in zip(axs[0], speeds):
             for (r, hz, vv), E in cells.items():
                 if vv != v:
@@ -235,7 +241,8 @@ def main():
                 ax.errorbar([u], [k_ / n], yerr=[[k_ / n - lo], [hi - k_ / n]], fmt=mk[hz], color=col.get(r, col[r[:2]]), ms=6, capsize=2,
                             label=f"{r} @ {hz} Hz")
             ax.set_title(f"v = {v} m/s", fontsize=9); ax.set_xlabel("NPU utilisation (plan latency x rate)")
-            ax.set_xlim(0, 1.25); ax.axvline(0.91, color="k", lw=0.8, ls="--"); ax.grid(alpha=0.3)
+            ax.set_xlim(0, max(1.25, max(NPU[k[0]] * k[1] / 1000.0 for k in cells) + 0.05))
+            ax.axvline(0.91, color="k", lw=0.8, ls="--"); ax.grid(alpha=0.3)
         axs[0][0].set_ylabel("episode success (Wilson 95 %)"); axs[0][0].set_ylim(-0.05, 1.05)
         h, l = axs[0][0].get_legend_handles_labels(); u_ = dict(zip(l, h))
         fig.legend(u_.values(), u_.keys(), fontsize=7, ncol=6, loc="lower center", frameon=False)

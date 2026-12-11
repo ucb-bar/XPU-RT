@@ -1,0 +1,60 @@
+[
+ {
+  "name": "A0",
+  "lp": {
+   "planner": "vip"
+  }
+ },
+ {
+  "name": "A2",
+  "lp": {
+   "planner": "vip",
+   "smooth": 1.0,
+   "spline": 1
+  }
+ },
+ {
+  "name": "A3",
+  "lp": {
+   "planner": "vip",
+   "smooth": 1.0,
+   "spline": 1,
+   "mppi": 1
+  },
+  "speed": 1.0
+ },
+ {
+  "name": "B1",
+  "lp": {
+   "planner": "xnavdp",
+   "guide": "inpaint"
+  }
+ },
+ {
+  "name": "B2",
+  "lp": {
+   "planner": "xnavdp",
+   "guide": "none"
+  }
+ },
+ {
+  "name": "B3",
+  "lp": {
+   "planner": "xnavdp",
+   "guide": "inpaint",
+   "rerank": 1
+  }
+ },
+ {
+  "name": "C1",
+  "lp": {
+   "planner": "omni"
+  }
+ },
+ {
+  "name": "C2",
+  "lp": {
+   "planner": "mbra"
+  }
+ }
+]

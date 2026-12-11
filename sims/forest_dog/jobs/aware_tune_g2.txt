@@ -1,0 +1,2 @@
+--env forest_ground_v2 --arms @{ARMSDIR}/aware_v1.0_abl.json --trail_seed 31000 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/awtune_31000_v1.0_abl_g2.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/aware_v1.0_abl.json --trail_seed 31012 --pr_split test --reps 1 --speed 1.0 --episode_s 140 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/awtune_31012_v1.0_abl_g2.jsonl

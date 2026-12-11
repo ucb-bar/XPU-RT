@@ -1,6 +1,8 @@
 /* emap_bench: run the elevation map over a recorded frame file (scripts/record.py) and time each update.
  *   emap_bench FRAMES.bin --n N --res R [--backend cpu|gpu --threads T --iters K --period-ms P --fill-r F
  *              --map 0|1 --dump OUT.bin --every E --warm W]
+ *              options (CPU): --vis 1 --vis-stride S --vis-step M --vis-max-len M --vis-skip M --vis-margin M --vis-var V
+ *                             --fuse-mean 1 --fuse-k K --outlier K --outlier-var V
  * Timing: wall per update (host, from the pose to the outputs being readable), over K passes of the sequence (the
  * first W updates are warm-up). --period-ms P releases one update every P ms (sleep, then spin the last 2 ms).
  * Dump (first pass only, frames i % E == 0 and the last): per frame int32 idx, npts, float64 cx, cy, then n^2 float32
@@ -55,6 +57,17 @@ int main(int argc, char **argv)
     c.threads = atoi(arg(argc, argv, "--threads", "1"));
     c.fill_r = atoi(arg(argc, argv, "--fill-r", "6"));
     c.gpu_in_map = atoi(arg(argc, argv, "--map", "0"));
+    c.vis = atoi(arg(argc, argv, "--vis", "0"));
+    c.vis_stride = atoi(arg(argc, argv, "--vis-stride", "4"));
+    c.vis_step = (float)atof(arg(argc, argv, "--vis-step", "0"));
+    c.vis_max_len = (float)atof(arg(argc, argv, "--vis-max-len", "2.5"));
+    c.vis_skip = (float)atof(arg(argc, argv, "--vis-skip", "0.10"));
+    c.vis_margin = (float)atof(arg(argc, argv, "--vis-margin", "0.03"));
+    c.vis_var = (float)atof(arg(argc, argv, "--vis-var", "0.1"));
+    c.fuse_mean = atoi(arg(argc, argv, "--fuse-mean", "0"));
+    c.fuse_k = (float)atof(arg(argc, argv, "--fuse-k", "0"));
+    c.outlier = (float)atof(arg(argc, argv, "--outlier", "0"));
+    c.outlier_var = (float)atof(arg(argc, argv, "--outlier-var", "0.1"));
     const int iters = atoi(arg(argc, argv, "--iters", "3")), every = atoi(arg(argc, argv, "--every", "5"));
     const int warm = atoi(arg(argc, argv, "--warm", "5"));
     const double period = atof(arg(argc, argv, "--period-ms", "0")), prew = atof(arg(argc, argv, "--prewarm-ms", "0"));
@@ -67,7 +80,8 @@ int main(int argc, char **argv)
     const size_t nn = (size_t)c.n * c.n;
     float *hs = malloc(4 * nn), *vs = malloc(4 * nn);
     const int tot = iters * nf;
-    double *tw = calloc(tot + 1, sizeof(double)), *st[5];
+    double *tw = calloc(tot + 1, sizeof(double)), *st[5], *tv = calloc(tot + 1, sizeof(double));
+    long vrays = 0, vpen = 0;
     for (int k = 0; k < 5; k++) st[k] = calloc(tot + 1, sizeof(double));
     long npts = 0;
     int nt = 0;
@@ -99,9 +113,11 @@ int main(int argc, char **argv)
             if (it * nf + i >= warm) {
                 tw[nt] = e - b;
                 for (int k = 0; k < 5; k++) st[k][nt] = o.t_ms[k];
+                tv[nt] = o.t_vis_ms;
                 nt++;
             }
             if (o.npts > 0) npts += o.npts;
+            vrays += o.vis_rays; vpen += o.vis_pen;
             if (df && it == 0 && (i % every == 0 || i == nf - 1)) {
                 int hd[2] = {i, o.npts};
                 double cc[2] = {o.cx, o.cy};
@@ -113,10 +129,12 @@ int main(int argc, char **argv)
         }
     if (df) fclose(df);
     printf("RESULT emap backend=%s threads=%d n=%d res=%.3f img=%dx%d pts=%ld fill_r=%d map=%d period=%.1f updates=%d "
-           "prewarm=%.1f wall_p50=%.3f p90=%.3f p99=%.3f max=%.3f stage_p50=%.3f,%.3f,%.3f,%.3f open_ms=%.1f\n",
+"prewarm=%.1f wall_p50=%.3f p90=%.3f p99=%.3f max=%.3f stage_p50=%.3f,%.3f,%.3f,%.3f open_ms=%.1f "
+           "vis=%d stride=%d mean=%d outlier=%.2f vis_p50=%.3f vis_p99=%.3f rays=%ld pen=%ld\n",
            c.backend == EMAP_GPU ? "gpu" : "cpu", c.threads, c.n, c.res, W, H, npts / (iters * nf), c.fill_r, c.gpu_in_map,
            period, nt, prew, pct(tw, nt, 0.5), pct(tw, nt, 0.9), pct(tw, nt, 0.99), pct(tw, nt, 1.0),
-           pct(st[0], nt, 0.5), pct(st[1], nt, 0.5), pct(st[2], nt, 0.5), pct(st[3], nt, 0.5), topen);
+           pct(st[0], nt, 0.5), pct(st[1], nt, 0.5), pct(st[2], nt, 0.5), pct(st[3], nt, 0.5), topen,
+           c.vis, c.vis_stride, c.fuse_mean, c.outlier, pct(tv, nt, 0.5), pct(tv, nt, 0.99), vrays / (iters * nf), vpen / (iters * nf));
     emap_close(m);
     return 0;
 }

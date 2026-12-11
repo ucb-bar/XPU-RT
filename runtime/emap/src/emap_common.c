@@ -21,6 +21,8 @@ void emap_cfg_default(emap_cfg *c)
     c->min_range = 0.05f; c->max_range = 3.0f;
     c->sensor_noise = 0.05f; c->time_var = 1e-4f; c->init_var = 10.0f;
     c->fill_r = 6; c->threads = 1;
+    c->vis = 0; c->vis_stride = 4; c->vis_step = 0.0f; c->vis_max_len = 2.5f; c->vis_skip = 0.10f; c->vis_margin = 0.03f;
+    c->vis_var = 0.1f; c->fuse_mean = 0; c->fuse_k = 0.0f; c->outlier = 0.0f; c->outlier_var = 0.1f;
 }
 
 static int odd_k(double w, double res)
@@ -81,6 +83,7 @@ void emap_scroll(emap *m, const emap_pose *p, int *dx, int *dy)
 emap *emap_open(const emap_cfg *c)
 {
     if (c->backend == EMAP_GPU) {
+        if (c->vis || c->fuse_mean || c->outlier > 0) { fprintf(stderr, "emap: vis / fuse_mean / outlier are CPU-backend options\n"); return NULL; }
 #ifdef EMAP_NO_GPU
         fprintf(stderr, "emap: built without the GPU backend\n");
         return NULL;

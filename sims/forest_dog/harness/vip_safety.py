@@ -44,6 +44,10 @@ class Detector:
         wts, sz = det.split("@")
         if wts == "yolov8n":
             wts = os.environ.get("YOLO_WEIGHTS", "yolov8n.pt")
+        elif not os.path.exists(wts):      # forest-dyn-aware: other sizes next to YOLO_WEIGHTS (or in YOLO_DIR)
+            ydir = os.environ.get("YOLO_DIR") or os.path.dirname(os.environ.get("YOLO_WEIGHTS", "") or ".")
+            if os.path.exists(os.path.join(ydir, wts + ".pt")):
+                wts = os.path.join(ydir, wts + ".pt")
         self.model, self.imgsz, self.device = YOLO(wts), int(sz), device
 
     def __call__(self, rgb_u8, conf):
