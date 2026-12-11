@@ -200,6 +200,43 @@ def _aper_horizon(ctx, model, mode: str, margin: float, restrict_to_nonperiodic:
     return info
 
 
+def _start_slack(ctx, model: dict, path: str) -> dict:
+    """hw-suite H26 (b): model["start_slack"] = {"guard": [[op, m_int], ...], "pred_ops": [...]} from the margins file."""
+    import hashlib
+    raw = open(path, "rb").read()
+    cfg = json.loads(raw)
+    margins = {str(k): float(v) for k, v in cfg["margins_ms"].items()}
+    pred_mode = cfg.get("pred", "nonperiodic")
+    if pred_mode not in ("nonperiodic", "unguarded"):
+        raise ValueError(f"XPURT_START_SLACK_MARGINS: pred {pred_mode!r}: expected nonperiodic or unguarded")
+    names = list(getattr(ctx.workload, "job_names", []) or [])
+    nets = sorted(margins, key=len, reverse=True)
+
+    def net_of(i):
+        jid = getattr(ctx.ops[i], "job_id", None)
+        jn = names[jid] if jid is not None and jid < len(names) and isinstance(names[jid], str) else ""
+        return next((n for n in nets if jn.startswith(n) and jn[len(n):].isdigit()), None)
+
+    guard, per_net = [], {}
+    for i in range(ctx.n):
+        net = net_of(i)
+        if net is not None and margins[net] > 0:
+            guard.append([i, _ceil(margins[net])])
+            per_net[net] = per_net.get(net, 0) + 1
+    gset = {i for i, _ in guard}
+    if pred_mode == "nonperiodic":
+        pred_ops = [j for j in range(ctx.n) if not model["periodic"][j]]
+    else:
+        pred_ops = [j for j in range(ctx.n) if net_of(j) is None]
+    pred_ops = [j for j in pred_ops if j not in gset]
+    missing = sorted(set(margins) - set(per_net))
+    if missing:
+        raise ValueError(f"XPURT_START_SLACK_MARGINS: no ops of {missing} in the workload")
+    model["start_slack"] = {"guard": guard, "pred_ops": pred_ops}
+    return {"file": path, "md5": hashlib.md5(raw).hexdigest(), "margins_ms": margins, "pred": pred_mode,
+            "guarded_ops": per_net, "n_pred_ops": len(pred_ops)}
+
+
 def build_payload(ctx, time_limit: float = 60.0,
                   restrict_to_nonperiodic: bool = True, workers: int = 8,
                   random_seed: int = 0, warm_start=None,
@@ -303,6 +340,13 @@ def build_payload(ctx, time_limit: float = 60.0,
         if "bound_int" in info:
             model["aper_horizon"] = info["bound_int"]
         guards["aper_horizon"] = {k: v for k, v in info.items() if k != "bound_int"}
+    # hw-suite H26 (b), opt-in: XPURT_START_SLACK_MARGINS=<json> {"margins_ms": {"<net>": m, ...}, "pred": "nonperiodic"}.
+    # For every op of a named (periodic) net and every machine its chosen combination occupies, any op of the predecessor set
+    # (default: the non-periodic ops) on that machine must end at least m before the op's start (or start after it ends).
+    # Unset: nothing is read and the payload is byte-identical.
+    _ss = os.environ.get("XPURT_START_SLACK_MARGINS")
+    if _ss:
+        guards["start_slack"] = _start_slack(ctx, model, _ss)
     LAST_GUARDS.clear()
     LAST_GUARDS.update(guards)
     if guards:
