@@ -42,6 +42,11 @@ Defaults are unchanged: nothing runs unless `--solver heur` or `--solver heur+cp
    subsolve portfolio, and every setting is deterministic. The lowest-ranked passing structure wins.
 6. **Repair.** When no structure passes, the structures whose only fault is co-run lateness are re-timed. Each late
    job's window is tightened by its replay overrun, for up to 2 rounds.
+7. **Large specs.** Above `XPURT_HEUR_LIST_OPS` (20000) ops, structures are timed by `list_time`, a deterministic ASAP
+   timing of the fixed structure, instead of the CP-SAT subsolve. On the FireSim bimodal cells (74,747 ops) the
+   subsolve reaches no table, while `list_time` takes 0.3-2 s.
+8. **Bounded memory.** Fast-home combinations are enumerated by backtracking, capped at `XPURT_HEUR_COMBOS` (2000).
+   The full product of 8 fast networks' options exhausted 16 GB on hw-suite K3 P3.
 
 The same spec with the same settings gives the same table on any host, at any `XPURT_HEUR_BATCH`.
 
@@ -66,6 +71,9 @@ python scripts/run_xpurt_schedule.py --networks-json spec.json --solver heur+cps
   - Leave `XPURT_PAIR_FACTORS` unset: the factor table and its replay are K1-only.
   - With `heur+cpsat`, steps where the rules find nothing fall back to CP-SAT, so the result is never worse than
     `cpsat`, given the same CP-SAT time limit.
+- **Makespan definition.** The caller's `restrict_makespan_to_nonperiodic` is passed through. On mixed periodic +
+  aperiodic workloads, the subsolve minimises x's cmax as a secondary objective.
+- **Very large specs.** Skip the Gantt PNG: plotting 74k ops takes minutes. See /scratch2/dima/heur_solver/code/run_noplot.py.
 - **Concurrent runs.** Run each solve in a private working directory. `run_xpurt_schedule.py` writes
   `schedules/scheduled_<spec>_*.json` relative to the current directory, so two concurrent solves of one spec in one
   directory overwrite each other's files.
@@ -81,6 +89,8 @@ The full list is in the module docstring. The main settings:
 | `XPURT_HEUR_PORTFOLIO` | interleave-4 + FIXED_SEARCH, det 5 each | JSON list of `{"det", "subw", "interleave", "satp"}` |
 | `XPURT_HEUR_DET` / `_SUBW` / `_INTERLEAVE` / `_SATP` | - | a single setting instead of the portfolio |
 | `XPURT_HEUR_REPAIR` / `_REPAIR_ROUNDS` | 4 / 2 | co-run repair |
+| `XPURT_HEUR_COMBOS` | 2000 | fast-home / migration combinations enumerated at most (memory and time bound) |
+| `XPURT_HEUR_LIST_OPS` | 20000 | above this many ops, list timing instead of the CP-SAT subsolve |
 | `XPURT_HEUR_FALLBACK` | cpsat | `heur+cpsat` at a step with no passing structure |
 | `XPURT_HEUR_LOG` | - | directory for `steps.jsonl` (roles, bounds, structures, every subsolve) |
 | `XPURT_HEUR_DUMP` | - | pickles every ladder step's (workload, spec) for offline work |
