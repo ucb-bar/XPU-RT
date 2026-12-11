@@ -49,8 +49,10 @@ S8REF   := $(wildcard $(REFD)/kern_s8_ref.c)
 S8K3    := $(wildcard $(K3D)/kern_s8.c)
 # k3-kern-m5: ops skipped by the direct-conv plan open no chain at a walker cut
 DCSKIP  := $(if $(shell grep -l dcskip $(HDR) 2>/dev/null),-DXW_INTERP_DCSKIP,)
+# vq-offload trees: kern_neon's hlin_fuse marks fused epilogue ops (nfused)
+NFUSED  := $(if $(shell grep -lw nfused $(HDR) 2>/dev/null),-DXW_INTERP_NFUSED,)
 COMMON  := -O2 -ffp-contract=off -fno-strict-aliasing -Wall -Wno-unused-function $(IINC) -I $(RT) -I $(XW)/include \
-           -I $(XW)/exec/interp $(OLDMB) $(DCSKIP)
+           -I $(XW)/exec/interp $(OLDMB) $(DCSKIP) $(NFUSED)
 XWSRC   := $(XW)/src/xw_core.c $(XW)/src/xw_os_linux.c $(XW)/src/xw_table_text.c
 ADAPT   := $(XW)/exec/interp/xw_interp.c
 # interpreter sources without its legacy mm walker; kern_dconv.c (k3_dconv-derived branches) is #included by
@@ -71,10 +73,15 @@ define RVOBJ
 	  -o build/o_$(1)/xw/$$f.o || exit 1; done
 endef
 
+# k3-rocky walker: GM=<runtime/gpu_mpc_ih, make walker> and EM=<runtime/emap, make walker> add the gmpc (CPU backend over
+# the entry's team) and emap (CPU backend) model forms to the host and k3 builds; unset: the builds are unchanged.
+HGMF := $(if $(GM),-DXK_GMPC -I$(GM)/src) $(if $(EM),-DXK_EMAP -I$(EM)/src)
+HGML := $(if $(GM),$(GM)/build/libgmpc.a) $(if $(EM),$(EM)/build/libemap_cpu.a -fopenmp)
+KGML := $(if $(GM),$(GM)/build_k3/libgmpc.a) $(if $(EM),$(EM)/build_k3/libemap.a -fopenmp)
 host: build/xw_interp_host
 	$(call alias,host)
 build/xw_interp_host: $(DEPS) $(REFD)/kern_stub.c
-	mkdir -p build && gcc $(COMMON) -o $@ $(ISRC) $(REFD)/kern_stub.c $(ADAPT) $(XWSRC) -lm -lpthread
+	mkdir -p build && gcc $(COMMON) $(HGMF) -o $@ $(ISRC) $(REFD)/kern_stub.c $(ADAPT) $(XWSRC) $(HGML) -lm -lpthread
 
 # host walker with the htp kind on a mock (tests/host/htp_mock: reference kernels, NPU-contract checks), for
 # tests/host/test_vq_devices.py (hddpm, early wakeup at H-lane releases, the NPU mutex across lanes, env lines)
@@ -91,9 +98,9 @@ k3: build/xw_interp_k3
 	$(call alias,k3)
 build/xw_interp_k3: $(DEPS) $(K3D)/kern_opt.c $(K3D)/kern_attn.c $(K3D)/kern_f16.c
 	$(call RVOBJ,k3,)
-	$(CROSS)gcc $(COMMON) -march=rv64gcv_zicbop_zicboz -mabi=lp64d -static -DMODELBLASTER_PLATFORM_LINUX \
+	$(CROSS)gcc $(COMMON) $(HGMF) -march=rv64gcv_zicbop_zicboz -mabi=lp64d -static -DMODELBLASTER_PLATFORM_LINUX \
 	  -DMODELBLASTER_AI_CPUS=\"8-15\" -o $@ $(CORE) $(S8REF) $(S8K3) $(K3D)/kern_opt.c $(ADAPT) $(RT)/mb_placement.c \
-	  build/o_k3/*.o build/o_k3/xw/*.o -lm -lpthread
+	  build/o_k3/*.o build/o_k3/xw/*.o $(KGML) -lm -lpthread
 
 spike: build/xw_interp_spike
 	$(call alias,spike)

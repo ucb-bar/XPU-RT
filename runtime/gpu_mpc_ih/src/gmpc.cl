@@ -1,0 +1,508 @@
+/* gmpc.cl: sampling-MPC kernels for the Adreno 623 (built after gmpc_model.h, with the static parameters as PRMV_<i>
+ * literals and: NSAMP (samples, the mean is sample NSAMP), HZ (ticks), HN (nodes - 1), NSUB, WG (rollout work-group),
+ * UWG / CH (update work-group, samples per update work-group), FULL (1 full order, 0 SRBD)).
+ * Per plan: [k_maps] then per annealing iteration k_*_roll (samples, rewards) and k_upd (softmax-weighted node mean:
+ * per-work-group partial sums, the last work-group to finish adds them up). No work-group waits for another. */
+#define K (HN + 1)
+#define NK (K * 12)
+#pragma OPENCL EXTENSION cl_khr_fp16 : enable
+/* precision study: -DFO_P1_HALF / FO_P2_HALF / FO_RW_HALF / SRBD_HALF run that block in half precision */
+#if FO_P1_HALF
+#define GEN_P1 GEN_FO_P1_H
+#else
+#define GEN_P1 GEN_FO_P1
+#endif
+#if FO_P2_HALF
+#define GEN_P2 GEN_FO_P2_H
+#else
+#define GEN_P2 GEN_FO_P2
+#endif
+#if FO_RW_HALF
+#define GEN_RW GEN_FO_RW_H
+#define GEN_HIPX GEN_FO_HIP_H
+#else
+#define GEN_RW GEN_FO_RW
+#define GEN_HIPX GEN_FO_HIP
+#endif
+#if SRBD_HALF
+#define GEN_SR GEN_SRBD_H
+#else
+#define GEN_SR GEN_SRBD
+#endif
+
+/* heightmap patch -> map A (height, d/dx, d/dy as np.gradient, foothold cost) and map B (filled = 0.2 m max filter):
+ * dial_go1._maps and _plan_one */
+__kernel void k_maps(__global const float *patch, __write_only image2d_t ima, __write_only image2d_t imb)
+{
+    int n = (int)PRM(GP_MAPN), i = get_global_id(0);
+    if (i >= n * n) return;
+    int iy = i / n, ix = i % n;
+    int kf = FILLK / 2, ke = EDGEK / 2;
+    float mx = -1e30f, emx = -1e30f, emn = 1e30f;
+    for (int dy = -kf; dy <= kf; dy++) for (int dx = -kf; dx <= kf; dx++) {
+        int y = clamp(iy + dy, 0, n - 1), x = clamp(ix + dx, 0, n - 1);
+        float h = patch[y * n + x];
+        mx = fmax(mx, h);
+        if (dy >= -ke && dy <= ke && dx >= -ke && dx <= ke) { emx = fmax(emx, h); emn = fmin(emn, h); }
+    }
+    float h = patch[i];
+    float edge = (emx - emn) > 0.04f ? 1.0f : 0.0f, hole = h < mx - 0.15f ? 2.0f : 0.0f;
+    int x0 = max(ix - 1, 0), x1 = min(ix + 1, n - 1), y0 = max(iy - 1, 0), y1 = min(iy + 1, n - 1);
+    float gx = (patch[iy * n + x1] - patch[iy * n + x0]) / ((x1 - x0) * PRM(GP_MAPRES));
+    float gy = (patch[y1 * n + ix] - patch[y0 * n + ix]) / ((y1 - y0) * PRM(GP_MAPRES));
+    write_imagef(ima, (int2)(ix, iy), (float4)(h, gx, gy, fmax(edge, hole)));
+    write_imagef(imb, (int2)(ix, iy), (float4)(mx, 0.0f, 0.0f, 0.0f));
+}
+
+/* scalar declarations / node loads (the kernels hold all state in named scalars: see tools/gen/trace.cc) */
+#define D3(p) float p##0, p##1, p##2
+#define D4(p) float p##0, p##1, p##2, p##3
+#define D6(p) float p##0, p##1, p##2, p##3, p##4, p##5
+#define D12(p) float p##0, p##1, p##2, p##3, p##4, p##5, p##6, p##7, p##8, p##9, p##10, p##11
+
+#if FULL
+/* full order: 4 work-items per sample (lane = leg FR FL RR RL); the trunk's articulated inertia is summed in local
+ * memory in lane order (identical trunk solves on the 4 lanes) */
+#define XS 28
+#define YL(j) float y##j##_0 = Yn[(j) * 12 + 3 * L], y##j##_1 = Yn[(j) * 12 + 3 * L + 1], y##j##_2 = Yn[(j) * 12 + 3 * L + 2]
+#define BU(j, c) (Bk[j] * y##j##_##c)
+#define XSUM(i) const float IS##i = xch[xb0 + (i)] + xch[xb0 + XS + (i)] + xch[xb0 + 2 * XS + (i)] + xch[xb0 + 3 * XS + (i)]
+#define PSUM(i) const float PS##i = xch[xb0 + 21 + (i)] + xch[xb0 + XS + 21 + (i)] + xch[xb0 + 2 * XS + 21 + (i)] + xch[xb0 + 3 * XS + 21 + (i)]
+#if FO_HALFSG || FO_FULLSG
+#pragma OPENCL EXTENSION cl_qcom_reqd_sub_group_size : enable
+#endif
+#if FO_NOP1
+#define GEN_ZW(i, v) v = 0.0f;
+#endif
+#if FO_HALFSG
+#define FO_ATTR __attribute__((reqd_work_group_size(WG, 1, 1), qcom_reqd_sub_group_size("half")))
+#elif FO_FULLSG
+#define FO_ATTR __attribute__((reqd_work_group_size(WG, 1, 1), qcom_reqd_sub_group_size("full")))
+#else
+#define FO_ATTR __attribute__((reqd_work_group_size(WG, 1, 1)))
+#endif
+/* the 48 per-leg ABA terms kept between the phases (FO_WLOCAL: in local memory across the exchange) */
+#define WLIST(X) X(0, wc0) X(1, wc1) X(2, wc2) X(3, ws0) X(4, ws1) X(5, ws2) X(6, wDi0) X(7, wDi1) X(8, wDi2) X(9, wu0) X(10, wu1) X(11, wu2) \
+    X(12, wU0_0) X(13, wU0_1) X(14, wU0_2) X(15, wU0_3) X(16, wU0_4) X(17, wU0_5) X(18, wU1_0) X(19, wU1_1) X(20, wU1_2) X(21, wU1_3) \
+    X(22, wU1_4) X(23, wU1_5) X(24, wU2_0) X(25, wU2_1) X(26, wU2_2) X(27, wU2_3) X(28, wU2_4) X(29, wU2_5) X(30, wcb0_0) X(31, wcb0_1) \
+    X(32, wcb0_2) X(33, wcb0_3) X(34, wcb0_4) X(35, wcb0_5) X(36, wcb1_0) X(37, wcb1_1) X(38, wcb1_2) X(39, wcb1_3) X(40, wcb1_4) \
+    X(41, wcb1_5) X(42, wcb2_0) X(43, wcb2_1) X(44, wcb2_2) X(45, wcb2_3) X(46, wcb2_4) X(47, wcb2_5)
+#define WST(i, v) wl[(i) * WG + lid] = v;
+#define WLD(i, v) v = wl[(i) * WG + lid];
+__kernel FO_ATTR
+void k_fo_roll(__constant float *P, __read_only image2d_t mapa, __read_only image2d_t mapb, __global const float *x0,
+               __global const float *Yb, __global const float *Bm, __global const float *sig, __global float *Ys,
+               __global float *rew, __global float *traj, unsigned seed, int it)
+{
+    __local float xch[WG * XS];
+#if FO_WLOCAL
+    __local float wl[48 * WG];
+#endif
+#if FO_YLOCAL
+    __local float yl[K * 3 * WG];
+#endif
+    const int lid = get_local_id(0), gid = get_global_id(0);
+    const int L = gid & 3, n0 = gid >> 2, act = n0 <= NSAMP, n = act ? n0 : NSAMP;
+#if OCC_PROBE
+    volatile __global atomic_int *occ = (volatile __global atomic_int *)(Ys + (size_t)(NSAMP + 1) * NK);
+    if (lid == 0) { int a = atomic_fetch_add_explicit(occ, 1, memory_order_relaxed, memory_scope_device) + 1;
+                    atomic_fetch_max_explicit(occ + 1, a, memory_order_relaxed, memory_scope_device); }
+#endif
+    const int XB = lid * XS, xb0 = (lid & ~3) * XS;
+    const float SX = L >= 2 ? -1.0f : 1.0f, SY = (L & 1) ? -1.0f : 1.0f;
+    const float PHS = L == 0 ? PRM(GP_PH0) : (L == 1 ? PRM(GP_PH1) : (L == 2 ? PRM(GP_PH2) : PRM(GP_PH3)));
+    /* this lane's nodes: Yb + noise (node 0 fixed, the mean sample unperturbed), clipped, stored to Ys */
+    __global float *Yw = Ys + (size_t)n * NK;
+    for (int j = 0; j < K; j++)
+        for (int c = 0; c < 3; c++) {
+            int idx = j * 12 + 3 * L + c;
+            float y = Yb[idx];
+            if (j > 0 && n < NSAMP) y += sig[it * K + j] * gm_normal(seed, (unsigned)it, (unsigned)n, (unsigned)idx);
+            y = clamp(y, -1.0f, 1.0f);
+            if (act) Yw[idx] = y;
+        }
+    __global const float *Yn = act ? (__global const float *)Yw : Yb;      /* inactive lanes (padding) roll out the clipped mean */
+#if FO_YLOCAL
+    for (int j = 0; j < K; j++) for (int c = 0; c < 3; c++) yl[(j * 3 + c) * WG + lid] = act ? Yn[j * 12 + 3 * L + c] : (j == 0 ? clamp(Yn[3 * L + c], -1.0f, 1.0f) : Yn[j * 12 + 3 * L + c]);
+#undef YL
+#define YL(j)
+#undef BU
+#define BU(j, c) (Bk[j] * yl[((j) * 3 + (c)) * WG + lid])
+#endif
+    YL(0); YL(1); YL(2);
+#if K > 3
+    YL(3);
+#endif
+#if K > 4
+    YL(4);
+#endif
+#if K > 5
+    YL(5);
+#endif
+#if K > 6
+    YL(6);
+#endif
+#if K > 7
+    YL(7);
+#endif
+#if K > 8
+    YL(8);
+#endif
+#if !FO_YLOCAL
+    if (!act) {      /* the padding lanes saw Yb unclipped */
+        y0_0 = clamp(y0_0, -1.0f, 1.0f); y0_1 = clamp(y0_1, -1.0f, 1.0f); y0_2 = clamp(y0_2, -1.0f, 1.0f);
+    }
+#endif
+    D3(bp); D4(bq); D3(bv); D3(bw); D3(q); D3(qd); D3(tg);
+    D3(wc); D3(ws); D3(wDi); D3(wu); D6(wU0_); D6(wU1_); D6(wU2_); D6(wcb0_); D6(wcb1_); D6(wcb2_);
+#if FO_NOP1
+    WLIST(GEN_ZW)
+    for (int i = 0; i < 27; i++) xch[XB + i] = 0.1f;
+#endif
+    bp0 = x0[0]; bp1 = x0[1]; bp2 = x0[2]; bq0 = x0[3]; bq1 = x0[4]; bq2 = x0[5]; bq3 = x0[6];
+    bv0 = x0[19]; bv1 = x0[20]; bv2 = x0[21]; bw0 = x0[22]; bw1 = x0[23]; bw2 = x0[24];
+    q0 = x0[7 + 3 * L]; q1 = x0[8 + 3 * L]; q2 = x0[9 + 3 * L]; qd0 = x0[25 + 3 * L]; qd1 = x0[26 + 3 * L]; qd2 = x0[27 + 3 * L];
+    const float DTS = PRM(GP_DT) / NSUB;
+    float racc = 0.0f;
+    for (int k = 0; k < HZ; k++) {
+        __global const float *Bk = Bm + k * K;
+        float a0 = BU(0, 0) + BU(1, 0) + BU(2, 0), a1 = BU(0, 1) + BU(1, 1) + BU(2, 1), a2 = BU(0, 2) + BU(1, 2) + BU(2, 2);
+#if K > 3
+        a0 += BU(3, 0); a1 += BU(3, 1); a2 += BU(3, 2);
+#endif
+#if K > 4
+        a0 += BU(4, 0); a1 += BU(4, 1); a2 += BU(4, 2);
+#endif
+#if K > 5
+        a0 += BU(5, 0); a1 += BU(5, 1); a2 += BU(5, 2);
+#endif
+#if K > 6
+        a0 += BU(6, 0); a1 += BU(6, 1); a2 += BU(6, 2);
+#endif
+#if K > 7
+        a0 += BU(7, 0); a1 += BU(7, 1); a2 += BU(7, 2);
+#endif
+#if K > 8
+        a0 += BU(8, 0); a1 += BU(8, 1); a2 += BU(8, 2);
+#endif
+        tg0 = fo_target(P, 0, a0); tg1 = fo_target(P, 1, a1); tg2 = fo_target(P, 2, a2);
+        for (int s = 0; s < NSUB; s++) {
+#if !FO_NOP1
+            GEN_P1
+#endif
+#if FO_WLOCAL
+            WLIST(WST)
+#endif
+#if !FO_NOBAR
+            barrier(CLK_LOCAL_MEM_FENCE);
+#endif
+            XSUM(0); XSUM(1); XSUM(2); XSUM(3); XSUM(4); XSUM(5); XSUM(6); XSUM(7); XSUM(8); XSUM(9); XSUM(10);
+            XSUM(11); XSUM(12); XSUM(13); XSUM(14); XSUM(15); XSUM(16); XSUM(17); XSUM(18); XSUM(19); XSUM(20);
+            PSUM(0); PSUM(1); PSUM(2); PSUM(3); PSUM(4); PSUM(5);
+#if !FO_NOBAR
+            barrier(CLK_LOCAL_MEM_FENCE);
+#endif
+#if FO_WLOCAL
+            WLIST(WLD)
+#endif
+#if !FO_NOP2
+            GEN_P2
+#endif
+        }
+        const float TT = PRM(GP_T0) + (k + 1) * PRM(GP_DT);
+        float RL = 0.0f, RB = 0.0f, HIP;
+#if !FO_NORW
+        GEN_HIPX
+        xch[XB] = HIP;
+        barrier(CLK_LOCAL_MEM_FENCE);
+        const float HSUM = xch[xb0] + xch[xb0 + XS] + xch[xb0 + 2 * XS] + xch[xb0 + 3 * XS];
+        barrier(CLK_LOCAL_MEM_FENCE);
+        GEN_RW
+#endif
+        racc += RL + (L == 0 ? RB : 0.0f);
+        if (n0 == NSAMP) {
+            __global float *o = traj + k * 37;
+            o[7 + 3 * L] = q0; o[8 + 3 * L] = q1; o[9 + 3 * L] = q2; o[25 + 3 * L] = qd0; o[26 + 3 * L] = qd1; o[27 + 3 * L] = qd2;
+            if (L == 0) {
+                o[0] = bp0; o[1] = bp1; o[2] = bp2; o[3] = bq0; o[4] = bq1; o[5] = bq2; o[6] = bq3;
+                o[19] = bv0; o[20] = bv1; o[21] = bv2; o[22] = bw0; o[23] = bw1; o[24] = bw2;
+            }
+        }
+    }
+    xch[XB] = racc;
+    barrier(CLK_LOCAL_MEM_FENCE);
+#if OCC_PROBE
+    if (lid == 0) atomic_fetch_sub_explicit(occ, 1, memory_order_relaxed, memory_scope_device);
+#endif
+    if (L == 0 && act)
+        rew[n] = (xch[xb0] + xch[xb0 + XS] + xch[xb0 + 2 * XS] + xch[xb0 + 3 * XS]) * (1.0f / HZ);
+}
+#else
+/* SRBD: one work-item per sample; nodes = foot forces (N, world) */
+#define YS(j) D12(y##j##_); y##j##_0 = Yn[(j) * 12]; y##j##_1 = Yn[(j) * 12 + 1]; y##j##_2 = Yn[(j) * 12 + 2]; y##j##_3 = Yn[(j) * 12 + 3]; \
+    y##j##_4 = Yn[(j) * 12 + 4]; y##j##_5 = Yn[(j) * 12 + 5]; y##j##_6 = Yn[(j) * 12 + 6]; y##j##_7 = Yn[(j) * 12 + 7]; \
+    y##j##_8 = Yn[(j) * 12 + 8]; y##j##_9 = Yn[(j) * 12 + 9]; y##j##_10 = Yn[(j) * 12 + 10]; y##j##_11 = Yn[(j) * 12 + 11]
+#define FB(i) f##i = Bk[0] * y0_##i + Bk[1] * y1_##i + Bk[2] * y2_##i FB3(i) FB4(i) FB5(i) FB6(i) FB7(i) FB8(i)
+#if K > 3
+#define FB3(i) + Bk[3] * y3_##i
+#else
+#define FB3(i)
+#endif
+#if K > 4
+#define FB4(i) + Bk[4] * y4_##i
+#else
+#define FB4(i)
+#endif
+#if K > 5
+#define FB5(i) + Bk[5] * y5_##i
+#else
+#define FB5(i)
+#endif
+#if K > 6
+#define FB6(i) + Bk[6] * y6_##i
+#else
+#define FB6(i)
+#endif
+#if K > 7
+#define FB7(i) + Bk[7] * y7_##i
+#else
+#define FB7(i)
+#endif
+#if K > 8
+#define FB8(i) + Bk[8] * y8_##i
+#else
+#define FB8(i)
+#endif
+__kernel __attribute__((reqd_work_group_size(WG, 1, 1)))
+void k_srbd_roll(__constant float *P, __global const float *x0, __global const float *Yb, __global const float *Bm,
+                 __global const float *sig, __global const float *con, __global const float *pf, __global float *Ys,
+                 __global float *rew, __global float *traj, unsigned seed, int it)
+{
+    const int n = get_global_id(0);
+#if OCC_PROBE
+    volatile __global atomic_int *occ = (volatile __global atomic_int *)(Ys + (size_t)(NSAMP + 1) * NK);
+    if (get_local_id(0) == 0) { int a = atomic_fetch_add_explicit(occ, 1, memory_order_relaxed, memory_scope_device) + 1;
+                                atomic_fetch_max_explicit(occ + 1, a, memory_order_relaxed, memory_scope_device); }
+#endif
+    if (n > NSAMP) return;
+    __global float *Yn = Ys + (size_t)n * NK;
+    for (int j = 0; j < K; j++)
+        for (int i = 0; i < 12; i++) {
+            int idx = j * 12 + i;
+            float y = Yb[idx];
+            if (j > 0 && n < NSAMP) y += sig[it * K + j] * gm_normal(seed, (unsigned)it, (unsigned)n, (unsigned)idx);
+            Yn[idx] = y;
+        }
+#if SRBD_YLOCAL || SRBD_YPRIV
+#if SRBD_YLOCAL
+    __local float ysl[NK * WG];
+#define YV(j, i) ysl[((j) * 12 + (i)) * WG + get_local_id(0)]
+#else
+    float ysp[NK];
+#define YV(j, i) ysp[(j) * 12 + (i)]
+#endif
+    for (int q = 0; q < NK; q++) YV(0, q) = Yn[q];
+#undef FB
+#define FB(i) f##i = Bk[0] * YV(0, i) + Bk[1] * YV(1, i) + Bk[2] * YV(2, i) FBV3(i) FBV4(i) FBV5(i) FBV6(i) FBV7(i) FBV8(i)
+#define FBVx(j, i) + (K > j ? Bk[(j) < K ? (j) : 0] * YV((j) < K ? (j) : 0, i) : 0.0f)
+#define FBV3(i) FBVx(3, i)
+#define FBV4(i) FBVx(4, i)
+#define FBV5(i) FBVx(5, i)
+#define FBV6(i) FBVx(6, i)
+#define FBV7(i) FBVx(7, i)
+#define FBV8(i) FBVx(8, i)
+#elif SRBD_YG
+#define FB(i) f##i = Bk[0] * Yn[i] + Bk[1] * Yn[12 + i] + Bk[2] * Yn[24 + i] FBG3(i) FBG4(i) FBG5(i) FBG6(i) FBG7(i) FBG8(i)
+#define FBG3(i) FBGx(3, i)
+#define FBG4(i) FBGx(4, i)
+#define FBG5(i) FBGx(5, i)
+#define FBG6(i) FBGx(6, i)
+#define FBG7(i) FBGx(7, i)
+#define FBG8(i) FBGx(8, i)
+#define FBGx(j, i) + (K > j ? Bk[(j) < K ? (j) : 0] * Yn[((j) < K ? (j) : 0) * 12 + i] : 0.0f)
+#else
+    YS(0); YS(1); YS(2);
+#endif
+#if K > 3 && !SRBD_YG && !SRBD_YLOCAL && !SRBD_YPRIV
+    YS(3);
+#endif
+#if K > 4 && !SRBD_YG && !SRBD_YLOCAL && !SRBD_YPRIV
+    YS(4);
+#endif
+#if K > 5 && !SRBD_YG && !SRBD_YLOCAL && !SRBD_YPRIV
+    YS(5);
+#endif
+#if K > 6 && !SRBD_YG && !SRBD_YLOCAL && !SRBD_YPRIV
+    YS(6);
+#endif
+#if K > 7 && !SRBD_YG && !SRBD_YLOCAL && !SRBD_YPRIV
+    YS(7);
+#endif
+#if K > 8 && !SRBD_YG && !SRBD_YLOCAL && !SRBD_YPRIV
+    YS(8);
+#endif
+    D3(sp); D4(sq); D3(sv); D3(sw); D12(f); D12(pf); D4(cn);
+    sp0 = x0[0]; sp1 = x0[1]; sp2 = x0[2]; sq0 = x0[3]; sq1 = x0[4]; sq2 = x0[5]; sq3 = x0[6];
+    sv0 = x0[7]; sv1 = x0[8]; sv2 = x0[9]; sw0 = x0[10]; sw1 = x0[11]; sw2 = x0[12];
+    const float DT = PRM(GP_DT);
+    float racc = 0.0f, RS;
+    for (int k = 0; k < HZ; k++) {
+        __global const float *Bk = Bm + k * K, *pk = pf + 12 * k, *ck = con + 4 * k;
+        FB(0); FB(1); FB(2); FB(3); FB(4); FB(5); FB(6); FB(7); FB(8); FB(9); FB(10); FB(11);
+        pf0 = pk[0]; pf1 = pk[1]; pf2 = pk[2]; pf3 = pk[3]; pf4 = pk[4]; pf5 = pk[5];
+        pf6 = pk[6]; pf7 = pk[7]; pf8 = pk[8]; pf9 = pk[9]; pf10 = pk[10]; pf11 = pk[11];
+        cn0 = ck[0]; cn1 = ck[1]; cn2 = ck[2]; cn3 = ck[3];
+        GEN_SR
+        racc += RS;
+        if (n == NSAMP) {
+            __global float *o = traj + k * 13;
+            o[0] = sp0; o[1] = sp1; o[2] = sp2; o[3] = sq0; o[4] = sq1; o[5] = sq2; o[6] = sq3;
+            o[7] = sv0; o[8] = sv1; o[9] = sv2; o[10] = sw0; o[11] = sw1; o[12] = sw2;
+        }
+    }
+    rew[n] = racc * (1.0f / HZ);
+#if OCC_PROBE
+    if (get_local_id(0) == 0) atomic_fetch_sub_explicit(occ, 1, memory_order_relaxed, memory_scope_device);    /* lid 0 never pads */
+#endif
+}
+#endif
+
+/* softmax-weighted node mean. Work-group g: reward statistics (every group, redundantly), weights and partial sums over
+ * samples [g CH, (g + 1) CH); the last group to finish (device-scope counter) sums the partials in group order. */
+__kernel __attribute__((reqd_work_group_size(UWG, 1, 1)))
+void k_upd(__global const float *rew, __global const float *Ys, __global float *part, __global float *Yout,
+           int seqv, volatile __global atomic_int *cnt)
+{
+    __local float red[UWG * 3];
+    __local float wl[CH];
+    __local int last;
+    int lid = get_local_id(0), g = get_group_id(0), ng = get_num_groups(0);
+    const int N1 = NSAMP + 1;
+    float s = 0.0f, mx = -1e30f;
+    for (int i = lid; i < N1; i += UWG) { float r = rew[i]; s += r; mx = fmax(mx, r); }
+    red[lid] = s; red[UWG + lid] = mx;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (int o = UWG / 2; o > 0; o >>= 1) {
+        if (lid < o) { red[lid] += red[lid + o]; red[UWG + lid] = fmax(red[UWG + lid], red[UWG + lid + o]); }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    float mean = red[0] / N1, rmax = red[UWG];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    float v = 0.0f;
+    for (int i = lid; i < N1; i += UWG) { float d = rew[i] - mean; v += d * d; }
+    red[2 * UWG + lid] = v;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (int o = UWG / 2; o > 0; o >>= 1) {
+        if (lid < o) red[2 * UWG + lid] += red[2 * UWG + lid + o];
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    float sd = sqrt(red[2 * UWG] / N1);
+    float rb, sc;
+    if (PRM(GP_UPD) == 0) { rb = rew[NSAMP]; sc = 1.0f / ((sd + 1e-6f) * PRM(GP_TEMP)); }
+    else { rb = rmax; sc = 1.0f / PRM(GP_TEMP); }
+    float lmax = (rmax - rb) * sc;
+    int n0 = g * CH, n1 = min(n0 + CH, N1);
+    for (int i = lid; i < CH; i += UWG) wl[i] = (n0 + i < n1) ? exp((rew[n0 + i] - rb) * sc - lmax) : 0.0f;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (int j = lid; j <= NK; j += UWG) {
+        float acc = 0.0f;
+        if (j < NK) for (int n = n0; n < n1; n++) acc += wl[n - n0] * Ys[(size_t)n * NK + j];
+        else for (int n = 0; n < n1 - n0; n++) acc += wl[n];
+        part[g * (NK + 1) + j] = acc;
+    }
+    /* publish, count, the last group finishes */
+    atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_device);
+    barrier(CLK_GLOBAL_MEM_FENCE | CLK_LOCAL_MEM_FENCE);
+    if (lid == 0) last = atomic_fetch_add_explicit(cnt, 1, memory_order_acq_rel, memory_scope_device) == ng - 1;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    if (!last) return;
+    atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_acquire, memory_scope_device);
+    volatile __global float *vp = part;
+    float S = 0.0f;
+    for (int q = 0; q < ng; q++) S += vp[q * (NK + 1) + NK];
+    for (int j = lid; j < NK; j += UWG) {
+        float a = 0.0f;
+        for (int q = 0; q < ng; q++) a += vp[q * (NK + 1) + j];
+        Yout[j] = a / S;
+    }
+    /* Yout = nodes (NK) | mean reward, nominal reward, reward std | sequence flag (int, written last: GMPC wait mode 3) */
+    if (lid == 0) { Yout[NK] = mean; Yout[NK + 1] = rew[NSAMP]; Yout[NK + 2] = sd; atomic_store_explicit(cnt, 0, memory_order_relaxed, memory_scope_device); }
+    barrier(CLK_GLOBAL_MEM_FENCE);
+    if (lid == 0) {
+        atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_device);
+        ((volatile __global int *)Yout)[NK + 3] = seqv;
+    }
+}
+
+#ifdef PROBE
+/* probe kernels: one model phase each, 16 repetitions, inputs / outputs in global memory (private size, work-group
+ * limit, time per call) */
+__kernel void k_probe_phase1(__constant float *P, __read_only image2d_t ma, __global const float *in, __global float *out)
+{
+    int g = get_global_id(0), L = g & 3;
+    __global const float *x = in + (g & 255) * 64;
+    float R[9], pb[3], v0[6], q[3], qd[3], tg[3], IAo[21], pAo[6];
+    UNR for (int i = 0; i < 9; i++) R[i] = x[i];
+    UNR for (int i = 0; i < 3; i++) { pb[i] = x[9 + i]; q[i] = x[12 + i]; qd[i] = x[15 + i]; tg[i] = x[18 + i]; }
+    UNR for (int i = 0; i < 6; i++) v0[i] = x[21 + i];
+    LegW W;
+    float acc = 0.0f;
+    for (int r = 0; r < 16; r++) {
+        fo_leg_phase1(L, P, ma, R, pb, v0, q, qd, tg, 0.01f, &W, IAo, pAo);
+        UNR for (int i = 0; i < 21; i++) acc += IAo[i];
+        UNR for (int i = 0; i < 6; i++) acc += pAo[i];
+        q[0] += 1e-3f * acc;
+    }
+    UNR for (int k = 0; k < 3; k++) { acc += W.Dinv[k] + W.u[k]; UNR for (int i = 0; i < 6; i++) acc += W.U[k][i] + W.cb[k][i]; }
+    out[g] = acc;
+}
+__kernel void k_probe_solve(__constant float *P, __read_only image2d_t ma, __global const float *in, __global float *out)
+{
+    int g = get_global_id(0);
+    __global const float *x = in + (g & 255) * 64;
+    float IA[21], pA[6], a[6];
+    UNR for (int i = 0; i < 21; i++) IA[i] = x[i];
+    UNR for (int i = 0; i < 6; i++) pA[i] = x[21 + i];
+    IA[0] += 1.0f; IA[1] += 1.0f; IA[2] += 1.0f; IA[15] += 10.0f; IA[16] += 10.0f; IA[17] += 10.0f;
+    float acc = 0.0f;
+    for (int r = 0; r < 16; r++) {
+        fo_trunk_solve(IA, pA, a);
+        UNR for (int i = 0; i < 6; i++) acc += a[i];
+        pA[0] += 1e-3f * acc;
+    }
+    out[g] = acc;
+}
+__kernel void k_probe_phase2(__constant float *P, __read_only image2d_t ma, __global const float *in, __global float *out)
+{
+    int g = get_global_id(0), L = g & 3;
+    __global const float *x = in + (g & 255) * 64;
+    LegW W; float a0[6], qdd[3];
+    UNR for (int k = 0; k < 3; k++) { W.c[k] = x[k]; W.s[k] = x[3 + k]; W.Dinv[k] = x[6 + k]; W.u[k] = x[9 + k];
+        UNR for (int i = 0; i < 6; i++) { W.U[k][i] = x[12 + 6 * k + i]; W.cb[k][i] = x[30 + 6 * k + i]; } }
+    UNR for (int i = 0; i < 6; i++) a0[i] = x[48 + i];
+    float acc = 0.0f;
+    for (int r = 0; r < 16; r++) {
+        fo_leg_phase2(L, &W, a0, qdd);
+        acc += qdd[0] + qdd[1] + qdd[2];
+        a0[0] += 1e-3f * acc;
+    }
+    out[g] = acc;
+}
+__kernel void k_probe_reward(__constant float *P, __read_only image2d_t ma, __global const float *in, __global float *out)
+{
+    int g = get_global_id(0), L = g & 3;
+    __global const float *x = in + (g & 255) * 64;
+    Base B; float q[3];
+    UNR for (int i = 0; i < 3; i++) { B.p[i] = x[i]; B.v[i] = x[3 + i]; B.w[i] = x[6 + i]; q[i] = x[13 + i]; }
+    UNR for (int i = 0; i < 4; i++) B.q[i] = 0.5f;
+    float acc = 0.0f;
+    for (int r = 0; r < 16; r++) {
+        float R[9], foot[3];
+        quat2mat(B.q, R);
+        fo_foot_world(L, R, B.p, q, foot);
+        acc += fo_reward_leg(L, P, ma, foot, 0.1f * r) + fo_reward_base(P, ma, &B);
+        B.p[0] += 1e-3f * acc;
+    }
+    out[g] = acc;
+}
+#endif

@@ -176,6 +176,29 @@ class Student:
         else:
             self.hist[ids] = o[:, None, :].repeat(1, self.To + 1, 1)
 
+    @torch.no_grad()
+    def board_record(self, o, n_steps=5, obs_lag=1, goal_now=True):
+        """The K3 loco job's input (ModelBlaster ddpm model, XPU-RT runtime/walker serve): advances the history exactly
+        as act() does and returns (N, To*45 + T*Da*(1 + n_steps)) float32 = normalised cond window, initial noise x and
+        one noise block per denoising step (zero for t = 0), drawn from self.gen in policies.DDPM's order."""
+        if self.hist is None: self.reset(None, o)
+        else:
+            self.hist = torch.roll(self.hist, -1, 1); self.hist[:, -1] = o
+        h = self.hist[:, :-1] if obs_lag == 1 else self.hist[:, 1:]
+        if goal_now:
+            h = h.clone(); h[:, :, 6:9] = o[:, None, 6:9]
+        cond = h.to(self.device) * self.o_scale + self.o_off
+        N = cond.shape[0]
+        x = torch.randn((N, self.T, self.Da), device=self.device, generator=self.gen)
+        nz = [torch.randn((N, self.T, self.Da), device=self.device, generator=self.gen) if t > 0
+              else torch.zeros((N, self.T, self.Da), device=self.device) for t in self.sched.timesteps(n_steps)]
+        return torch.cat([cond.reshape(N, -1), x.reshape(N, -1)] + [z.reshape(N, -1) for z in nz], 1).float()
+
+    def board_action(self, x, idx=8):
+        """the K3 loco job's output x (T, Da) normalised -> the action at chunk index idx (Da,)"""
+        x = torch.as_tensor(x, device=self.device).view(self.T, self.Da)
+        return ((x - self.a_off) / self.a_scale)[idx]
+
     def act(self, o, idx=8, obs_lag=1, goal_now=True):
         """o (N, 45): newest observation. Returns the action at chunk index idx (N, 12)."""
         if self.hist is None: self.reset(None, o)

@@ -8,6 +8,7 @@
 #include <string.h>
 #include <omp.h>
 #include "emap_int.h"
+#include "../../k3_place.h"
 #if defined(__aarch64__) && !defined(EMAP_SCALAR)
 #include <arm_neon.h>
 #define EMAP_NEON 1
@@ -16,6 +17,22 @@
 #include <riscv_vector.h>
 #define EMAP_RVV 1          /* k1-envelope (SpacemiT K1 X60): the NEON row path in RVV (same op order, no fusion) */
 #endif
+
+/* EMAP_CPUS=c0,c1,.. (k3-rocky): OpenMP thread t runs on the t-th CPU, placed by itself (k3_place.h; on the K3 an
+ * A100 CPU needs the thread's own TID registered, which GOMP_CPU_AFFINITY cannot do). Thread 0 is the caller, which
+ * must already be on c0 (emap_bench places its body thread first). Each update counts threads found off their CPU. */
+static int g_place_miss;
+int emap_cpu_place_misses(void) { return g_place_miss; }
+__attribute__((noinline)) static void place_omp(int t)
+{
+    const int c = k3_cpu_list_at(getenv("EMAP_CPUS"), t);
+    if (c >= 0 && sched_getcpu() != c && k3_place_self(c)) exit(4);
+}
+static void check_omp(int t)
+{
+    const int c = k3_cpu_list_at(getenv("EMAP_CPUS"), t);
+    if (c >= 0 && sched_getcpu() != c) __atomic_fetch_add(&g_place_miss, 1, __ATOMIC_RELAXED);
+}
 
 #define ZNONE (-1e9f)
 #define VNONE (1e9f)
@@ -138,9 +155,11 @@ static int cpu_update(emap *m, const emap_pose *p, emap_out *o)
     const float vvar = c->vis_var, fk = c->fuse_k, outk = c->outlier, ovar = c->outlier_var;
     double tvis = 0.0;
     for (int t = 0; t < T; t++) C->vrays[t] = C->vpen[t] = 0;
+    const int pchk = getenv("EMAP_CPUS") != NULL;
 #pragma omp parallel num_threads(T)
     {
         const int t = omp_get_thread_num();
+        if (pchk) check_omp(t);
         /* points: image rows [r0, r1) into this thread's cell arrays */
         int r0 = H * t / T, r1 = H * (t + 1) / T, cnt = 0;
         float *zk = C->zk + (size_t)t * nn, *vk = C->vk + (size_t)t * nn;
@@ -381,6 +400,10 @@ emap *emap_cpu_open(const emap_cfg *c)
     if (c->fuse_mean) {
         C->zs = al(4 * nn * C->T); C->zc = al(4 * nn * C->T); C->zq = al(4 * nn * C->T);
         memset(C->zs, 0, 4 * nn * C->T); memset(C->zc, 0, 4 * nn * C->T); memset(C->zq, 0, 4 * nn * C->T);
+    }
+    if (getenv("EMAP_CPUS")) {
+#pragma omp parallel num_threads(C->T)
+        place_omp(omp_get_thread_num());          /* a region with no vector code: the threads place themselves */
     }
     m->impl = C; m->update = cpu_update; m->state = cpu_state; m->depth = cpu_depth; m->close = cpu_close;
     return m;

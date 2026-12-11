@@ -184,6 +184,13 @@ class BoardVIP(_Timed):
         self._init_ms()
 
     @torch.no_grad()
+    def request(self, depth, sem, goal):
+        """one env's graph inputs (the host part of plan(): resize + depth mask)"""
+        d, s = self.v.prep(depth.to(self.v.dev), sem.to(self.v.dev))
+        d = torch.where(torch.isfinite(d) & (d <= self.v.max_depth), d, torch.zeros_like(d))
+        return self.name, [d[0:1], s[0:1], goal[0:1].float()]
+
+    @torch.no_grad()
     def plan(self, depth, sem, goal):
         d, s = self.v.prep(depth.to(self.v.dev), sem.to(self.v.dev))
         d = torch.where(torch.isfinite(d) & (d <= self.v.max_depth), d, torch.zeros_like(d))
@@ -237,3 +244,64 @@ class BoardDetector(_Timed):
             o, self.prefetched = self.prefetched, None
             return o
         return self.detect(rgb_u8, conf)
+
+
+class PeriodicClient(BoardClient):
+    """The K3 periodic lockstep session (XPU-RT runtime/walker `mm --serve-periodic`): the board runs a periodic XPU-RT
+    table on a virtual clock that advances only inside granted windows. Startup adds NODE lines (wire model, period,
+    instances per hyperperiod). window(k, jobs) sends the inputs of the jobs released in window k and returns every job
+    completed in it: [(name, instance, status, v_start_ms, v_end_ms, [fp32 outputs])], times on the sim clock."""
+    WMAGIC = 0x32525157
+
+    def __init__(self, cmd, log=print):
+        self.p = subprocess.Popen(cmd if isinstance(cmd, list) else shlex.split(cmd), stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, bufsize=0)
+        self.models, self.period, self.ninst = {}, {}, {}
+        names = {}
+        while True:
+            line = self.p.stdout.readline().decode()
+            if not line:
+                raise RuntimeError("serve-periodic exited before READY (see its stderr)")
+            if line.startswith("READY"):
+                break
+            tok = line.split()
+            if line.startswith("MODEL"):
+                k, name = int(tok[1]), tok[2]
+                ni = int(tok[4]); ins = [self._t(x) for x in tok[5:5 + ni]]
+                no = int(tok[6 + ni]); outs = [self._t(x) for x in tok[7 + ni:7 + ni + no]]
+                self.models[name] = (k, ins, outs); names[k] = name
+                log(f"[board] model {name}: in {ins} out {outs}")
+            elif line.startswith("NODE"):
+                name = names[int(tok[1])]
+                self.period[name], self.ninst[name] = float(tok[2]), int(tok[3])
+                log(f"[board] node {name}: period {self.period[name]:.0f} ms")
+        self.names = names
+        self.n = 0; self.rtt = 0.0; self.exec = 0.0; self.rid = 0; self.groups = 0; self.ping_ms = 0.0
+        log("[board] periodic session ready")
+
+    def window(self, k, jobs):
+        """jobs: [(name, instance, [inputs])] released in window k"""
+        t0 = time.perf_counter()
+        buf = [struct.pack("<IIII", self.WMAGIC, k, len(jobs), 0)]
+        for name, g, arrs in jobs:
+            idx, ins, _ = self.models[name]
+            assert len(arrs) == len(ins), (name, len(arrs))
+            buf.append(struct.pack("<II", idx, g))
+            for a, (nm, sh) in zip(arrs, ins):
+                a = a.detach().float().cpu().numpy() if torch.is_tensor(a) else np.asarray(a, np.float32)
+                assert a.size == int(np.prod(sh)), (name, nm, a.shape, sh)
+                buf.append(np.ascontiguousarray(a, np.float16).tobytes())
+        self.p.stdin.write(b"".join(buf))
+        mg, kk, n, _ = struct.unpack("<IIII", self._read(16))
+        if mg != self.WMAGIC or kk != k:
+            raise RuntimeError(f"serve-periodic: bad window reply ({mg:#x}, {kk} for {k})")
+        res = []
+        for _ in range(n):
+            w, g, st, _ = struct.unpack("<IIII", self._read(16))
+            vs, ve = struct.unpack("<dd", self._read(16))
+            name = self.names[w]
+            outs = [np.frombuffer(self._read(2 * int(np.prod(sh))), np.float16).astype(np.float32).reshape(sh)
+                    for _, sh in self.models[name][2]]
+            res.append((name, g, st, vs, ve, outs))
+        self.groups += 1; self.n += len(jobs); self.rtt += 1e3 * (time.perf_counter() - t0)
+        return res

@@ -38,6 +38,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "xw_serve_proto.h"
 #if defined(__linux__)
 #include <linux/futex.h>
 #include <sys/syscall.h>
@@ -52,7 +54,6 @@
 #endif
 #ifdef XK_HTP
 #include "htp.h"                    /* harness_hexagon: ModelBlaster kernels on the v75 NPU (htp kind) */
-void htp_attn_masks_refresh(htp_graph *G) __attribute__((weak));   /* vq-lang htp_rt.c; absent in older htp trees */
 #endif
 #ifdef XK_AOCL
 #include "xk_aocl.h"                /* harness_adreno: ModelBlaster kernels on the Adreno 623 (aocl kind) */
@@ -168,6 +169,14 @@ typedef struct {
     int gmsplit;                    /* vq-integ2: gmpc split form NAME@S (GPU + the entry's CPU team, backend GMPC_SPLIT) */
     unsigned gmseed;                /* seed of the last plan (--dump) */
     void *gsv;                      /* vq-integ: board-in-the-loop serve state (gm_serve) */
+    char *ihreq;                    /* k3-rocky: gmpc ih form: recorded py_plan requests (gm_ih_rec each), NULL otherwise */
+    int ihn, ihP;                   /* their count, patch cells */
+    size_t ihrec;                   /* bytes per request */
+    float *ihall;                   /* outputs of the first ihn jobs: nodes K x 12 | u0 12 each (--dump NAME.all) */
+    float *wlive;                   /* k3-rocky serve: the latest wire input (gmpc ih: one request record; emap: pose 16
+                                       + depth W x H), NULL = canned inputs; set before the window that may run a job */
+    int wlive_set;                  /* a wire input has been staged (until then a job runs on the canned inputs) */
+    float *wsnap;                   /* gmpc ih: the job's copy of wlive (staging of a later window may overwrite wlive) */
     void *em;                       /* vq-integ: emap handle */
     float *emhdr, *emdep;           /* emap: frame headers (16 floats) and depth frames */
     int emW, emH, emnf, emn, emnpts;
@@ -261,6 +270,8 @@ static const uint8_t *in_rec(mm_model *m, size_t rb)
     const long nrec = (long)(m->insz / (int64_t)rb);
     return m->in + (size_t)(m->injob++ % nrec) * rb;
 }
+/* k3-rocky periodic serve: a live-input job (gmpc / emap / ddpm on an f32 wire) waits here for its window's grant */
+static void (*g_live_wait)(void);
 /* the glue of the interpreter's drivers (cmd_run / ddpm_job / chunk_job), same arithmetic */
 static void run_glue(mm_model *m, int id, int s)
 {
@@ -313,6 +324,11 @@ static void run_glue(mm_model *m, int id, int s)
         break;
     }
     case GL_DD_INIT:
+        if (m->type == MT_DDPM && m->wlive) {          /* k3-rocky serve: the latest record the host staged, copied into
+                                                           the job's own buffer (a later window may restage wlive) */
+            if (g_live_wait) g_live_wait();
+            if (m->wlive_set) memcpy(m->win, m->wlive, (m->nc + m->n + (size_t)m->steps * m->n) * 4);
+        }
         memcpy(m->type == MT_QDDPM ? (void *)m->qc : G->t[G->inputs[2]].data, m->win, m->nc * 4);
         memcpy(m->x, m->win + m->nc, m->n * 4);
         break;
@@ -344,11 +360,6 @@ static void run_glue(mm_model *m, int id, int s)
 #endif
             src += m->xin_b[i];
         }
-#ifdef XK_HTP
-        /* vq-rt-gantt: graphs with runtime attention masks (vq-lang Qwen parser plans: the binary16 cast of an fp32 bias
-         * input) rebuild their mask tiles from the new input, as htp run does (no-op for every other plan / older htp) */
-        if (m->type == MT_HRUN && htp_attn_masks_refresh) htp_attn_masks_refresh((htp_graph *)m->xg);
-#endif
         break;
     }
     case GL_DD_PRE: {
@@ -736,10 +747,54 @@ static void gm_serve_job(mm_model *m)
     free(r->st); free(r->cmd); free(r->nodes); free(r->patch); free(r);
 }
 #endif
+#ifdef XK_GMPC
+/* k3-rocky: one py_plan of the loco-hybrid runner (gmpc_py_shim2.c) on a request record: f32 state[37], patch[P],
+ * cx cy vx wz heading t0, u32 seed, i32 nd, f32 nodes[K x 12] (gmpc_serve's PLAN payload without the handle); the
+ * sample groups over the entry's team. nodes in / out, u0 out. */
+static void gm_ih_plan(mm_model *m, const char *rec, float *nodes, float *u0)
+{
+    const float *st = (const float *)rec, *patch = st + 37, *c = patch + m->ihP;
+    gmpc_input in;
+    memset(&in, 0, sizeof in);
+    in.state = st; in.patch = patch; in.cx = c[0]; in.cy = c[1]; in.vx = c[2]; in.wz = c[3]; in.heading = c[4]; in.t0 = c[5];
+    memcpy(&in.seed, c + 6, 4); memcpy(&in.ndiffuse, c + 7, 4);
+    memcpy(nodes, c + 8, (size_t)m->steps * 48);
+    gmpc_output o;
+    memset(&o, 0, sizeof o);
+    o.nodes = nodes; o.u0 = u0;
+    gmpc_cpu_set_par(m->gm, gm_par, mbpi_cur_team);
+    if (gmpc_plan(m->gm, &in, &o)) { fprintf(stderr, "k3mm: %s gmpc plan failed\n", m->name); _exit(5); }
+    m->gmseed = in.seed;
+}
+#endif
+/* k3-rocky periodic serve: a live-input job waits until the window holding its virtual start was granted (its inputs
+ * staged); an entry can pass its gate in window k, wait on its predecessor and start in k + 1 (set by the serve) */
 static void run_gmpc(mm_model *m)
 {
 #ifdef XK_GMPC
     if (m->gsv) { gm_serve_job(m); m->nexec++; return; }
+    if (m->ihreq && m->wlive) {                    /* k3-rocky serve: the latest request the host staged */
+        if (g_live_wait) g_live_wait();
+    }
+    if (m->ihreq && m->wlive && m->wlive_set) {
+        if (!m->wsnap) m->wsnap = malloc(m->ihrec);
+        memcpy(m->wsnap, m->wlive, m->ihrec);
+        gm_ih_plan(m, (const char *)m->wsnap, m->gmnodes, m->gmu0);
+        m->nexec++;
+        return;
+    }
+    if (m->ihreq) {                     /* k3-rocky ih form: the recorded requests in order, wrapping past the first (the
+                                           runner's cold-start plan, Ndiffuse x 2, is replayed once) */
+        const int i = m->nexec < (uint64_t)m->ihn || m->ihn < 2 ? (int)(m->nexec % (uint64_t)m->ihn)
+                                                                : 1 + (int)((m->nexec - 1) % (uint64_t)(m->ihn - 1));
+        gm_ih_plan(m, m->ihreq + m->ihrec * (size_t)i, m->gmnodes, m->gmu0);
+        if (m->nexec < (uint64_t)m->ihn) {
+            float *a = m->ihall + (size_t)i * (m->steps * 12 + 12);
+            memcpy(a, m->gmnodes, (size_t)m->steps * 48); memcpy(a + m->steps * 12, m->gmu0, 48);
+        }
+        m->nexec++;
+        return;
+    }
     double dv = 0, pr = 0;
     gmpc_one(m, m->gm, &dv, &pr);
     if (m->gmn < 200000) { m->gmdev[m->gmn] = dv; m->gmpre[m->gmn] = pr; m->gmn++; }
@@ -755,10 +810,12 @@ static void run_emap(mm_model *m)
 {
 #ifdef XK_EMAP
     const int i = (int)(m->nexec % (uint64_t)m->emnf);
-    const float *h = m->emhdr + 16 * i;
+    if (m->wlive && g_live_wait) g_live_wait();
+    const int live = m->wlive && m->wlive_set;     /* k3-rocky serve: the latest frame the host staged */
+    const float *h = live ? m->wlive : m->emhdr + 16 * i;
     emap_pose p;
     memcpy(p.base, h, 12); memcpy(p.cam_t, h + 3, 12); memcpy(p.cam_R, h + 6, 36); p.fallback = h[15];
-    memcpy(emap_depth(m->em), m->emdep + (size_t)m->emW * m->emH * i, sizeof(float) * (size_t)m->emW * m->emH);
+    memcpy(emap_depth(m->em), live ? m->wlive + 16 : m->emdep + (size_t)m->emW * m->emH * i, sizeof(float) * (size_t)m->emW * m->emH);
     emap_out o;
     if (emap_update(m->em, &p, &o)) { fprintf(stderr, "k3mm: %s emap update failed\n", m->name); _exit(5); }
     m->emnpts = o.npts; m->emcx = o.cx; m->emcy = o.cy;
@@ -858,6 +915,13 @@ static void dump_vq_integ(mm_model *m, FILE *f, const char *prefix)
 #ifdef XK_GMPC
         fwrite(m->gmnodes, 4, (size_t)m->steps * 12, f); fwrite(m->gmu0, 4, 12, f);
         char p[600];
+        if (m->ihreq) {                 /* ih form: NAME.all = the first min(jobs, requests) outputs, in request order */
+            snprintf(p, sizeof p, "%s.%s.all", prefix, m->name);
+            FILE *g = fopen(p, "wb");
+            const uint64_t nj = m->nexec < (uint64_t)m->ihn ? m->nexec : (uint64_t)m->ihn;
+            if (g) { fwrite(m->ihall, 4, (size_t)nj * (m->steps * 12 + 12), g); fclose(g); }
+            return;
+        }
         snprintf(p, sizeof p, "%s.%s.in", prefix, m->name);
         FILE *g = fopen(p, "wb");
         if (g) {
@@ -1294,6 +1358,51 @@ static void load_model(const char *line)
             {"light", 512, 16, 2, 2, 4}, {"middle", 1024, 16, 2, 2, 4}, {"heavy", 2048, 25, 4, 2, 5}, {"m3v3", 512, 25, 4, 2, 5}, {"v4m1", 128, 25, 1, 2, 5}, {"v4m2", 256, 25, 2, 2, 5}, {"v4m3", 256, 25, 4, 2, 5}};
         int N = 512, Hh = 16, nd = 2, ns = -1, rough = 0, jl = 1, hn = 4, sng = -1;
         char mode[32] = "";
+        char ihopen[512], ihreqs[512];
+        if (sscanf(line, "model %31s %15s ih %511s %511s", m->name, ty, ihopen, ihreqs) == 4) {
+            /* k3-rocky: model NAME@K gmpc ih OPEN.bin REQS.bin: the loco-hybrid runner's planner (runtime/gpu_mpc_ih,
+             * Dima's isaac tree): OPEN.bin = py_open2's arguments (i32 N H hnode nd nsub map_n threads, f32 f[16]; threads
+             * ignored: the walker team runs the sample groups), REQS.bin = py_plan requests (gm_ih_plan), one per job in
+             * order, wrapping past the first. CPU kinds only. */
+            int64_t ob, rb;
+            char *op = mbpi_read_file(ihopen, &ob);
+            int32_t a7[7];
+            float f[16];
+            if (!op || ob != 7 * 4 + 16 * 4) { fprintf(stderr, "k3mm: gmpc ih %s: bad %s\n", m->name, ihopen); exit(2); }
+            memcpy(a7, op, sizeof a7); memcpy(f, op + sizeof a7, sizeof f);
+            gmpc_cfg c;
+            gmpc_default_cfg(&c, GMPC_FULL);
+            c.backend = GMPC_CPU; c.nsample = a7[0]; c.horizon = a7[1]; c.hnode = a7[2]; c.ndiffuse = a7[3]; c.nsub = a7[4];
+            c.cpu_threads = 1;
+            c.dt = f[0]; c.temp = f[1]; c.horizon_diffuse_factor = f[2]; c.traj_diffuse_factor = f[3]; c.sigma_scale = f[4];
+            c.map_n = a7[5]; c.map_res = f[5];
+            c.params[GP_AMP] = f[6]; c.params[GP_HBODY] = f[7]; c.params[63] = f[8]; c.params[GP_JLIM] = f[9];  /* 63: GP_COSTV1 */
+            c.params[GP_JLO0] = f[10]; c.params[GP_JHI0] = f[11]; c.params[GP_JLO1] = f[12]; c.params[GP_JHI1] = f[13];
+            c.params[GP_JLO2] = f[14]; c.params[GP_JHI2] = f[15];
+            const char *at = strrchr(m->name, '@');
+            if (at && (at[1] == 'G' || at[1] == 'S')) { fprintf(stderr, "k3mm: gmpc ih %s: CPU kinds only\n", m->name); exit(2); }
+            m->gmcpu = 1;
+            const int64_t to = mm_now();
+            m->gm = gmpc_open(&c);
+            if (!m->gm) { fprintf(stderr, "k3mm: gmpc ih %s: open failed\n", m->name); exit(2); }
+            m->steps = a7[2] + 1;
+            m->ihP = a7[5] * a7[5];
+            m->ihrec = 4u * (size_t)(37 + m->ihP + 8 + m->steps * 12);
+            m->ihreq = mbpi_read_file(ihreqs, &rb);
+            if (!m->ihreq || rb <= 0 || rb % (int64_t)m->ihrec) {
+                fprintf(stderr, "k3mm: gmpc ih %s: %s is not a whole number of %zu-byte requests\n", m->name, ihreqs, m->ihrec); exit(2);
+            }
+            m->ihn = (int)(rb / (int64_t)m->ihrec);
+            m->gmnodes = calloc((size_t)m->steps * 12, 4); m->gmnodes0 = calloc((size_t)m->steps * 12, 4); m->gmu0 = calloc(12, 4);
+            m->ihall = calloc((size_t)m->ihn * (m->steps * 12 + 12), 4);
+            m->gmdev = calloc(200000, 8); m->gmpre = calloc(200000, 8);
+            m->n = (size_t)a7[5];
+            m->type = MT_GMPC; m->qkind = 0; m->ng = 0;
+            add_unit(m, U_GMPC, 0, 0, 0);
+            printf("GMPCMODEL %s mode=ih backend=cpu N=%d H=%d nd=%d nsub=%d hnode=%d map_n=%d requests=%d open_ms=%.1f\n", m->name,
+                   a7[0], a7[1], a7[3], a7[4], a7[2], a7[5], m->ihn, (double)(mm_now() - to) / 1e6);
+            goto gm_loaded;
+        }
         if (sscanf(line, "model %31s %15s %31s", m->name, ty, mode) == 3 && mode[0] >= 'a' && mode[0] <= 'z') {
             int k = 0, nk = (int)(sizeof gmpc_modes / sizeof gmpc_modes[0]);
             while (k < nk && strcmp(gmpc_modes[k].name, mode)) k++;
@@ -1383,6 +1492,7 @@ static void load_model(const char *line)
         if (m->gmsplit) printf(" ng=%d proxy=%s prewake_ms=%s", gmpc_split_ng(m->gm), px_env ? getenv("GMPC_SPLIT_PROXY") : "6",
                                getenv("GMPC_SPLIT_PREWAKE_MS") ? getenv("GMPC_SPLIT_PREWAKE_MS") : "3");
         printf("\n");
+    gm_loaded:;
 #else
         fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
 #endif
@@ -2263,8 +2373,671 @@ static void walker_flags(int argc, char **argv)
     { extern int mbpi_pool_mode; mbpi_pool_mode = 1; }
 }
 
+/* ---- mm --serve SPEC: request-driven epochs for the forest_dog loop (XPU-RT sims/forest_dog, vipcl.py --board) ------
+ * Every request group of the board protocol (xw_serve_proto.h) is one epoch of the table (hyper_ms 0: no gates); the
+ * nodes the group does not ask for are dropped for that epoch, so the walker runs the asked-for nodes exactly as the
+ * XPU-RT schedule places them. SPEC lines:
+ *   serve WIRE in N T:DIMS[*SCALE].. out M T:DIMS.. models M1[,M2..]
+ * The wire inputs (scaled) are the first elements of each listed model's input record (the rest of the record, e.g. a
+ * CLIPSeg prompt embedding, stays as loaded); the reply is the listed models' graph outputs concatenated. A request
+ * group asking for a wire model twice is split into consecutive epochs. Per entry a K3MMTRACE line (stderr), per
+ * request a K3MMREQ line. */
+typedef struct {
+    char name[32];
+    int nin, nout, nm, mi[8];
+    int f32, any;                   /* k3-rocky: fp32 wire tensors (bit exact, both ways); any = the input goes to every
+                                       listed model and each completed job of any of them is one wire job (its output) */
+    xws_tensor in[XWS_MAXT], out[XWS_MAXT];
+    int64_t win_n, wout_n;
+    float *buf;
+    uint16_t *wout;
+} sv_wire;
+static sv_wire g_sv[16];
+static int g_nsv;
+static int g_serve;                         /* --serve given */
+static _Atomic uint32_t g_sv_rel;           /* epochs released */
+static _Atomic uint32_t g_sv_end;           /* input closed */
+static int64_t *g_sv_st, *g_sv_en;          /* per entry: start / end ns of its last epoch, set before its publish */
+static int16_t *g_sv_stat;
+
+static void serve_load(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) die("cannot open", path);
+    char line[4096];
+    while (fgets(line, sizeof line, f)) {
+        char *tok[64];
+        int nt = 0;
+        for (char *sv, *c = strtok_r(line, " \t\r\n", &sv); c && nt < 64; c = strtok_r(NULL, " \t\r\n", &sv)) tok[nt++] = c;
+        if (!nt || tok[0][0] == '#' || strcmp(tok[0], "serve")) continue;
+        if (g_nsv == 16) die("too many serve lines", path);
+        sv_wire *v = &g_sv[g_nsv++];
+        snprintf(v->name, sizeof v->name, "%s", tok[1]);
+        int i = 2;
+        if (i >= nt || strcmp(tok[i++], "in")) die("serve: expected in", path);
+        v->nin = atoi(tok[i++]);
+        for (int j = 0; j < v->nin; j++) { xws_parse_tensor(&v->in[j], tok[i++]); v->win_n += v->in[j].n; }
+        if (i >= nt || strcmp(tok[i++], "out")) die("serve: expected out", path);
+        v->nout = atoi(tok[i++]);
+        for (int j = 0; j < v->nout; j++) { xws_parse_tensor(&v->out[j], tok[i++]); v->wout_n += v->out[j].n; }
+        if (i + 1 >= nt || strcmp(tok[i++], "models")) die("serve: expected models", path);
+        for (char *sv, *c = strtok_r(tok[i], ",", &sv); c; c = strtok_r(NULL, ",", &sv)) {
+            const int mi = ex_model_index(NULL, c);
+            if (mi < 0 || strcmp(g_models[mi].name, c)) xws_die("serve: no model", c);
+            v->mi[v->nm++] = mi;
+        }
+        for (int j = i + 1; j < nt; j++) {          /* k3-rocky options after the model list */
+            if (!strcmp(tok[j], "f32")) v->f32 = 1;
+            else if (!strcmp(tok[j], "any")) v->any = 1;
+            else xws_die("serve: unknown option", tok[j]);
+        }
+        int64_t gout = 0;
+        for (int k = 0; k < v->nm; k++) {
+            mm_model *m = &g_models[v->mi[k]];
+            mbpi_graph *G = &m->g[0][0];
+            int64_t gin = 0;
+#ifdef XK_GMPC
+            if (m->type == MT_GMPC) {                /* k3-rocky: a gmpc ih request record in, nodes | u0 out */
+                if (!m->ihreq || !v->f32) xws_die("serve: a gmpc wire model must be an ih form on an f32 wire:", m->name);
+                if ((int64_t)(m->ihrec / 4) != v->win_n || v->wout_n != (int64_t)m->steps * 12 + 12)
+                    xws_die("serve: gmpc wire in = the request record, out = nodes + u0:", m->name);
+                if (!m->wlive) m->wlive = calloc(m->ihrec, 1);
+                if (!v->any || k == 0) gout += v->wout_n;
+                continue;
+            }
+#endif
+#ifdef XK_EMAP
+            if (m->type == MT_EMAP) {                /* k3-rocky: pose 16 + depth W x H in; h, var n x n, cx cy (f64 bits), npts out */
+                const int64_t nn = (int64_t)m->emn * m->emn;
+                if (!v->f32) xws_die("serve: an emap wire model needs an f32 wire:", m->name);
+                if (v->win_n != 16 + (int64_t)m->emW * m->emH || v->wout_n != 2 * nn + 5)
+                    xws_die("serve: emap wire in = pose 16 + depth W x H, out = h + var + 4 (cx cy f64) + npts:", m->name);
+                if (!m->wlive) m->wlive = calloc((size_t)v->win_n, 4);
+                if (!v->any || k == 0) gout += v->wout_n;
+                continue;
+            }
+#endif
+            if (m->type == MT_DDPM) {                /* one record: cond nc + x_init n + noise steps x n; out x (n) */
+                if ((int64_t)(m->nc + m->n + (size_t)m->steps * m->n) != v->win_n)
+                    xws_die("serve: a ddpm wire input must be cond + x_init + steps x noise elements:", m->name);
+                if (v->f32 && !m->wlive) m->wlive = calloc((size_t)v->win_n, 4);   /* k3-rocky: live student (f32 wire) */
+                gout += (int64_t)m->n;
+                continue;
+            }
+            if (m->type != MT_RUN) xws_die("serve: only run and ddpm models:", m->name);
+            for (int t = 0; t < G->n_in; t++) {
+                if (G->t[G->inputs[t]].dtype != DT_F32) xws_die("serve: input not fp32:", m->name);
+                gin += G->t[G->inputs[t]].nelem;
+            }
+            for (int t = 0; t < G->n_out; t++) {
+                if (G->t[G->outputs[t]].dtype != DT_F32) xws_die("serve: output not fp32:", m->name);
+                gout += G->t[G->outputs[t]].nelem;
+            }
+            if (gin < v->win_n) xws_die("serve: graph has fewer input elements than the wire inputs:", m->name);
+        }
+        if (v->any) gout = v->wout_n;                /* any: each model's output alone (checked per kind above) */
+        if (gout != v->wout_n) xws_die("serve: the listed models' outputs differ from the wire outputs of", v->name);
+        v->buf = malloc((size_t)(v->win_n > v->wout_n ? v->win_n : v->wout_n) * 4);
+        v->wout = malloc((size_t)v->wout_n * 2);
+    }
+    fclose(f);
+    if (!g_nsv) die("no serve lines", path);
+}
+
+static int hk_epoch_gate(void *c, int t, int ep)
+{
+    (void)c; (void)t;
+    const uint32_t need = (uint32_t)ep + 1;
+    for (;;) {
+        const uint32_t r = atomic_load_explicit(&g_sv_rel, memory_order_seq_cst);
+        if (r >= need) return 1;
+        if (atomic_load_explicit(&g_sv_end, memory_order_seq_cst)) return 0;
+        fx_wait(&g_sv_rel, r, 2000000);
+    }
+}
+
+static void hk_entry_done(void *c, const xw_table *T, int e, int ep, int64_t st, int64_t en, int status)
+{
+    (void)c; (void)T; (void)ep;
+    g_sv_st[e] = st;
+    g_sv_en[e] = en;
+    g_sv_stat[e] = (int16_t)status;
+}
+
+/* stage a wire input (fp32, scaled) into model mi; append model mi's outputs to dst; returns the elements written */
+static void sv_stage(int mi, const float *src, int64_t n)
+{
+    mm_model *m = &g_models[mi];
+    if (m->wlive) { memcpy(m->wlive, src, (size_t)n * 4); m->wlive_set = 1; return; }    /* gmpc ih / emap */
+    memcpy(m->type == MT_DDPM ? (void *)m->win : (void *)m->in, src, (size_t)n * 4);
+}
+static int64_t sv_out(int mi, float *dst)
+{
+    mm_model *m = &g_models[mi];
+    if (m->type == MT_DDPM) { memcpy(dst, m->x, m->n * 4); return (int64_t)m->n; }
+#ifdef XK_GMPC
+    if (m->type == MT_GMPC) {
+        memcpy(dst, m->gmnodes, (size_t)m->steps * 48); memcpy(dst + m->steps * 12, m->gmu0, 48);
+        return (int64_t)m->steps * 12 + 12;
+    }
+#endif
+#ifdef XK_EMAP
+    if (m->type == MT_EMAP) {
+        const int64_t nn = (int64_t)m->emn * m->emn;
+        emap_state(m->em, dst, dst + nn);
+        memcpy(dst + 2 * nn, &m->emcx, 8); memcpy(dst + 2 * nn + 2, &m->emcy, 8);
+        dst[2 * nn + 4] = (float)m->emnpts;
+        return 2 * nn + 5;
+    }
+#endif
+    mbpi_graph *G = &m->g[0][0];
+    int64_t o = 0;
+    for (int t = 0; t < G->n_out; t++) {
+        memcpy(dst + o, G->t[G->outputs[t]].data, tb(G, G->outputs[t]));
+        o += G->t[G->outputs[t]].nelem;
+    }
+    return o;
+}
+static void sv_wire_in(sv_wire *s, const uint16_t *in)     /* fp16 wire input -> s->buf (fp32, scaled) */
+{
+    if (s->f32) memcpy(s->buf, in, (size_t)s->win_n * 4);  /* k3-rocky: fp32 wire, bit exact (no scale) */
+    else xws_h2f(in, s->buf, s->win_n);
+    if (s->f32) return;
+    int64_t o = 0;
+    for (int t = 0; t < s->nin; t++) {
+        if (s->in[t].scale != 1.0f)
+            for (int64_t i = 0; i < s->in[t].n; i++) s->buf[o + i] *= s->in[t].scale;
+        o += s->in[t].n;
+    }
+}
+
+typedef struct { uint32_t id; int w; uint16_t *in; } sv_req;
+
+static void serve_epoch(xw_table *T, const int *jm, uint32_t v, sv_req *r, int nr)
+{
+    const xw_table_desc *D = T->d;
+    uint8_t present[MM_MAXM] = {0};
+    for (int q = 0; q < nr; q++)
+        for (int k = 0; k < g_sv[r[q].w].nm; k++) present[g_sv[r[q].w].mi[k]] = 1;
+    for (int j = 0; j < D->njobs; j++) atomic_store_explicit(&T->drop[j], present[jm[j]] ? 0 : v, memory_order_release);
+    for (int q = 0; q < nr; q++) {               /* stage the inputs into each listed model's input record */
+        sv_wire *s = &g_sv[r[q].w];
+        sv_wire_in(s, r[q].in);
+        for (int k = 0; k < s->nm; k++) sv_stage(s->mi[k], s->buf, s->win_n);
+    }
+    atomic_store_explicit(&g_sv_rel, v, memory_order_seq_cst);
+    fx_wake(&g_sv_rel);
+    for (int e = 0; e < D->nent; e++)
+        while (atomic_load_explicit(&T->done[e], memory_order_acquire) < v) {
+            struct timespec ts = {0, 20000};
+            nanosleep(&ts, NULL);
+        }
+    for (int e = 0; e < D->nent; e++) {          /* per-entry trace: the per-core timeline of this epoch */
+        const xw_entry_desc *x = &D->ent[e];
+        if (g_sv_stat[e]) continue;
+        char cl[256];
+        int n = 0;
+        for (int c = 0; c < x->ncpu; c++) n += snprintf(cl + n, sizeof cl - n, "%s%d", c ? "," : "", x->cpus[c]);
+        fprintf(stderr, "K3MMTRACE ep=%u node=%s group=%d st_ms=%.3f en_ms=%.3f cpus=%s\n", v, D->nodes[x->node].name,
+                x->group, g_sv_st[e] / 1e6, g_sv_en[e] / 1e6, cl);
+    }
+    for (int q = 0; q < nr; q++) {
+        sv_wire *s = &g_sv[r[q].w];
+        int64_t t1 = INT64_MAX, t2 = 0, o = 0;
+        for (int e = 0; e < D->nent; e++) {
+            int mine = 0;
+            for (int k = 0; k < s->nm; k++) mine |= T->e[e].model == s->mi[k];
+            if (!mine || g_sv_stat[e]) continue;
+            if (g_sv_st[e] < t1) t1 = g_sv_st[e];
+            if (g_sv_en[e] > t2) t2 = g_sv_en[e];
+        }
+        for (int k = 0; k < s->nm; k++) o += sv_out(s->mi[k], s->buf + o);
+        xws_f2h(s->buf, s->wout, s->wout_n);
+        if (t1 == INT64_MAX) t1 = t2 = mm_now();
+        xws_reply(r[q].id, 0, t1 / 1e6, t2 / 1e6, s->wout, s->wout_n);
+        fprintf(stderr, "K3MMREQ ep=%u model=%s id=%u t_start_ms=%.3f t_end_ms=%.3f\n", v, s->name, r[q].id, t1 / 1e6, t2 / 1e6);
+    }
+}
+
+/* main thread of the served table: the request loop */
+static void hk_drive(void *c, int t, xw_table *T)
+{
+    (void)c; (void)t;
+    const xw_table_desc *D = T->d;
+    for (int k = 0; k < g_nsv; k++) xws_model_line(k, g_sv[k].name, g_sv[k].nin, g_sv[k].in, g_sv[k].nout, g_sv[k].out);
+    xws_wr("READY\n", 6);
+    int *jm = calloc((size_t)D->njobs + 1, sizeof(int));
+    for (int e = 0; e < D->nent; e++) jm[D->ent[e].job] = T->e[e].model;
+    for (int k = 0; k < g_nsv; k++)
+        for (int i = 0; i < g_sv[k].nm; i++) {
+            int any = 0;
+            for (int e = 0; e < D->nent; e++) any |= T->e[e].model == g_sv[k].mi[i];
+            if (!any) xws_die("serve: a model of the spec has no table entries:", g_models[g_sv[k].mi[i]].name);
+        }
+    uint32_t v = 0;
+    sv_req held[64];
+    int nh = 0;
+    for (;;) {
+        uint32_t h[4];
+        if (!xws_rd(h, 16)) break;
+        if (h[0] != XWS_MAGIC) { fprintf(stderr, "k3mm serve: bad magic\n"); break; }
+        if (h[2] == 0xFFFFFFFFu) {
+            const double now = mm_now() / 1e6;
+            xws_reply(h[1], 0, now, now, NULL, 0);
+            continue;
+        }
+        if (h[2] >= (uint32_t)g_nsv || nh == 64) { fprintf(stderr, "k3mm serve: bad model %u\n", h[2]); break; }
+        uint16_t *in = malloc((size_t)g_sv[h[2]].win_n * 2);
+        if (!xws_rd(in, (size_t)g_sv[h[2]].win_n * 2)) { free(in); break; }
+        held[nh++] = (sv_req){h[1], (int)h[2], in};
+        if (!(h[3] & 1u)) continue;
+        for (int a = 0; a < nh;) {
+            int b = a + 1;
+            while (b < nh) {
+                int dup = 0;
+                for (int q = a; q < b; q++) dup |= held[q].w == held[b].w;
+                if (dup) break;
+                b++;
+            }
+            if ((int)v + 1 > D->epochs) { fprintf(stderr, "k3mm serve: table epochs exhausted\n"); goto end; }
+            serve_epoch(T, jm, ++v, held + a, b - a);
+            a = b;
+        }
+        for (int q = 0; q < nh; q++) free(held[q].in);
+        nh = 0;
+    }
+end:
+    atomic_store_explicit(&g_sv_end, 1, memory_order_seq_cst);
+    fx_wake(&g_sv_rel);
+    free(jm);
+    fprintf(stderr, "k3mm serve: %u epochs served\n", v);
+}
+
+/* ---- mm --serve-periodic SPEC [--window-ms 20]: the periodic XPU-RT table in lockstep with a simulator ------------
+ * The table (hyper_ms H > 0) runs on a virtual clock v that advances with the wall clock only inside a granted window
+ * [k W, (k+1) W) and is frozen between windows, so board time maps 1:1 onto sim time. Every entry passes the entry
+ * gate: it starts only while v < window end (roots also only once v >= their table start); entries that started run
+ * to completion (overrun), then v freezes at the last end. Per window the sim sends the inputs of the jobs released in
+ * it; the board stages them (only while no entry runs), grants the window, and replies with every wire job completed
+ * in it (virtual start / end and outputs). Protocol (xw_serve_proto.h framing, fp16 tensors):
+ *   startup: MODEL lines, then `NODE k period_ms instances_per_hyperperiod` per wire model, then READY
+ *   window:  <IIII> 0x32525157, k, njobs, 0; per job <II> wire model, instance (global count); its inputs
+ *   reply:   <IIII> 0x32525157, k, ncompleted, 0; per job <IIII> wire model, instance, status, 0, <dd> v_start_ms,
+ *            v_end_ms, then its outputs. EOF ends the run. */
+#define PV_MAGIC 0x32525157u
+static int g_pv;
+static double g_pv_win_ms = 20.0;
+static pthread_mutex_t g_pv_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_pv_cv = PTHREAD_COND_INITIALIZER;
+/* Partitions: harts connected through shared entries (union of every entry's CPU set). Partitions share no entries
+ * and, in the forest_dog tables, no on-board data (data flows through the sim), so each keeps its own virtual clock:
+ * a long op group in one partition does not hold the window of another. An interleaved table is one partition. */
+#define PV_MAXP XW_MAXH
+static int g_pv_npart, g_pv_hart_part[XW_MAXH];
+static int g_pv_on[PV_MAXP], g_pv_running[PV_MAXP], g_pv_blocked[PV_MAXP], g_pv_end;
+static int64_t g_pv_vbase[PV_MAXP], g_pv_wbase[PV_MAXP], g_pv_vfrozen[PV_MAXP], g_pv_wend;
+static __thread int t_pv_counted, t_pv_part;
+typedef struct { int e, ep; int64_t st, en, wst, wen; int16_t status; const xw_table *T; float *out; int outn; } pv_rec;
+static __thread int64_t t_pv_wst;           /* k3-rocky: wall clock at the entry's gate pass (K3MMTRACE wst / wen) */
+static int64_t g_pv_w0;                     /* wall clock of the first window's grant */
+/* k3-rocky: a wire model's output is copied when its entry completes (the next job of the model may start, and
+ * overwrite the model's buffers, before the window's reply is built) */
+static int g_pv_wire_of[MM_MAXM], g_pv_wire_ready;
+static pv_rec *g_pv_rec;
+static int g_pv_nrec, g_pv_caprec;
+
+static void pv_partitions(xw_table **tabs, int ntab)
+{
+    int par[XW_MAXH];
+    for (int h = 0; h < XW_MAXH; h++) par[h] = h;
+    #define PV_FIND(x) ({ int _r = (x); while (par[_r] != _r) _r = par[_r]; _r; })
+    for (int t = 0; t < ntab; t++) {
+        const xw_table_desc *D = tabs[t]->d;
+        for (int e = 0; e < D->nent; e++)
+            for (int c = 1; c < D->ent[e].ncpu; c++) {
+                const int a = PV_FIND(D->ent[e].cpus[0]), b = PV_FIND(D->ent[e].cpus[c]);
+                if (a != b) par[b] = a;
+            }
+    }
+    int id[XW_MAXH];
+    for (int h = 0; h < XW_MAXH; h++) id[h] = -1;
+    g_pv_npart = 0;
+    for (int h = 0; h < XW_MAXH; h++) {
+        const int r = PV_FIND(h);
+        if (id[r] < 0) id[r] = g_pv_npart++;
+        g_pv_hart_part[h] = id[r];
+    }
+    #undef PV_FIND
+    int used[PV_MAXP] = {0};
+    for (int t = 0; t < ntab; t++)
+        for (int e = 0; e < tabs[t]->d->nent; e++) used[g_pv_hart_part[tabs[t]->d->ent[e].cpus[0]]] = 1;
+    int n = 0;
+    for (int q = 0; q < g_pv_npart; q++) n += used[q];
+    fprintf(stderr, "k3mm serve: %d clock partition(s) in use\n", n);
+}
+static inline int pv_part_of(const xw_table *T, int e) { return g_pv_hart_part[T->d->ent[e].cpus[0]]; }
+static int64_t pv_now_locked(int q) { return g_pv_on[q] ? g_pv_vbase[q] + (xw_os_now_ns() - g_pv_wbase[q]) : g_pv_vfrozen[q]; }
+static int64_t hk_pv_now(void *c)
+{
+    (void)c;
+    pthread_mutex_lock(&g_pv_mu);
+    const int64_t v = pv_now_locked(t_pv_part);
+    pthread_mutex_unlock(&g_pv_mu);
+    return v;
+}
+static void pv_timedwait(int64_t ns)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_nsec += ns;
+    ts.tv_sec += ts.tv_nsec / 1000000000L;
+    ts.tv_nsec %= 1000000000L;
+    pthread_cond_timedwait(&g_pv_cv, &g_pv_mu, &ts);
+}
+static int hk_pv_gate(void *c, const xw_table *T, int e, int ep, int64_t at_v)
+{
+    (void)c; (void)ep;
+    const int q = pv_part_of(T, e);
+    t_pv_part = q;
+    pthread_mutex_lock(&g_pv_mu);
+    for (;;) {
+        if (g_pv_end || xw_stopping()) { pthread_mutex_unlock(&g_pv_mu); return 0; }
+        const int64_t v = pv_now_locked(q);
+        if (g_pv_on[q] && v < g_pv_wend && (at_v < 0 || v >= at_v)) {
+            g_pv_running[q]++;
+            t_pv_counted = 1;
+            t_pv_wst = xw_os_now_ns();
+            pthread_mutex_unlock(&g_pv_mu);
+            return 1;
+        }
+        if (g_pv_on[q] && at_v >= 0 && v < at_v && at_v < g_pv_wend) {     /* the gate lies in this window: wait for it */
+            const int64_t d = at_v - v;
+            pthread_mutex_unlock(&g_pv_mu);
+            if (d > 300000) {
+                struct timespec ts = {0, (long)(d - 200000)};
+                nanosleep(&ts, NULL);
+            } else cpu_relax();
+            pthread_mutex_lock(&g_pv_mu);
+            continue;
+        }
+        pv_timedwait(2000000);
+    }
+}
+static void hk_pv_blocked(void *c, int d)      /* a running master sleeps on its helpers */
+{
+    (void)c;
+    pthread_mutex_lock(&g_pv_mu);
+    g_pv_blocked[t_pv_part] += d;
+    if (g_pv_running[t_pv_part] == g_pv_blocked[t_pv_part]) pthread_cond_broadcast(&g_pv_cv);
+    pthread_mutex_unlock(&g_pv_mu);
+}
+static void hk_pv_done(void *c, const xw_table *T, int e, int ep, int64_t st, int64_t en, int status)
+{
+    (void)c;
+    const int q = pv_part_of(T, e);
+    float *out = NULL;
+    int outn = 0;
+    if (g_pv_wire_ready && status == 0) {
+        const int mi = T->e[e].model, w = g_pv_wire_of[mi];
+        if (w >= 0) { out = malloc(sizeof(float) * (size_t)g_sv[w].wout_n); outn = (int)sv_out(mi, out); }
+    }
+    pthread_mutex_lock(&g_pv_mu);
+    if (t_pv_counted) { g_pv_running[q]--; t_pv_counted = 0; }
+    if (g_pv_nrec == g_pv_caprec) {
+        g_pv_caprec = g_pv_caprec ? 2 * g_pv_caprec : 1024;
+        g_pv_rec = realloc(g_pv_rec, sizeof(pv_rec) * (size_t)g_pv_caprec);
+    }
+    g_pv_rec[g_pv_nrec++] = (pv_rec){e, ep, st, en, t_pv_wst - g_pv_w0, xw_os_now_ns() - g_pv_w0, (int16_t)status, T, out, outn};
+    if (g_pv_running[q] == g_pv_blocked[q]) pthread_cond_broadcast(&g_pv_cv);
+    pthread_mutex_unlock(&g_pv_mu);
+}
+
+typedef struct { int w, g, cnt, status, mi; int64_t st, en; const xw_table *T; float *out[8]; int outn[8]; } pv_job;
+static xw_table **g_pv_tabs;                /* the served tables (one, or the mode tables of a mode run) */
+static int g_pv_ntab, g_pv_modes;
+static int64_t g_pv_wgranted = INT64_MIN;   /* end of the last granted window (virtual ns); none yet */
+
+/* k3-rocky: a live-input job (run_gmpc / run_emap on a wire) whose partition's virtual time is past the last granted
+ * window waits, counted as blocked so that window can end, until the window holding it is granted (inputs staged) */
+static void pv_input_wait(void)
+{
+    pthread_mutex_lock(&g_pv_mu);
+    const int q = t_pv_part;
+    if (pv_now_locked(q) >= g_pv_wgranted) {
+        g_pv_blocked[q]++;
+        pthread_cond_broadcast(&g_pv_cv);
+        while (!g_pv_end && !xw_stopping() && pv_now_locked(q) >= g_pv_wgranted) pv_timedwait(2000000);
+        g_pv_blocked[q]--;
+    }
+    pthread_mutex_unlock(&g_pv_mu);
+}
+
+/* k3-rocky: the mode latch of a virtual-time mode run waits until a window ending past at_v was granted (the host's
+ * mode request of that window is applied before the grant) */
+static void hk_pv_latch_wait(void *c, int64_t at_v)
+{
+    (void)c;
+    pthread_mutex_lock(&g_pv_mu);
+    while (!g_pv_end && !xw_stopping() && g_pv_wgranted <= at_v) pv_timedwait(2000000);
+    pthread_mutex_unlock(&g_pv_mu);
+}
+
+static int pv_tab_index(const xw_table *T)
+{
+    for (int t = 0; t < g_pv_ntab; t++) if (g_pv_tabs[t] == T) return t;
+    return 0;
+}
+
+static void hk_pv_drive(void *c, int t_in, xw_table *T_in)
+{
+    (void)c; (void)t_in; (void)T_in;
+    const int64_t W = (int64_t)(g_pv_win_ms * 1e6);
+    const int NT = g_pv_ntab;
+    int *jlast[64], *jfirst[64];
+    int64_t *jst[64];
+    for (int t = 0; t < NT; t++) {
+        const xw_table_desc *D = g_pv_tabs[t]->d;
+        jlast[t] = malloc(sizeof(int) * (size_t)(D->njobs + 1)); jfirst[t] = malloc(sizeof(int) * (size_t)(D->njobs + 1));
+        jst[t] = calloc((size_t)D->njobs + 1, sizeof(int64_t));
+        for (int j = 0; j <= D->njobs; j++) jlast[t][j] = jfirst[t][j] = -1;
+        for (int e = 0; e < D->nent; e++) {
+            const int j = D->ent[e].job;
+            if (jlast[t][j] < 0 || D->ent[e].group > D->ent[jlast[t][j]].group) jlast[t][j] = e;
+            if (jfirst[t][j] < 0 || D->ent[e].group < D->ent[jfirst[t][j]].group) jfirst[t][j] = e;
+        }
+    }
+    int wire_of[MM_MAXM];
+    for (int i = 0; i < MM_MAXM; i++) wire_of[i] = -1;
+    for (int k = 0; k < g_nsv; k++)
+        for (int i = 0; i < g_sv[k].nm; i++) wire_of[g_sv[k].mi[i]] = k;
+    memcpy(g_pv_wire_of, wire_of, sizeof wire_of);
+    g_pv_wire_ready = 1;
+    for (int k = 0; k < g_nsv; k++) xws_model_line(k, g_sv[k].name, g_sv[k].nin, g_sv[k].in, g_sv[k].nout, g_sv[k].out);
+    for (int k = 0; k < g_nsv; k++) {                   /* each wire model's period: its first model's node, any table */
+        double per = 0;
+        int ninst = 0;
+        for (int t = 0; t < NT && per <= 0; t++) {
+            const xw_table_desc *D = g_pv_tabs[t]->d;
+            for (int nd = 0; nd < D->nnodes; nd++)
+                for (int i = 0; i < g_sv[k].nm; i++)
+                    if (per <= 0 && g_pv_tabs[t]->node_model[nd] == g_sv[k].mi[i]) {
+                        per = D->nodes[nd].period_ms; ninst = (int)(D->hyper_ms / per + 0.5);
+                    }
+        }
+        if (per <= 0) xws_die("serve: a wire model has no node in the tables:", g_sv[k].name);
+        char l[200];
+        const int n = snprintf(l, sizeof l, "NODE %d %.3f %d%s\n", k, per, ninst, g_sv[k].f32 ? " f32" : "");
+        xws_wr(l, (size_t)n);
+    }
+    if (g_pv_modes) {                                    /* the mode tables: TABLE t hyper_ms */
+        for (int t = 0; t < NT; t++) {
+            char l[200];
+            const int n = snprintf(l, sizeof l, "TABLE %d %.3f\n", t, g_pv_tabs[t]->d->hyper_ms);
+            xws_wr(l, (size_t)n);
+        }
+    }
+    if (g_pv_modes) {                                    /* k3-rocky: the models of non-wire nodes (load records) */
+        for (int t = 0; t < NT; t++)
+            for (int nd = 0; nd < g_pv_tabs[t]->d->nnodes; nd++) {
+                const int mi = g_pv_tabs[t]->node_model[nd];
+                int seen = wire_of[mi] >= 0;
+                for (int t2 = 0; t2 <= t && !seen; t2++)
+                    for (int n2 = 0; n2 < (t2 < t ? g_pv_tabs[t2]->d->nnodes : nd); n2++)
+                        if (g_pv_tabs[t2]->node_model[n2] == mi) seen = 1;
+                if (seen) continue;
+                char l[200];
+                const int n = snprintf(l, sizeof l, "LMODEL %d %s\n", mi, g_models[mi].name);
+                xws_wr(l, (size_t)n);
+            }
+    }
+    xws_wr("READY\n", 6);
+    pv_job *pj = NULL;
+    struct { uint32_t mi, status; double st, en; } *lj = NULL;   /* mode run: this window's non-wire job completions */
+    int nlj = 0, caplj = 0;
+    int npj = 0, cappj = 0;
+    pv_rec *recs = NULL;
+    int caprecs = 0;
+    long wcount[16] = {0};                              /* mode run: per wire model, its jobs so far (the instance id) */
+    for (;;) {
+        uint32_t h[4];
+        if (!xws_rd(h, 16)) break;
+        if (h[0] != PV_MAGIC) { fprintf(stderr, "k3mm serve: bad window magic\n"); break; }
+        const uint32_t k = h[1];
+        for (uint32_t q = 0; q < h[2]; q++) {           /* stage the released jobs' inputs (no entry runs now) */
+            uint32_t jg[2];
+            if (!xws_rd(jg, 8) || jg[0] >= (uint32_t)g_nsv) goto end;
+            sv_wire *s = &g_sv[jg[0]];
+            const size_t es = s->f32 ? 4 : 2;
+            uint16_t *in = malloc((size_t)s->win_n * es);
+            if (!xws_rd(in, (size_t)s->win_n * es)) { free(in); goto end; }
+            sv_wire_in(s, in);
+            for (int i = 0; i < s->nm; i++) sv_stage(s->mi[i], s->buf, s->win_n);
+            free(in);
+        }
+        if (!g_pv_modes && (int64_t)(k + 1) * W > (int64_t)g_pv_tabs[0]->d->epochs * g_pv_tabs[0]->H) {
+            fprintf(stderr, "k3mm serve: table epochs exhausted\n"); break;
+        }
+        if (g_pv_modes && h[3]) xw_mode_request((int)h[3] - 1, 0);   /* k3-rocky: the host's mode (+1; 0 = keep) */
+        pthread_mutex_lock(&g_pv_mu);                    /* grant the window to every partition */
+        g_pv_wend = (int64_t)(k + 1) * W;
+        g_pv_wgranted = g_pv_wend;
+        const int64_t wnow = xw_os_now_ns();
+        if (!g_pv_w0) g_pv_w0 = wnow;
+        for (int q = 0; q < g_pv_npart; q++)
+            if (!g_pv_on[q]) {
+                g_pv_vbase[q] = g_pv_vfrozen[q] > (int64_t)k * W ? g_pv_vfrozen[q] : (int64_t)k * W;
+                g_pv_wbase[q] = wnow;
+                g_pv_on[q] = 1;
+            }
+        pthread_cond_broadcast(&g_pv_cv);
+        for (;;) {      /* a partition's window ends when its v passed it and each of its running entries is done or
+                         * sleeps on helpers parked at their gates; the window ends when every partition froze */
+            int open = 0;
+            for (int q = 0; q < g_pv_npart; q++) {
+                if (!g_pv_on[q]) continue;
+                const int64_t v = pv_now_locked(q);
+                if (v >= g_pv_wend && g_pv_running[q] == g_pv_blocked[q]) { g_pv_vfrozen[q] = v; g_pv_on[q] = 0; }
+                else open = 1;
+            }
+            if (!open) break;
+            pv_timedwait(100000);
+        }
+        const int nrec = g_pv_nrec;                      /* take this window's records */
+        if (nrec > caprecs) { caprecs = nrec; recs = realloc(recs, sizeof(pv_rec) * (size_t)caprecs); }
+        memcpy(recs, g_pv_rec, sizeof(pv_rec) * (size_t)nrec);
+        g_pv_nrec = 0;
+        pthread_mutex_unlock(&g_pv_mu);
+        int ndone = 0;
+        for (int r = 0; r < nrec; r++) {
+            pv_rec *x = &recs[r];
+            const xw_table *T = x->T;
+            const int ti = pv_tab_index(T);
+            const xw_table_desc *D = T->d;
+            const xw_entry_desc *ed = &D->ent[x->e];
+            if (x->status == 0 || x->status == 2) {
+                char cl[256];
+                int n = 0;
+                for (int cc = 0; cc < ed->ncpu; cc++) n += snprintf(cl + n, sizeof cl - n, "%s%d", cc ? "," : "", ed->cpus[cc]);
+                fprintf(stderr, "K3MMTRACE win=%u ep=%d node=%s group=%d st_ms=%.3f en_ms=%.3f cpus=%s tab=%d entry=%d status=%d wst_ms=%.3f wen_ms=%.3f\n", k,
+                        x->ep, D->nodes[ed->node].name, ed->group, x->st / 1e6, x->en / 1e6, cl, ti, x->e, x->status,
+                        x->wst / 1e6, x->wen / 1e6);
+            }
+            if (x->e == jfirst[ti][ed->job]) jst[ti][ed->job] = x->st;
+            if (x->e != jlast[ti][ed->job]) { free(x->out); continue; }
+            const int mi = T->e[x->e].model, w = wire_of[mi];
+            if (w < 0 && g_pv_modes) {
+                if (nlj == caplj) { caplj = caplj ? 2 * caplj : 16; lj = realloc(lj, sizeof *lj * (size_t)caplj); }
+                lj[nlj].mi = (uint32_t)mi; lj[nlj].status = (uint32_t)x->status;
+                lj[nlj].st = jst[ti][ed->job] / 1e6; lj[nlj].en = x->en / 1e6; nlj++;
+            }
+            if (w < 0) { free(x->out); continue; }
+            int g;
+            if (g_pv_modes || g_sv[w].any) g = (int)wcount[w]++;      /* per wire model, in completion order */
+            else g = x->ep * (int)(D->hyper_ms / D->nodes[ed->node].period_ms + 0.5) + ed->inst;
+            int f = -1;
+            if (!g_sv[w].any)
+                for (int i = 0; i < npj; i++)
+                    if (pj[i].w == w && pj[i].g == g) f = i;
+            if (f < 0) {
+                if (npj == cappj) { cappj = cappj ? 2 * cappj : 64; pj = realloc(pj, sizeof(pv_job) * (size_t)cappj); }
+                pj[npj] = (pv_job){w, g, 0, 0, mi, INT64_MAX, 0, T, {0}, {0}};
+                f = npj++;
+            }
+            pv_job *p = &pj[f];
+            for (int i = 0; i < g_sv[w].nm; i++)          /* this model's output, as it completed */
+                if (g_sv[w].mi[i] == mi) { free(p->out[i]); p->out[i] = x->out; p->outn[i] = x->outn; x->out = NULL; }
+            free(x->out);
+            p->mi = mi;
+            p->cnt++;
+            if (x->status) p->status = x->status;
+            if (jst[ti][ed->job] < p->st) p->st = jst[ti][ed->job];
+            if (x->en > p->en) p->en = x->en;
+            if (p->cnt == (g_sv[w].any ? 1 : g_sv[w].nm)) ndone++;
+        }
+        const uint32_t hr[4] = {PV_MAGIC, k, (uint32_t)ndone, (uint32_t)nlj};   /* h[3]: load records after the wire jobs */
+        xws_wr(hr, 16);
+        for (int i = 0; i < npj;) {                      /* reply with every wire job completed in this window */
+            pv_job *p = &pj[i];
+            sv_wire *s = &g_sv[p->w];
+            if (p->cnt < (s->any ? 1 : s->nm)) { i++; continue; }
+            int64_t o = 0;
+            for (int m = 0; m < s->nm; m++) {
+                if (s->any && s->mi[m] != p->mi) continue;
+                if (p->out[m]) { memcpy(s->buf + o, p->out[m], sizeof(float) * (size_t)p->outn[m]); o += p->outn[m]; }
+                else o += sv_out(s->mi[m], s->buf + o);
+                free(p->out[m]); p->out[m] = NULL;
+            }
+            const uint32_t jh[4] = {(uint32_t)p->w, (uint32_t)p->g, (uint32_t)p->status, (uint32_t)(s->any ? p->mi : 0)};
+            const double tt[2] = {p->st / 1e6, p->en / 1e6};
+            xws_wr(jh, 16);
+            xws_wr(tt, 16);
+            if (s->f32) xws_wr(s->buf, (size_t)s->wout_n * 4);
+            else { xws_f2h(s->buf, s->wout, s->wout_n); xws_wr(s->wout, (size_t)s->wout_n * 2); }
+            fprintf(stderr, "K3MMREQ win=%u model=%s inst=%d status=%d t_start_ms=%.3f t_end_ms=%.3f by=%s\n", k, s->name, p->g,
+                    p->status, tt[0], tt[1], g_models[p->mi].name);
+            pj[i] = pj[--npj];
+        }
+        for (int i = 0; i < nlj; i++) xws_wr(&lj[i], 24);   /* u32 model, u32 status, f64 start ms, f64 end ms */
+        nlj = 0;
+    }
+end:
+    pthread_mutex_lock(&g_pv_mu);
+    g_pv_end = 1;
+    pthread_cond_broadcast(&g_pv_cv);
+    pthread_mutex_unlock(&g_pv_mu);
+    for (int t = 0; t < NT; t++) { free(jlast[t]); free(jfirst[t]); free(jst[t]); }
+    free(pj); free(recs); free(lj);
+    int64_t vmax = 0;
+    for (int q = 0; q < g_pv_npart; q++) if (g_pv_vfrozen[q] > vmax) vmax = g_pv_vfrozen[q];
+    fprintf(stderr, "k3mm serve: periodic run ended at v=%.3f ms (latest partition)\n", vmax / 1e6);
+}
+
 int mbpi_mm_main(int argc, char **argv)
 {
+    const char *serve_spec = mbpi_argval(argc, argv, "--serve", NULL);
+    if (!serve_spec && (serve_spec = mbpi_argval(argc, argv, "--serve-periodic", NULL))) g_pv = 1;
+    if (serve_spec) { g_serve = 1; xws_take_stdout(); }
+    g_pv_win_ms = atof(mbpi_argval(argc, argv, "--window-ms", "20"));
     walker_flags(argc, argv);
     const char *mf = mbpi_argval(argc, argv, "--models", NULL), *tf = mbpi_argval(argc, argv, "--tables", NULL);
     g_out = mbpi_argval(argc, argv, "--out", "mm");
@@ -2454,6 +3227,32 @@ int mbpi_mm_main(int argc, char **argv)
     if (cfg.lane_boost < 1 || cfg.lane_boost > 9) { fprintf(stderr, "k3mm: --lane-boost must be 1-9\n"); return 2; }
     g_kinds = mbpi_argval(argc, argv, "--kinds", "");
     xw_hooks hk = {.ctx = NULL, .adjust_used = hk_adjust_used, .window = hk_window, .table_done = hk_table_done};
+    if (g_serve) {
+        const int modes = g_pv && cfg.mode_epochs > 0;   /* k3-rocky: the mode tables of a mode run, served periodically */
+        if (!modes && (ntab != 1 || (g_pv ? tabs[0]->d->hyper_ms <= 0 : tabs[0]->d->hyper_ms != 0))) {
+            fprintf(stderr, "k3mm serve: one table, hyper_ms 0 (--serve) or > 0 (--serve-periodic), or mode tables with --mode-epochs\n");
+            return 2;
+        }
+        g_pv_tabs = tabs; g_pv_ntab = modes ? ntab : 1; g_pv_modes = modes;
+        serve_load(serve_spec);
+        g_sv_st = calloc((size_t)tabs[0]->d->nent, sizeof(int64_t));
+        g_sv_en = calloc((size_t)tabs[0]->d->nent, sizeof(int64_t));
+        g_sv_stat = calloc((size_t)tabs[0]->d->nent, sizeof(int16_t));
+        if (g_pv) {
+            pv_partitions(tabs, g_pv_ntab);
+            if (modes) hk.latch_wait = hk_pv_latch_wait;
+            g_live_wait = pv_input_wait;
+            hk.now = hk_pv_now;
+            hk.entry_gate = hk_pv_gate;
+            hk.entry_done = hk_pv_done;
+            hk.drive = hk_pv_drive;
+            hk.blocked = hk_pv_blocked;
+        } else {
+            hk.epoch_gate = hk_epoch_gate;
+            hk.drive = hk_drive;
+            hk.entry_done = hk_entry_done;
+        }
+    }
     g_power = atoi(mbpi_argval(argc, argv, "--power", "0"));
     if (g_power && !pwr_find()) { fprintf(stderr, "k3mm: --power: no ina232 hwmon\n"); g_power = 0; }
     if (g_power) {              /* idle: models loaded (accelerator votes held), no work */

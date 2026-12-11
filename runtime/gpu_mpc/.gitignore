@@ -2,3 +2,4 @@ build/
 __pycache__/
 MUJOCO_LOG.TXT
 src/gmpc_gen.h
+build_k3/
