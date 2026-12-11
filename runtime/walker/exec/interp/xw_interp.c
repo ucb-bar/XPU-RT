@@ -91,8 +91,8 @@ static void fx_wake(_Atomic uint32_t *w) { xw_os_wake32(w); }
 static inline void rt_breath(void) { xw_breath(); }
 
 /* ---- models --------------------------------------------------------------------------------------- */
-enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM, MT_EMAP, MT_VAD, MT_ASR, MT_WARM };
-enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC, U_EMAP, U_VAD, U_ASR, U_WARM };
+enum { MT_RUN, MT_DDPM, MT_CHUNK, MT_SYNTH, MT_QRUN, MT_QDDPM, MT_QSEQ, MT_HRUN, MT_GRUN, MT_ORT, MT_HDDPM, MT_HCHUNK, MT_GMPC, MT_GDDPM, MT_EMAP, MT_VAD, MT_ASR, MT_WARM, MT_SU };
+enum { U_OP, U_GLUE, U_SYNTH, U_QNN, U_XOP, U_ORT, U_GMPC, U_EMAP, U_VAD, U_ASR, U_WARM, U_SU };
 enum { GL_RUN_IN, GL_DD_INIT, GL_DD_PRE, GL_DD_POST, GL_CH_VIN, GL_CH_PIN, GL_CH_SINIT, GL_CH_SPRE, GL_CH_SPOST, GL_Q_IN,
        GL_X_IN, GL_G_INIT, GL_W_OUT };
 /* A9 (vsros sweep, 2026-11-29): own-kernel accelerator kinds. `model NAME hrun PLAN_PREFIX INPUT.bin` = the plan on the
@@ -157,6 +157,7 @@ typedef struct {
     size_t stage_n[8];
     float *qx, *qt, *qc, *qeps;
     uint64_t nexec;
+    void *su;                       /* (suite-ports) su model */
     void *xg;                       /* hrun: htp_graph *, grun: xk_aocl_graph * */
     void *xgs[3];                   /* hchunk: the vision / prefix / step htp graphs */
     uint8_t *xun3[3];               /* hchunk: their cut maps */
@@ -900,6 +901,28 @@ static void run_warm(mm_model *m, int kind)
     }
     m->nexec++;
 }
+#ifdef XK_SU
+#include "su.h"   /* suite-ports: libsuite_units (gmpc k1gen, emap K1, imu_ekf, vio_fe, map_backend): `model NAME su SPEC` */
+typedef struct { void (*body)(void *, int, int); void *arg; } su_job;
+static void su_range(void *ctx, int64_t i0, int64_t i1, int wid) { (void)wid; su_job *j = ctx; j->body(j->arg, (int)i0, (int)i1); }
+static void su_par_xw(void *pctx, int n, void (*body)(void *, int, int), void *arg)
+{
+    (void)pctx;
+    xw_team *T = mbpi_cur_team;
+    xw_breath();
+    if (!T || xw_team_size(T) < 2 || n < 2) { body(arg, 0, n); return; }
+    su_job j = {body, arg};
+    xw_team_parallel(T, n, 1, su_range, &j);
+}
+static void su_breath_xw(void) { xw_breath(); }
+static void run_su(mm_model *m, int u)
+{
+    xw_team *T = mbpi_cur_team;
+    su_set_par(su_par_xw, NULL, T ? xw_team_size(T) : 1);
+    if (su_run(m->su, u)) { fprintf(stderr, "k3mm: %s su unit %d failed\n", m->name, u); _exit(5); }
+    m->nexec++;
+}
+#endif
 static void run_vq_unit(mm_model *m, int type, int kind, int arg)
 {
     if (type == U_GMPC) run_gmpc(m);
@@ -981,6 +1004,9 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
             if (x->type == U_OP) mbpi_run_ops(&m->g[x->graph][kind], x->op, x->op + 1);
             else if (x->type == U_QNN) run_qnn(m, x->graph);
             else if (x->type == U_ORT) run_ort(m);
+#ifdef XK_SU
+            else if (x->type == U_SU) run_su(m, x->op);
+#endif
             else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind, x->arg);
             else if (x->type == U_SYNTH) run_synth(m, u);
             else run_glue(m, x->arg, x->op);
@@ -991,6 +1017,9 @@ static void run_units(mm_model *m, int kind, int u0, int u1)
         if (x->type == U_OP) mbpi_run_ops(&m->g[x->graph][kind], x->op, x->op + 1);
         else if (x->type == U_QNN) run_qnn(m, x->graph);
         else if (x->type == U_ORT) run_ort(m);
+#ifdef XK_SU
+            else if (x->type == U_SU) run_su(m, x->op);
+#endif
         else if (x->type >= U_GMPC) run_vq_unit(m, x->type, kind, x->arg);
         else if (x->type == U_SYNTH) run_synth(m, u);
         else run_glue(m, x->arg, x->op);
@@ -1147,7 +1176,7 @@ static void load_model(const char *line)
     memset(a, 0, sizeof a);
     int n = sscanf(line, "model %31s %15s %d %d %511s %511s %511s %511s %511s %511s %d", m->name, ty, &m->attn,
                    &m->rowq, a[0], a[1], a[2], a[3], a[4], a[5], &steps);
-    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "gmpc") || !strcmp(ty, "gddpm") || !strcmp(ty, "emap") || !strcmp(ty, "vad") || !strcmp(ty, "asr") || !strcmp(ty, "asrn") || !strcmp(ty, "wenc") || !strcmp(ty, "warm") ||
+    if (n < 6 && !(n >= 2 && (ty[0] == 'q' || !strcmp(ty, "hrun") || !strcmp(ty, "grun") || !strcmp(ty, "hddpm") || !strcmp(ty, "hchunk") || !strcmp(ty, "su") || !strcmp(ty, "gmpc") || !strcmp(ty, "gddpm") || !strcmp(ty, "emap") || !strcmp(ty, "vad") || !strcmp(ty, "asr") || !strcmp(ty, "asrn") || !strcmp(ty, "wenc") || !strcmp(ty, "warm") ||
                               !strcmp(ty, "ort")))) { fprintf(stderr, "k3mm: bad model line: %s\n", line); exit(2); }
     int64_t sz;
     if (!strcmp(ty, "run")) {
@@ -1495,6 +1524,18 @@ static void load_model(const char *line)
     gm_loaded:;
 #else
         fprintf(stderr, "k3mm: gmpc model %s needs a build with GM=<runtime/gpu_mpc>\n", m->name); exit(2);
+#endif
+    } else if (!strcmp(ty, "su")) {
+#ifdef XK_SU
+        static int sub;
+        if (!sub) { su_set_breath(su_breath_xw); sub = 1; }
+        m->su = su_open(strstr(line, " su ") + 4);
+        if (!m->su) { fprintf(stderr, "k3mm: su model %s: open failed\n", m->name); exit(2); }
+        m->type = MT_SU; m->qkind = 0; m->ng = 0;
+        for (int u = 0; u < su_nunits(m->su); u++) add_unit(m, U_SU, 0, u, 0);
+        printf("SUMODEL %s kind=%s units=%d\n", m->name, su_kind(m->su), m->nu);
+#else
+        fprintf(stderr, "k3mm: su model %s needs a build with SU=<libsuite_units>\n", m->name); exit(2);
 #endif
     } else if (!strcmp(ty, "emap")) {
 #ifdef XK_EMAP
@@ -1861,6 +1902,8 @@ static int ex_model_index(void *c, const char *name)
         if (!strncmp(g_models[i].name, name, n) && g_models[i].name[n] == '@') return i;
     return -1;
 }
+extern int (*xw_nunits_fn)(int model) __attribute__((weak));   /* (suite-ports) table U1 -1 */
+static int su_nunits_model(int model) { return g_models[model].nu; }
 /* Q566 shed classes from the models file (`shed NAME CLASS`) */
 static char g_shed_name[MM_MAXM][32];
 static int g_shed_cls[MM_MAXM], g_nshed;
@@ -3038,6 +3081,7 @@ int mbpi_mm_main(int argc, char **argv)
     if (!serve_spec && (serve_spec = mbpi_argval(argc, argv, "--serve-periodic", NULL))) g_pv = 1;
     if (serve_spec) { g_serve = 1; xws_take_stdout(); }
     g_pv_win_ms = atof(mbpi_argval(argc, argv, "--window-ms", "20"));
+    if (&xw_nunits_fn) xw_nunits_fn = su_nunits_model;   /* (suite-ports) table U1 -1 */
     walker_flags(argc, argv);
     const char *mf = mbpi_argval(argc, argv, "--models", NULL), *tf = mbpi_argval(argc, argv, "--tables", NULL);
     g_out = mbpi_argval(argc, argv, "--out", "mm");
@@ -3287,6 +3331,9 @@ int mbpi_mm_main(int argc, char **argv)
             else if (m->type == MT_HCHUNK) fwrite(m->x, 1, m->noise, f);
             else if (m->type == MT_GMPC || m->type == MT_EMAP || m->type == MT_VAD || m->type == MT_ASR)
                 dump_vq_integ(m, f, mbpi_argval(argc, argv, "--dump", NULL));
+#ifdef XK_SU
+            else if (m->type == MT_SU) { su_dump(m->su, f); printf("SUHASH %s %08x\n", m->name, su_hash(m->su)); }
+#endif
 #ifdef XK_QNN
             else if (m->type == MT_QRUN || m->type == MT_QSEQ) {
                 xk_qnn_graph *q = m->qg[m->nq - 1];
