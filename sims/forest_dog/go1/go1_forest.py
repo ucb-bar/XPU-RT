@@ -56,8 +56,14 @@ def clamp_cmd(vx, wz, s):
 
 
 class Loco:
-    def __init__(self, rob, N, kinds, delays, teachers=None, student=None, pdev="cuda:0", seed=0, fast=None):
+    def __init__(self, rob, N, kinds, delays, teachers=None, student=None, pdev="cuda:0", seed=0, fast=None, stu_every=None):
         self.rob, self.N, self.pdev = rob, N, pdev
+        # netfid-k1t: per-env fast-student rate (denoiser every k control ticks, the case-k1 RateWrap 'chunk' rule: the
+        # history keeps its 50 Hz spacing, an off-tick applies the next element of the last predicted chunk, index 8 + age).
+        # k = 1 everywhere (default) is the unchanged path.
+        self.f_k = torch.tensor(list(stu_every) if stu_every else [1] * N, device=pdev)
+        self.f_rate = bool((self.f_k > 1).any()); self.f_chunk = None; self.f_age = torch.zeros(N, dtype=torch.long, device=pdev)
+        self.f_preds = torch.zeros(N, dtype=torch.long, device=pdev)
         self.ctl = G.Go1Ctl(rob, N, noise=True, seed=seed)
         self.kind = kinds; self.T = teachers or {}; self.S = student
         self.m_st = torch.tensor([k == "student" for k in kinds], device=pdev)
@@ -92,7 +98,22 @@ class Loco:
             act = torch.where(self.m_st[:, None], a_s, act)
         if self.m_fa.any():
             code_f = torch.where((vx < 0.05) & (wz.abs() < 0.10), 0.0, 2.0)
-            a_f = self.F.act(P.student_obs(prop, self.cmd, code_f))
+            o_f = P.student_obs(prop, self.cmd, code_f)
+            if not self.f_rate:
+                a_f = self.F.act(o_f); self.f_preds += 1
+            else:      # same history update and one batched chain as Student.act (idx 8, obs_lag 1, goal_now)
+                S_ = self.F.s
+                if S_.hist is None: S_.reset(None, o_f)
+                else:
+                    S_.hist = torch.roll(S_.hist, -1, 1); S_.hist[:, -1] = o_f
+                h_ = S_.hist[:, :-1].clone(); h_[:, :, 6:9] = o_f[:, None, 6:9]
+                X_ = S_.predict(h_)
+                new_ = (self.f_age >= self.f_k) if self.f_chunk is not None else torch.ones(self.N, dtype=torch.bool, device=self.pdev)
+                if self.f_chunk is None: self.f_chunk = X_.clone()
+                else: self.f_chunk[new_] = X_[new_]
+                self.f_age[new_] = 0; self.f_preds += new_.long()
+                a_f = self.f_chunk[torch.arange(self.N, device=self.pdev), 8 + self.f_age]
+                self.f_age += 1
             act = torch.where(self.m_fa[:, None], a_f, act)
         if self.m_bd.any():
             self.bd_rec = self.S.board_record(P.student_obs(prop, self.cmd, self.code[s]))

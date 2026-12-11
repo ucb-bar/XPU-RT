@@ -52,6 +52,9 @@ class Detector:
 
     def __call__(self, rgb_u8, conf):
         """rgb_u8: (B, H, W, 3) uint8 tensor. Returns per image an (n, 5) array [x0, y0, x1, y1, conf] of persons."""
+        if getattr(self, "prefetched", None) is not None:      # netfid schedule walk: boxes detected at the YOLO job's start
+            out, self.prefetched = self.prefetched, None
+            return out
         imgs = rgb_u8.cpu().numpy()
         # Called exactly as the forest harness calls its YOLO (BGR views, no device argument): passing device= makes
         # ultralytics' select_device rewrite CUDA_VISIBLE_DEVICES inside the running Isaac Sim process.

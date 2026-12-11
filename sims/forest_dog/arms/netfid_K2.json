@@ -1,0 +1,390 @@
+[
+ {
+  "name": "k1e_nf_v1.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.567,
+   "slow_m": 1.133
+  },
+  "speed": 1.0,
+  "vip": {
+   "sem": "lraspp",
+   "seg_arch": "small",
+   "seg_ckpt": "seg_small.pt",
+   "seg_hw": [
+    180,
+    320
+   ],
+   "depth": "dav2_fp32",
+   "dhw": [
+    126,
+    224
+   ],
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0,
+  "k1t": {
+   "table": "t9e_klre_v1.0.json",
+   "mode": "E",
+   "timing": "nf"
+  }
+ },
+ {
+  "name": "k1e_k1_v1.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast",
+   "stu_hz": 25.0,
+   "delay": 1
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.567,
+   "slow_m": 1.133
+  },
+  "speed": 1.0,
+  "vip": {
+   "sem": "lraspp",
+   "seg_arch": "small",
+   "seg_ckpt": "seg_small.pt",
+   "seg_hw": [
+    180,
+    320
+   ],
+   "depth": "dav2_fp32",
+   "dhw": [
+    126,
+    224
+   ],
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 3.3476,
+   "npu_ms": 298.72,
+   "yolo_ms": 122.14
+  },
+  "vip_goal": 5.0,
+  "k1t": {
+   "table": "t9e_klre_v1.0.json",
+   "mode": "E",
+   "timing": "k1"
+  }
+ },
+ {
+  "name": "k1f_nf_v1.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.567,
+   "slow_m": 1.133
+  },
+  "speed": 1.0,
+  "vip": {
+   "sem": "lraspp",
+   "seg_arch": "small",
+   "seg_ckpt": "seg_small.pt",
+   "seg_hw": [
+    180,
+    320
+   ],
+   "depth": "nn_fastdepth128",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "fd128.pt",
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0,
+  "k1t": {
+   "table": "t9e_klrf_v1.0.json",
+   "mode": "E",
+   "timing": "nf"
+  }
+ },
+ {
+  "name": "k1f_k1_v1.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast",
+   "stu_hz": 25.0,
+   "delay": 1
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.567,
+   "slow_m": 1.133
+  },
+  "speed": 1.0,
+  "vip": {
+   "sem": "lraspp",
+   "seg_arch": "small",
+   "seg_ckpt": "seg_small.pt",
+   "seg_hw": [
+    180,
+    320
+   ],
+   "depth": "nn_fastdepth128",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "fd128.pt",
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 5.2793,
+   "npu_ms": 189.42,
+   "yolo_ms": 167.72
+  },
+  "vip_goal": 5.0,
+  "k1t": {
+   "table": "t9e_klrf_v1.0.json",
+   "mode": "E",
+   "timing": "k1"
+  }
+ },
+ {
+  "name": "k1e_nf_v2.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 1.167,
+   "slow_m": 2.333
+  },
+  "speed": 2.0,
+  "vip": {
+   "sem": "lraspp",
+   "seg_arch": "small",
+   "seg_ckpt": "seg_small.pt",
+   "seg_hw": [
+    180,
+    320
+   ],
+   "depth": "dav2_fp32",
+   "dhw": [
+    126,
+    224
+   ],
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 6.0,
+  "k1t": {
+   "table": "t9e_klre_v1.0.json",
+   "mode": "E",
+   "timing": "nf"
+  }
+ },
+ {
+  "name": "k1e_k1_v2.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast",
+   "stu_hz": 25.0,
+   "delay": 1
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 1.167,
+   "slow_m": 2.333
+  },
+  "speed": 2.0,
+  "vip": {
+   "sem": "lraspp",
+   "seg_arch": "small",
+   "seg_ckpt": "seg_small.pt",
+   "seg_hw": [
+    180,
+    320
+   ],
+   "depth": "dav2_fp32",
+   "dhw": [
+    126,
+    224
+   ],
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 3.3476,
+   "npu_ms": 298.72,
+   "yolo_ms": 122.14
+  },
+  "vip_goal": 6.0,
+  "k1t": {
+   "table": "t9e_klre_v1.0.json",
+   "mode": "E",
+   "timing": "k1"
+  }
+ },
+ {
+  "name": "k1f_nf_v2.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 1.167,
+   "slow_m": 2.333
+  },
+  "speed": 2.0,
+  "vip": {
+   "sem": "lraspp",
+   "seg_arch": "small",
+   "seg_ckpt": "seg_small.pt",
+   "seg_hw": [
+    180,
+    320
+   ],
+   "depth": "nn_fastdepth128",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "fd128.pt",
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 6.0,
+  "k1t": {
+   "table": "t9e_klrf_v1.0.json",
+   "mode": "E",
+   "timing": "nf"
+  }
+ },
+ {
+  "name": "k1f_k1_v2.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast",
+   "stu_hz": 25.0,
+   "delay": 1
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 1.167,
+   "slow_m": 2.333
+  },
+  "speed": 2.0,
+  "vip": {
+   "sem": "lraspp",
+   "seg_arch": "small",
+   "seg_ckpt": "seg_small.pt",
+   "seg_hw": [
+    180,
+    320
+   ],
+   "depth": "nn_fastdepth128",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "fd128.pt",
+   "planner": "vip_lite",
+   "shw": [
+    180,
+    320
+   ],
+   "dscale": "ground",
+   "hz": 5.2793,
+   "npu_ms": 189.42,
+   "yolo_ms": 167.72
+  },
+  "vip_goal": 6.0,
+  "k1t": {
+   "table": "t9e_klrf_v1.0.json",
+   "mode": "E",
+   "timing": "k1"
+  }
+ }
+]
