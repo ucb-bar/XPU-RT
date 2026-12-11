@@ -44,16 +44,30 @@ def machine_kind(m: str, machines: dict | None = None) -> str:
     return (machines or K3_MACHINES)[m.split("#")[0]][1]
 
 
-def node_of_job(job: str) -> str:
+def node_of_job(job: str, known=None) -> str:
+    """Network of a job name. With the workload's network names (`known`) the longest matching name wins
+    (job_names.split_job_name), so networks whose names end in a digit (det0 .. det7) stay apart; without
+    them, the trailing-digit split of the earlier code."""
+    if known:
+        from job_names import split_job_name
+        return split_job_name(job, known)[0]
     return job.rstrip("0123456789")
+
+
+def model_of_net(nodes: dict, net: str):
+    """Model of a network in the parameter file's "nodes" map: the network name itself, else the name without
+    its trailing digits (one entry "det" covers det0 .. det7)."""
+    m = nodes.get(net)
+    return m if m is not None else nodes.get(net.rstrip("0123456789"))
 
 
 class MemContext:
     """Demands per (op, combination) for one workload. `dem[i][c]` is None where the op cannot run on c or is not
     covered by the model (unknown network: zero pressure, zero sensitivity)."""
 
-    def __init__(self, model: MemModel, ops, combos, dur, job_names):
+    def __init__(self, model: MemModel, ops, combos, dur, job_names, known=None):
         self.model = model
+        self.known = list(known) if known else None
         nodes = model.P.get("nodes", {})
         self.n, self.n_combos = len(ops), len(combos)
         mach = model.P.get("machines")
@@ -63,7 +77,7 @@ class MemContext:
         for op in ops:
             jid = getattr(op, "job_id", None)
             job = job_names[jid] if (jid is not None and 0 <= jid < len(job_names)) else ""
-            self.op_model.append(nodes.get(node_of_job(job)))
+            self.op_model.append(model_of_net(nodes, node_of_job(job, self.known)))
             self.op_group.append(int(getattr(op, "operation_id", 0) or 0))
         self.dur = dur
         _idx = {id(op): k for k, op in enumerate(ops)}
@@ -128,7 +142,8 @@ class MemContext:
         if not path:
             return None
         model = MemModel.from_json(path)
-        return cls(model, ctx.ops, ctx.combos, ctx.dur, list(getattr(wl, "job_names", []) or []))
+        return cls(model, ctx.ops, ctx.combos, ctx.dur, list(getattr(wl, "job_names", []) or []),
+                   known=getattr(wl, "network_names", None))
 
 
 class Ledger:
@@ -158,11 +173,12 @@ class Ledger:
         if not cand:
             return d0
         pts = sorted({start} | {max(start, s) for s, _e, _d in cand} | {e for _s, e, _d in cand if e > start})
+        cv = [(s, e, self.M.contrib(dem, d)) for s, e, d in cand]     # once per candidate, not per segment
         work, t = d0, start
         for k, a in enumerate(pts):
             b = pts[k + 1] if k + 1 < len(pts) else float("inf")
             mid = a + 1e-6
-            L = sum(self.M.contrib(dem, d) for s, e, d in cand if s <= mid < e)
+            L = sum(c for s, e, c in cv if s <= mid < e)
             s_ = self.M.slowdown_at(dem, L)
             span = b - a
             if work * s_ <= span + _EPS:
@@ -226,11 +242,13 @@ def retime(M: MemModel, cpus, T, dem, preds, gate, order_t, net, inst, deadline,
     succ_inst_edge = {}
     if chain_instances:
         last_of, first_of = {}, {}
+        # first / last op of an instance: no predecessor / successor inside the same instance (predecessors in
+        # other jobs -- chain edges, XPURT_MEMCTN_EDGES -- do not count)
         for i in range(n):
             key = (net[i], inst[i])
-            if not preds[i]:
+            if not any((net[p], inst[p]) == key for p in preds[i]):
                 first_of.setdefault(key, []).append(i)
-        has_succ = set(p for i in range(n) for p in preds[i])
+        has_succ = set(p for i in range(n) for p in preds[i] if (net[p], inst[p]) == (net[i], inst[i]))
         for i in range(n):
             if i not in has_succ:
                 last_of.setdefault((net[i], inst[i]), []).append(i)
@@ -432,11 +450,16 @@ def retime_decoded(ctx, mc: MemContext, t, alpha, H: float = 0.0, epochs: int = 
                 led.commit(dem[i], float(t[i]), float(t[i]) + float(T[i]))
         placed = lambda p: (int(combo[p]), float(t[p]) + float(T[p]))  # noqa: E731
         dem = [mc.demand_at(i, int(combo[i]), float(t[i]), placed, led) for i in range(n)]
-    # the walker keeps only the chain inside a job (no data edges between nodes); a job's first group is gated
+    # the walker keeps only the chain inside a job (no data edges between nodes); a job's first group is gated.
+    # XPURT_MEMCTN_EDGES=1: the table also keeps the workload's edges between jobs (same-instance predecessors of
+    # a chain, as the hw-suite K3 tables: tools/k3kit.py table), and a job's first group is gated at its table
+    # start AND waits for them.
     jid = [getattr(op, "job_id", None) for op in ctx.ops]
-    preds = [[p for p in ctx.pred[i] if jid[p] == jid[i]] for i in range(n)]
-    gate = [float(t[i]) if not preds[i] else None for i in range(n)]
-    nets = [node_of_job(ctx.workload.job_names[op.job_id]) if getattr(op, "job_id", None) is not None else str(i)
+    edges = os.environ.get("XPURT_MEMCTN_EDGES", "0") == "1"
+    root = [not any(jid[p] == jid[i] for p in ctx.pred[i]) for i in range(n)]
+    preds = [[p for p in ctx.pred[i] if edges or jid[p] == jid[i]] for i in range(n)]
+    gate = [float(t[i]) if root[i] else None for i in range(n)]
+    nets = [node_of_job(ctx.workload.job_names[op.job_id], mc.known) if getattr(op, "job_id", None) is not None else str(i)
             for i, op in enumerate(ctx.ops)]
     insts = [op.job_id if getattr(op, "job_id", None) is not None else i for i, op in enumerate(ctx.ops)]
     res = retime(mc.model, cpus, T, dem, preds, gate, np.asarray(t, dtype=float), nets, insts,
