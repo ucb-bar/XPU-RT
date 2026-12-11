@@ -94,6 +94,67 @@ static void on_table_done(void *ctx, int t, const xw_table *T)
 }
 
 static int64_t *st_us, *en_us;
+#if CONFIG_XWFS_WATCHDOG_MS > 0
+static const xw_table *g_wd_tab;
+extern volatile unsigned long fsu_diag[4][4] __attribute__((weak));   /* fs-su diagnostic marks, if linked */
+static struct k_timer g_wd;
+#ifdef CONFIG_XWFS_WATCHDOG_IPI_DUMP
+/* fs-su C1050: at the watchdog, every other hart is sent a machine-software IPI; the (patched) Zephyr IPI handler calls
+ * z_fsu_ipi_diag with the interrupted mepc / mstatus / mcause. A hart that does not answer has interrupts masked. */
+#include <zephyr/kernel_structs.h>
+static volatile unsigned long g_ipi_pc[4][4];   /* mepc, mstatus, mcause, count */
+void z_fsu_ipi_diag(unsigned long mepc, unsigned long mstatus, unsigned long mcause)
+{
+    unsigned long h; __asm__ volatile("csrr %0, mhartid" : "=r"(h));
+    h &= 3; g_ipi_pc[h][0] = mepc; g_ipi_pc[h][1] = mstatus; g_ipi_pc[h][2] = mcause; g_ipi_pc[h][3]++;
+}
+static void wd_ipi_dump(void)
+{
+    unsigned long me; __asm__ volatile("csrr %0, mhartid" : "=r"(me));
+    for (unsigned int i = 0; i < arch_num_cpus(); i++) {
+        struct k_thread *th = _kernel.cpus[i].current;
+        const char *nm = th ? k_thread_name_get(th) : NULL;
+        printk("XWWD cpu=%u hartid=%lu nested=%u current=%p name=%s prio=%d state=0x%x idle=%d callee_ra=0x%lx callee_sp=0x%lx\n", i,
+               (unsigned long)_kernel.cpus[i].arch.hartid, (unsigned)_kernel.cpus[i].nested, (void *)th, nm ? nm : "-",
+               th ? th->base.prio : 0, th ? th->base.thread_state : 0, th ? (th->base.prio == K_IDLE_PRIO) : -1,
+               th ? (unsigned long)th->callee_saved.ra : 0, th ? (unsigned long)th->callee_saved.sp : 0);
+    }
+    unsigned long before[4];
+    for (int h = 0; h < 4; h++) before[h] = g_ipi_pc[h][3];
+    volatile uint32_t *msip = (volatile uint32_t *)DT_REG_ADDR(DT_NODELABEL(clint));
+    for (int h = 0; h < 4; h++) if ((unsigned long)h != me) msip[h] = 1;
+    unsigned long c0, c; __asm__ volatile("rdcycle %0" : "=r"(c0));
+    do { __asm__ volatile("rdcycle %0" : "=r"(c)); } while (c - c0 < 20000000UL);   /* ~20 ms */
+    for (int h = 0; h < 4; h++)
+        printk("XWWD ipi hart=%d%s answered=%d mepc=0x%lx mstatus=0x%lx mcause=0x%lx\n", h, (unsigned long)h == me ? " (self)" : "",
+               g_ipi_pc[h][3] != before[h], g_ipi_pc[h][0], g_ipi_pc[h][1], g_ipi_pc[h][2]);
+}
+#endif
+static void wd_fire(struct k_timer *t)
+{
+    (void)t;
+    const xw_table *T = g_wd_tab;
+    printk("XWWATCHDOG fired at %d ms: t0=%lld\n", CONFIG_XWFS_WATCHDOG_MS, (long long)T->t0);
+    for (int h = 0; h < XW_MAXW; h++) {
+        if (!T->nlist[h] && !T->nrec[h]) continue;
+        printk("XWWD slot=%d nlist=%d nrec=%d", h, T->nlist[h], T->nrec[h]);
+        for (int r = T->nrec[h] - 3 < 0 ? 0 : T->nrec[h] - 3; r < T->nrec[h]; r++)
+            printk(" [e=%d st=%lld en=%lld st=%d]", T->rec[h][r].entry, (long long)((T->rec[h][r].st - T->t0) / 1000),
+                   (long long)((T->rec[h][r].en - T->t0) / 1000), T->rec[h][r].status);
+        printk("\n");
+    }
+    if (fsu_diag) {
+        unsigned long now; __asm__ volatile("rdcycle %0" : "=r"(now));
+        for (int h = 0; h < 4; h++)
+            printk("XWWD fsu hart=%d mark=%lu at_cycle=%lu (now %lu, %lu ago) marks=%lu job=%lu\n", h, fsu_diag[h][0],
+                   fsu_diag[h][1], now, now - fsu_diag[h][1], fsu_diag[h][2], fsu_diag[h][3]);
+    }
+#ifdef CONFIG_XWFS_WATCHDOG_IPI_DUMP
+    wd_ipi_dump();
+#endif
+    xw_os_zephyr_exit(3);
+}
+#endif
 static int16_t *cpu_of, *status_of;
 
 /* the generated walker's compact trace (vsros fig510 coordinator [D], > 5000 entries): per (network, instance) one
@@ -239,6 +300,9 @@ int main(void)
     cfg.watch_poll_ns = 0;                  /* main blocks until the drain (the generated walker's pthread_join) */
     cfg.t0_lead_ns = 10000000;
     cfg.spin_ns = CONFIG_XWFS_SPIN_NS;
+#if CONFIG_XWFS_GATE_MARGIN_NS > 0
+    cfg.gate_margin_ns = CONFIG_XWFS_GATE_MARGIN_NS;
+#endif
     printf("xw: irq_guard=%d team_spin_only=%d fifo=%d warm=%d compact=%d spin_ns=%lld safety_ns=%lld "
            "gate_margin_ns=%lld sleep_slack_ns=%lld\n", xwfs_cg.irq_guard, cfg.team_spin_only, cfg.fifo,
            XWFS_HAVE_WARM, xwfs_compact, (long long)cfg.spin_ns, (long long)cfg.safety_ns,
@@ -256,12 +320,28 @@ int main(void)
             printf("FATAL: xw: table %d did not bind\n", t);
             fatal_exit();
         }
+#ifdef CONFIG_XWFS_PREPARE_IRQ_GUARD
+    /* opt-in (fs-su P6-fs diagnostics): the pool weight prepare runs vector code on the main thread; mask interrupts around
+     * it as the IRQ guard does for every kernel call (a timer interrupt inside a vector loop can return with a scalar
+     * register corrupted on Saturn) */
+    const unsigned long prep_key = xw_os_irq_lock();
     const int bad = xwfs_prepare();
+    xw_os_irq_unlock(prep_key);
+#else
+    const int bad = xwfs_prepare();
+#endif
     if (bad) {
         printf("FATAL: xw: %d pool weight prepare call(s) failed\n", bad);
         fatal_exit();
     }
     if (g_main_t == 0) modelblaster_pool_set_run_window(1);
+#if CONFIG_XWFS_WATCHDOG_MS > 0
+    /* opt-in (fs-su C1027 diagnostics): a one-shot timer CONFIG_XWFS_WATCHDOG_MS after the run starts prints every walker
+     * slot's record count and last records (entry, start, end us from t0), then exits with code 3 */
+    g_wd_tab = tabs[nt - 1];
+    k_timer_init(&g_wd, wd_fire, NULL);
+    k_timer_start(&g_wd, K_MSEC(CONFIG_XWFS_WATCHDOG_MS), K_NO_WAIT);
+#endif
     xw_hooks hk = {.table_done = on_table_done};
     const int rc = xw_run(tabs, nt, &ex, &pf, &cfg, &hk);
     if (rc) {
