@@ -15,7 +15,7 @@
 #define XW_EXEC_CODEGEN_H
 #include "xw.h"
 
-#define XW_CG_MAXIMPL 4
+#define XW_CG_MAXIMPL 8   /* hw-suite K1 v4: 4 -> 8 (per-width rvv tables next to the mix tables) */
 typedef void (*xw_cg_fn)(void *state);
 
 typedef struct {
