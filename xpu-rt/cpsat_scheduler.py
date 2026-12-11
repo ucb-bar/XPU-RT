@@ -93,8 +93,13 @@ def _integerize(ctx, t, alpha, dur_int) -> tuple[list[int], list[int]] | None:
         # infeasible" and solved cold (53 such edges on a 678-op, 16-unit
         # workload whose float schedule met every deadline: hetero_scale).
         for p in ctx.pred[i]:
-            xfer = int(round(float(ctx.transfer[ctx.first_machine[combos[p]]][ctx.first_machine[c]]) * _SCALE))
-            floor = max(floor, ends[p] + xfer)
+            # Charge the same integer transfer the CP model charges on this edge
+            # (transfer[first_machine[c_p]][first_machine[c]], rounded to the us
+            # grid). Without it a schedule with a nonzero hand-off table (K3
+            # scheduler.handoff_ms) replays without its hand-offs, and CP-SAT
+            # reports the hint complete but infeasible.
+            tt = int(round(float(ctx.transfer[ctx.first_machine[combos[p]]][ctx.first_machine[c]]) * _SCALE))
+            floor = max(floor, ends[p] + tt)
         # A combination occupies EVERY machine in it, so availability has to be
         # tracked per machine. Keying it by the FIRST machine of each
         # conflicting combination cannot express "CPU_P#1 is busy": once
@@ -181,6 +186,9 @@ def _aper_horizon(ctx, model, mode: str, margin: float, restrict_to_nonperiodic:
     if "hint_end" in model:
         g_end = max(model["hint_end"][i] for i in aper)
         g_src = "hint"
+    elif ctx.n > int(os.environ.get("XPURT_CPSAT_APER_GREEDY_MAX_OPS", "20000")):
+        info["greedy_skipped"] = (f"no hint and {ctx.n} ops > XPURT_CPSAT_APER_GREEDY_MAX_OPS; "
+                                  f"the list schedule costs minutes at this size")
     else:
         try:
             from metaheuristics import heft_edf_schedule
@@ -536,6 +544,21 @@ def cpsat_schedule(workload, time_limit: float = 60.0,
                           workers=(workers if workers != 8 else _default_workers()),
                           random_seed=random_seed,
                           warm_start=warm_start, verbose=verbose)
+
+    # XPURT_SOLVE_DEADLINE_S (opt-in, set by the caller's warm-best path): the payload build can take
+    # minutes on a 75k-op workload (the XPURT_CPSAT_APER_HORIZON greedy bound), so the CP-SAT limit is
+    # cut again here to what the deadline leaves, counted from XPURT_SOLVE_T0.
+    _dl = float(os.environ.get("XPURT_SOLVE_DEADLINE_S", "0") or 0)
+    if _dl and os.environ.get("XPURT_SOLVE_T0"):
+        import time as _t
+        _rem = _dl - (_t.time() - float(os.environ["XPURT_SOLVE_T0"])) - float(
+            os.environ.get("XPURT_SOLVE_DEADLINE_MARGIN_S", "120"))
+        if _rem < model["time_limit"]:
+            if _rem < 5.0:
+                raise RuntimeError(f"XPURT_SOLVE_DEADLINE_S: {_rem:.0f} s left after the payload build")
+            print(f"  cpsat: time limit cut to {_rem:.0f} s after the payload build (deadline)", flush=True)
+            model["time_limit"] = float(_rem)
+            time_limit = float(_rem)
 
     with tempfile.TemporaryDirectory() as td:
         inp, outp = os.path.join(td, "model.json"), os.path.join(td, "sol.json")
