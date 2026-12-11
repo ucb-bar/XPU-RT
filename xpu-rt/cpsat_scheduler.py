@@ -502,6 +502,11 @@ def build_payload(ctx, time_limit: float = 60.0,
     _ss = os.environ.get("XPURT_START_SLACK_MARGINS")
     if _ss:
         guards["start_slack"] = _start_slack(ctx, model, _ss)
+    _hard = os.environ.get("XPURT_CPSAT_APER_HARD_MS")
+    if _hard:      # k1-optab t9 (main [D]): a HARD bound on the one-shot (aperiodic) ops' end = the epoch must fit in the table H
+        hb = int(round(float(_hard) * _SCALE))
+        model["aper_horizon"] = min(model.get("aper_horizon", hb), hb)
+        guards["aper_hard_ms"] = float(_hard)
     LAST_GUARDS.clear()
     LAST_GUARDS.update(guards)
     if guards:

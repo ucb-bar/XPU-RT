@@ -22,7 +22,7 @@ OVL = 0.3
 
 
 def canon(net):
-    net = re.sub(r"__c\d+$", "", net)          # k1-optab t9: nav-chain copies <net>__c<k> share their network's factors
+    net = re.sub(r"__[cs]\d+$", "", net)          # k1-optab t9: nav-chain copies <net>__c<k> and support copies <net>__s<k> share their network's factors
     if net.startswith("mpc_"):
         return "mpc"
     return ALIAS.get(net, STANDIN.get(net, net))
