@@ -497,6 +497,7 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
     T->wsent_ns = xw_os_calloc((size_t)d->nent + 1, sizeof(int64_t));
     T->wbeg_ns = xw_os_calloc((size_t)d->nent + 1, sizeof(int64_t));
     T->H = (int64_t)(d->hyper_ms * 1e6);
+    shed_bind(T, ex, cfg);
     return T;
 }
 
@@ -1263,6 +1264,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                    "stopped=%llu stop_raised=%d shed=%d fifo=%d\n", D->path, D->nent, E, D->hyper_ms,
                    (unsigned long long)nrun, (unsigned long long)nskip, (unsigned long long)ndrop,
                    (unsigned long long)nstop, stopped, cfg->shed, cfg->fifo);
+            shed_report(T, cfg);
         }
         if (ex->table_report) ex->table_report(ex->ctx);
         for (int h = 0; h < XW_MAXW; h++) {
