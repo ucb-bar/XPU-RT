@@ -1,0 +1,2 @@
+--env forest_ground_v2 --arms @{ARMS} --trail_seed 10001 --pr_split train --reps 2 --speed 0.8 --episode_s 155 --cam_period 0.1 --people 1 --out {RUNS}/vp_10001_p1.jsonl
+--env forest_ground_v2 --arms @{ARMS} --trail_seed 10002 --pr_split train --reps 2 --speed 0.8 --episode_s 155 --cam_period 0.1 --people 0 --out {RUNS}/vp_10002_p0.jsonl

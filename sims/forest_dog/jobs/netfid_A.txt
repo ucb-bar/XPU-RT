@@ -1,0 +1,6 @@
+--env forest_ground_v2 --arms @{ARMSDIR}/netfid_A.json --trail_seed 31000 --pr_split test --reps 1 --rep0 0 --speed 1.0 --episode_s 70 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/nfA_31000_r0.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/netfid_A.json --trail_seed 31009 --pr_split test --reps 1 --rep0 0 --speed 1.0 --episode_s 70 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/nfA_31009_r0.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/netfid_A.json --trail_seed 31012 --pr_split test --reps 1 --rep0 0 --speed 1.0 --episode_s 70 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/nfA_31012_r0.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/netfid_A.json --trail_seed 31016 --pr_split test --reps 1 --rep0 0 --speed 1.0 --episode_s 70 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/nfA_31016_r0.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/netfid_A.json --trail_seed 31020 --pr_split test --reps 1 --rep0 0 --speed 1.0 --episode_s 70 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/nfA_31020_r0.jsonl
+--env forest_ground_v2 --arms @{ARMSDIR}/netfid_A.json --trail_seed 31024 --pr_split test --reps 1 --rep0 0 --speed 1.0 --episode_s 70 --goal_len 40 --cam_period 0.05 --people 0 --dyn @{DYN} --out {RUNS}/nfA_31024_r0.jsonl

@@ -54,21 +54,25 @@ def load(kind, path):
         s, e = int(r["actual_start_cycles"]), int(r["actual_end_cycles"])
         if e == 0:
             continue
-        recs[(int(r["entry_id"]), 0)] = (s * 1e9 / tps, e * 1e9 / tps)
+        # the static walker's single cycle comes after its own warm-up pass: it is compared with the canonical
+        # walker's first measured epoch W (t0 shifted back by W hyperperiods)
+        recs[(int(r["entry_id"]), W)] = (s * 1e9 / tps + W * H, e * 1e9 / tps + W * H)
     return recs, 0
 
 
 ZERO = set()
+LEGACY_ONE_CYCLE = [False]
 
 
 def analyze(recs, t0):
     if A.skip_zero_cost:
         recs = {k: v for k, v in recs.items() if k[0] not in ZERO}
     missing = order = early = 0
+    first = W if LEGACY_ONE_CYCLE[0] else 0
     for e in ents:
         if A.skip_zero_cost and e["id"] in ZERO:
             continue
-        for ep in range(T["epochs"]):
+        for ep in range(first, W + 1 if LEGACY_ONE_CYCLE[0] else T["epochs"]):
             if (e["id"], ep) not in recs:
                 missing += 1
                 continue
@@ -83,7 +87,7 @@ def analyze(recs, t0):
     jobs = collections.defaultdict(list)
     for e in ents:
         jobs[e["job"]].append(e)
-    for ep in range(W, T["epochs"]):
+    for ep in range(W, W + 1 if LEGACY_ONE_CYCLE[0] else T["epochs"]):
         base = t0 + ep * H
         ends = [recs[(e["id"], ep)][1] for e in ents if (e["id"], ep) in recs]
         if ends:
@@ -106,7 +110,8 @@ loaded = []
 for spec in A.runs:
     label, kind, path = spec.split(":", 2)
     loaded.append((label, *load(kind, path)))
-for label, recs, t0 in loaded:
+for (label, recs, t0), spec in zip(loaded, A.runs):
+    LEGACY_ONE_CYCLE[0] = spec.split(":", 2)[1] == "k1log"
     r = analyze(recs, t0)
     r["label"] = label
     rows.append(r)

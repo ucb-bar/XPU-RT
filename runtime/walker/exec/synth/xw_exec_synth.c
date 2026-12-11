@@ -1,5 +1,6 @@
 /* xw_exec_synth.c -- synthetic executor (see xw_exec_synth.h); the arithmetic of the legacy interpreter walker's synth units */
 #include "xw_exec_synth.h"
+#include "xw_os.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +29,13 @@ int xw_synth_add(xw_synth *s, const char *name, int nunits, int work)
     return s->n++;
 }
 
+int xw_synth_add_spin(xw_synth *s, const char *name, int nunits, int us)
+{
+    const int i = xw_synth_add(s, name, nunits, 0);
+    if (i >= 0) s->m[i].spin_us = us;
+    return i;
+}
+
 static int sy_model_index(void *ctx, const char *name)
 {
     xw_synth *s = ctx;
@@ -49,6 +57,12 @@ static void sy_run(void *ctx, const xw_call *c)
 {
     xw_synth *s = ctx;
     xw_synth_model *m = &s->m[c->model];
+    if (m->spin_us > 0) {               /* spin model: wall time only */
+        const int64_t until = xw_os_now_ns() + (int64_t)m->spin_us * 1000 * (c->u1 - c->u0);
+        while (xw_os_now_ns() < until) xw_breath();
+        atomic_fetch_add(&m->units_run, c->u1 - c->u0);
+        return;
+    }
     for (int u = c->u0; u < c->u1; u++) {
         /* per-call buffer: independent units of one model may run concurrently on different harts */
         uint64_t out[64] = {0};

@@ -1,0 +1,274 @@
+[
+ {
+  "name": "fd128g2_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "nn_fastdepth128",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "fd128_g2.pt",
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "fd128g2_v1.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.567,
+   "slow_m": 1.133
+  },
+  "speed": 1.0,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "nn_fastdepth128",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "fd128_g2.pt",
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "fd128g2_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "nn_fastdepth128",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "fd128_g2.pt",
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "fd128g2_v2.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 1.167,
+   "slow_m": 2.333
+  },
+  "speed": 2.0,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "nn_fastdepth128",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "fd128_g2.pt",
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 6.0
+ },
+ {
+  "name": "lmg2_v0.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.392,
+   "slow_m": 0.783
+  },
+  "speed": 0.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "nn_litemono",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "lm_g2.pt",
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "lmg2_v1.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.567,
+   "slow_m": 1.133
+  },
+  "speed": 1.0,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "nn_litemono",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "lm_g2.pt",
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "lmg2_v1.5",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 0.825,
+   "slow_m": 1.65
+  },
+  "speed": 1.5,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "nn_litemono",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "lm_g2.pt",
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 5.0
+ },
+ {
+  "name": "lmg2_v2.0",
+  "plan": "vip",
+  "persons": "none",
+  "dog": {
+   "loco": "fast"
+  },
+  "pp": 1,
+  "safety": {
+   "det": "yolov8n@320",
+   "conf": 0.25,
+   "corridor_m": 0.45,
+   "hold_s": 0.5,
+   "halt_m": 1.167,
+   "slow_m": 2.333
+  },
+  "speed": 2.0,
+  "vip": {
+   "sem": "clipseg_lr",
+   "depth": "nn_litemono",
+   "dhw": [
+    96,
+    160
+   ],
+   "dckpt": "lm_g2.pt",
+   "seg_size": 160,
+   "prompts": "p4",
+   "dscale": "ground",
+   "hz": 5.0,
+   "npu_ms": 100.0,
+   "yolo_ms": 0.565
+  },
+  "vip_goal": 6.0
+ }
+]

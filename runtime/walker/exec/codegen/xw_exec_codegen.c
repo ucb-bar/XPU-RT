@@ -57,6 +57,7 @@ static void cg_run(void *ctx, const xw_call *c)
 #endif
         xw_breath();
     }
+    if (m->entry_end) m->entry_end(st, c);
     if (m->job_end && c->u0 < (m->job_units ? m->job_units : m->n_units) &&
         c->u1 >= (m->job_units ? m->job_units : m->n_units))
         m->job_end(st, c);

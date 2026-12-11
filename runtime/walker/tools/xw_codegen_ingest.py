@@ -8,7 +8,7 @@ Mapping (one entry per scheduled dispatch, in the static program's per-worker or
   node = network, job = (network, instance), unit range = [dispatch_id, dispatch_id + 1) of the network's
   DISPATCH_FNS table, cpus = the program's gang harts (gang master + slices) or the worker's hart, root = the
   program's `gated` flag (the static walker gates graph roots), preds = the table's data deps and time_dep plus the
-  program's same-epoch wait edges (instance-order edges), impl 0 (one backend per network in these builds).
+  program's wait edges with their epoch offsets (instance-order edges), impl 0 (one backend per network in these builds).
 Lists: hart h's list = its worker's items in program order (gang slices as helper items); the canonical walker then
 walks each hart in the same order as the static walker (without its run-ahead).
 """
@@ -21,6 +21,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("sched_c"); ap.add_argument("program"); ap.add_argument("out")
 ap.add_argument("--hyper-ms", type=float, default=0.0, help="0: the horizon (max start + duration, ms)")
 ap.add_argument("--epochs", type=int, default=1)
+ap.add_argument("--warm", type=int, default=0)
 ap.add_argument("--op-count", default="", help="NET=OP_COUNT,... (unit of the zero-cost entries); default: max dispatch_id + 1")
 A = ap.parse_args()
 
@@ -61,8 +62,7 @@ for wi, w in enumerate(P["workers"]):
         if it["kind"] == 2:
             continue
         for wt in it.get("wait", []):
-            if int(wt.get("eoff", 0)) == 0:
-                waits[it["entry"]].add(pos[(wt["worker"], wt["pos"])])
+            waits[it["entry"]].add((pos[(wt["worker"], wt["pos"])], int(wt.get("eoff", 0))))
 nets = sorted({r["net"] for r in rows})
 jobs = {}
 for r in rows:
@@ -73,19 +73,21 @@ for n in nets:
     ni = max(r["inst"] for r in rows if r["net"] == n) + 1
     period[n] = H / ni
 lines = ["MMTABLE 1", f"# from {A.sched_c} + {A.program} (xw_codegen_ingest.py)",
-         f"hyper_ms {H:.6f} epochs {A.epochs} warm 0 dur_s 0.000", f"nodes {len(nets)}"]
+         f"hyper_ms {H:.6f} epochs {A.epochs} warm {A.warm} dur_s 0.000", f"nodes {len(nets)}"]
 for n in nets:
     lines.append(f"node {n} {n} {period[n]:.6f} {period[n]:.6f}")
 lines.append(f"jobs {len(jobs)} entries {len(rows)}")
 for r in rows:
-    preds = sorted(set(r["deps"]) | ({r["td"]} if r["td"] >= 0 else set()) | waits[r["id"]])
+    # data deps and time_dep: same epoch; the program's wait edges keep their epoch offset (1 = the previous
+    # hyperperiod: the static walker's cyclic instance-order edges, active from the second epoch on)
+    preds = sorted({(p, 0) for p in r["deps"]} | ({(r["td"], 0)} if r["td"] >= 0 else set()) | waits[r["id"]])
     assert len(preds) <= 6, f"entry {r['id']}: {len(preds)} preds"
     c = sorted(cpus[r["id"]])
     rel = period[r["net"]] * r["inst"]
     u = r["did"] if r["did"] >= 0 else int(NOP.get(r["net"], 1 + max(x["did"] for x in rows if x["net"] == r["net"])))
     lines.append(f"e {r['id']} {nets.index(r['net'])} {r['inst']} {max(r['did'], 0)} {jobs[(r['net'], r['inst'])]} {u} "
                  f"{u + 1} {r['start']:.6f} {r['dur']:.6f} {r['dur']:.6f} {rel:.6f} {rel + period[r['net']]:.6f} "
-                 f"{gated[r['id']]} {len(c)} {' '.join(map(str, c))} {len(preds)} " + " ".join(f"{p} 0" for p in preds))
+                 f"{gated[r['id']]} {len(c)} {' '.join(map(str, c))} {len(preds)} " + " ".join(f"{p} {o}" for p, o in preds))
 lists = []
 for w in P["workers"]:
     lists.append((w["hart"], [it["entry"] for it in w["items"]]))

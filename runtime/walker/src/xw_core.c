@@ -33,6 +33,8 @@ void xw_config_default(xw_config *c)
     c->grace_s = 5.0;
     c->kill_after_ns = 10000000000LL;
     c->stack_bytes = 64u << 20;
+    c->mode_latch_ns = 2000000;
+    c->event_deadline_ns = 5000000000LL;   /* events: 5 s per command (DESIGN.md "Events") */
 }
 
 static const xw_config *G;          /* the running configuration */
@@ -151,6 +153,7 @@ static XW_TLS xw_cnt *tc;
 static XW_TLS xw_team *t_team;              /* current team (solo outside team entries) */
 
 int xw_team_size(const xw_team *T) { return T->nw; }
+int xw_team_hart(const xw_team *T, int w) { return w >= 0 && w < T->nw ? T->harts[w] : -1; }
 int xw_team_static(void) { return !G->team_dyn; }
 xw_team *xw_cur_team(void) { return t_team; }
 
@@ -244,6 +247,14 @@ static int team_serve(xw_team *T, int wid, uint32_t tok)
     }
 }
 
+/* vq-integ2: team prewake body: every worker spins to the absolute time *ctx (CLOCK_MONOTONIC ns) or a stop */
+static void spin_to(void *ctx, int64_t u0, int64_t u1, int wid)
+{
+    (void)u0; (void)u1; (void)wid;
+    const int64_t t = *(const int64_t *)ctx;
+    while (xw_os_now_ns() < t && !atomic_load_explicit(&g_stop, memory_order_relaxed)) xw_os_relax();
+}
+
 static void team_open(xw_team *T, uint32_t tok, int skip)
 {
     const uint32_t need = (uint32_t)(T->nw - 1) * T->nopened;
@@ -276,6 +287,93 @@ static void *bind_fail(const xw_config *cfg, const char *what, const char *path)
 {
     fprintf(stderr, "%s: %s in %s\n", cfg->tag, what, path);
     return NULL;
+}
+
+/* ---- shedding (Q566): node classes and per-entry protection bounds ------------------------------------------------- */
+static int shed_class_cfg(const char *spec, const char *node)
+{   /* "NODE:CLASS,..." -> CLASS of node, -1 if absent */
+    const size_t n = strlen(node);
+    for (const char *q = spec; q && *q;) {
+        const char *c = strchr(q, ':'), *end = strchr(q, ',');
+        if (!end) end = q + strlen(q);
+        if (c && c < end && (size_t)(c - q) == n && !strncmp(q, node, n)) {
+            int v = 0;
+            for (const char *x = c + 1; x < end && *x >= '0' && *x <= '9'; x++) v = v * 10 + (*x - '0');
+            return v;
+        }
+        q = *end ? end + 1 : end;
+    }
+    return -1;
+}
+
+static int name_in_list(const char *list, const char *name)
+{   /* "A,B,..." contains name */
+    const size_t n = strlen(name);
+    for (const char *q = list; q && *q;) {
+        const char *end = strchr(q, ',');
+        if (!end) end = q + strlen(q);
+        if ((size_t)(end - q) == n && !strncmp(q, name, n)) return 1;
+        q = *end ? end + 1 : end;
+    }
+    return 0;
+}
+
+/* classes: --shed-class (cfg) > executor (models file / model kind) > rate-monotonic rank of the rest (shortest
+ * deadline = class 1). Bounds: for the master item of each entry with class c >= 1, prot = min over the following
+ * items of its list (up to one hyperperiod ahead, wrapping into the next epoch at + H) with class < c of
+ * (dl - rem of that item) - (planned durations of the class < c items between); the entry is shed if it would end
+ * after base + prot. */
+static void shed_bind(xw_table *T, const xw_exec *ex, const xw_config *cfg)
+{
+    const xw_table_desc *d = T->d;
+    T->ncls = xw_os_calloc((size_t)d->nnodes + 1, sizeof(int));
+    T->nprot = xw_os_calloc((size_t)d->nnodes + 1, sizeof(uint32_t));
+    T->nfail = xw_os_calloc((size_t)d->nnodes + 1, sizeof(uint32_t));
+    T->evt = xw_os_calloc((size_t)d->nnodes + 1, 1);
+    for (int i = 0; i < d->nnodes; i++)        /* events: --event NODE,... or the executor (models file / model kind) */
+        T->evt[i] = name_in_list(cfg->event_nodes, d->nodes[i].name) ||
+                    (ex->is_event && ex->is_event(ex->ctx, T->node_model[i], d->nodes[i].name));
+    for (int i = 0; i < d->nnodes; i++) {
+        int c = shed_class_cfg(cfg->shed_classes, d->nodes[i].name);
+        if (c < 0 && ex->shed_class) c = ex->shed_class(ex->ctx, T->node_model[i]);
+        T->ncls[i] = c;
+    }
+    uint8_t *un = xw_os_calloc((size_t)d->nnodes + 1, 1);     /* unclassed nodes: rate-monotonic rank */
+    for (int i = 0; i < d->nnodes; i++) un[i] = T->ncls[i] < 0;
+    for (int i = 0; i < d->nnodes; i++) {
+        if (!un[i]) continue;
+        int rank = 1;               /* 1 + distinct shorter deadlines among the unclassed nodes */
+        for (int j = 0; j < d->nnodes; j++) {
+            if (!un[j] || !(d->nodes[j].deadline_ms < d->nodes[i].deadline_ms)) continue;
+            int first = 1;
+            for (int k = 0; k < j; k++)
+                if (un[k] && d->nodes[k].deadline_ms == d->nodes[j].deadline_ms) first = 0;
+            rank += first;
+        }
+        T->ncls[i] = rank;
+    }
+    xw_os_free(un);
+    for (int sl = 0; sl < XW_MAXW; sl++) {
+        const int n = T->nlist[sl];
+        for (int k = 0; k < n; k++) {
+            const xw_item *it = &T->list[sl][k];
+            if (it->role) continue;
+            const int ck = T->ncls[d->ent[it->entry].node];
+            if (ck <= 0) continue;
+            int64_t acc = 0, best = INT64_MAX;
+            for (int j = 1; j < n; j++) {
+                const int q = (k + j) % n;
+                const int64_t wrap = k + j >= n ? T->H : 0;
+                const xw_entry_desc *x = &d->ent[T->list[sl][q].entry];
+                const xw_entry_rt *y = &T->e[T->list[sl][q].entry];
+                if (T->ncls[x->node] >= ck) continue;
+                const int64_t b = wrap + y->dl_ns - y->rem_ns - acc;
+                if (b < best) best = b;
+                acc += y->dur_ns;
+            }
+            T->e[it->entry].prot_ns = best;
+        }
+    }
 }
 
 xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_platform *pf, const xw_config *cfg)
@@ -318,6 +416,9 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
         r->start_ns = (int64_t)(e->start_ms * 1e6);
         r->rem_ns = (int64_t)(e->rem_ms * 1e6);
         r->dl_ns = (int64_t)(e->dl_ms * 1e6);
+        r->rel_ns = (int64_t)(e->rel_ms * 1e6);
+        r->dur_ns = (int64_t)(e->dur_ms * 1e6);
+        r->prot_ns = INT64_MAX;
     }
     for (int i = 0; i < d->nlists; i++) {
         const xw_list_desc *L = &d->lists[i];
@@ -352,7 +453,7 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
             T->list[slot][k].wid = w;
             nmaster += T->list[slot][k].role == 0;
         }
-        T->caprec[slot] = nmaster * (d->epochs > 0 ? d->epochs : 0);
+        T->caprec[slot] = nmaster * (cfg->mode_epochs > 0 ? cfg->mode_epochs : (d->epochs > 0 ? d->epochs : 0));
         T->rec[slot] = xw_os_calloc((size_t)T->caprec[slot] + 1, sizeof(xw_rec));
     }
     /* teams: one per distinct CPU set of width > 1 */
@@ -376,6 +477,7 @@ xw_table *xw_table_bind(const xw_table_desc *d, const xw_exec *ex, const xw_plat
     T->wmask = xw_os_calloc((size_t)d->nent + 1, sizeof(uint64_t));
     T->drop = xw_os_calloc((size_t)d->njobs + 1, sizeof(uint32_t));
     T->H = (int64_t)(d->hyper_ms * 1e6);
+    shed_bind(T, ex, cfg);
     return T;
 }
 
@@ -423,66 +525,399 @@ static void record(xw_table *T, xw_walker *me, int e, int ep, int64_t st, int64_
 static const xw_exec *g_ex;
 static const xw_platform *g_pf;
 
-static void walk(xw_table *T, xw_walker *me)
+static int g_nwalkers, g_ntab;              /* (defined again below; tentative) */
+static xw_table **g_tabs;
+static int64_t g_t0_ns;
+/* vq-integ mode run state (cfg->mode_epochs > 0) */
+static _Atomic int *g_mode_of;              /* [g]: latched mode of epoch g (-1 = not yet) */
+static _Atomic int64_t *g_mode_base;        /* [g]: base of epoch g (ns) */
+static int64_t *g_mode_latch, *g_mode_reqt;   /* [g]: latch time, time of the request behind it */
+static _Atomic int g_mode_req = -1;         /* latest xw_mode_request */
+static _Atomic int64_t g_mode_req_t;
+static _Atomic int g_mode_run;
+static _Atomic int64_t g_mode_last_latch;   /* highest latched epoch + 1 (main loop) */
+
+void xw_stop_request(void) { atomic_store(&g_stop, 1); }
+static void sleep_until_or_stop(int64_t t)
+{
+    while (!atomic_load(&g_stop)) {
+        const int64_t now = xw_os_now_ns();
+        if (now >= t) return;
+        xw_os_sleep_ns(t - now > 10000000 ? 10000000 : t - now);
+    }
+}
+void xw_mode_request(int mode, int prewarm)
+{
+    if (!atomic_load_explicit(&g_mode_run, memory_order_acquire)) return;
+    const int old = atomic_exchange_explicit(&g_mode_req, mode, memory_order_acq_rel);
+    if (old != mode) atomic_store_explicit(&g_mode_req_t, xw_os_now_ns(), memory_order_release);
+    if (prewarm && old != mode && g_ex && g_ex->mode_prewarm) g_ex->mode_prewarm(g_ex->ctx, mode);
+}
+int xw_mode_trace(int g, int *mode, int64_t *base_ns, int64_t *latch_ns, int64_t *req_ns)
+{
+    if (!g_mode_of || g < 0 || g >= G->mode_epochs) return -1;
+    *mode = atomic_load(&g_mode_of[g]);
+    *base_ns = atomic_load(&g_mode_base[g]);
+    *latch_ns = g_mode_latch[g];
+    *req_ns = g_mode_reqt[g];
+    return *mode < 0 ? -1 : 0;
+}
+
+/* one epoch of table T on walker me: gates at base + start; cross-epoch preds (eoff > 0) wait only if their epoch ran
+ * this table (tix; -1 = not a mode run: always) */
+/* events: per walker slot, event entries set aside past the end of their table (FIFO; DESIGN.md "Events") */
+#define XW_MAXPEND 256
+typedef struct { xw_table *T; int ep, tix, k; int64_t base; } xw_carry;
+static xw_carry g_carry[XW_MAXW][XW_MAXPEND];
+static int g_ncarry[XW_MAXW];
+static int carried_by(int h, const xw_table *T, int entry)
+{
+    for (int i = 0; i < g_ncarry[h]; i++)
+        if (g_carry[h][i].T == T && T->list[h][g_carry[h][i].k].entry == entry) return 1;
+    return 0;
+}
+
+/* events: mark a failed event job (status 4): its job is dropped, the table's later event work of this epoch fails too
+ * (one command per event table epoch), the executor's hook hears of the command's first failure */
+static void event_fail_mark(xw_table *T, const xw_entry_desc *e, int ep)
+{
+    const uint32_t v = (uint32_t)ep + 1;
+    if (atomic_exchange_explicit(&T->drop[e->job], v, memory_order_acq_rel) != v)
+        atomic_fetch_add_explicit(&T->nfail[e->node], 1, memory_order_relaxed);
+    if (atomic_exchange_explicit(&T->evfail, v, memory_order_acq_rel) != v && g_ex->event_failed)
+        g_ex->event_failed(g_ex->ctx, T->e[e->id].model, e->node, e->inst, ep);
+}
+
+static void run_item(xw_table *T, xw_walker *me, int ep, int64_t base, int tix, const xw_item *it, int deferred)
+{   /* deferred: the protect rule's latest start (prot) belongs to the entry's planned list position, which a deferred
+     * entry has left; it runs only in a gap that ends before the next gate instead (walk_epoch) */
+    const xw_table_desc *D = T->d;
+    const int64_t H = T->H;
+    const int64_t margin = G->gate_margin_ns > xw_os_sleep_slack_ns() ? G->gate_margin_ns : xw_os_sleep_slack_ns();
+    const uint32_t v = (uint32_t)ep + 1;
+    {
+        const xw_entry_desc *e = &D->ent[it->entry];
+        const xw_entry_rt *r = &T->e[it->entry];
+        xw_team *tm = r->team >= 0 ? &T->teams[r->team] : NULL;
+        const uint32_t tok = (uint32_t)(ep + 1) * (uint32_t)D->nent + (uint32_t)e->id + 1u;
+        if (tix >= 0 && ep > 0) {          /* mode run, first epoch after a switch: a model's jobs of the previous mode's
+                                               table (epoch ep - 1) finish before this table runs the same model (one
+                                               context / state per model; instance order across the switch) */
+            const int pm = atomic_load_explicit(&g_mode_of[ep - 1], memory_order_acquire);
+            if (pm != tix) {
+                xw_table *A = g_tabs[pm];
+                for (int q = 0; q < A->d->nent; q++)
+                    if (A->e[q].model == r->model && !carried_by(me->slot, A, q)) wait_done(A, me, q, (uint32_t)ep);
+            }
+        }
+        for (int p = 0; p < e->npred; p++) {
+            const int ne = ep - e->eoff[p];
+            if (ne >= 0 && (tix < 0 || e->eoff[p] == 0 || atomic_load_explicit(&g_mode_of[ne], memory_order_acquire) == tix))
+                wait_done(T, me, e->pred[p], (uint32_t)ne + 1);
+        }
+        int status = 0, opened = 0, why = 0;
+        /* Q566: a sheddable root entry the shed rules would drop at its gate is dropped now, without waiting for the
+         * gate (an infeasible plan's late gates must not hold the list; the rules give the same answer at any later time) */
+        const int evt = T->evt[e->node];
+        if (G->shed && H > 0 && e->root && T->ncls[e->node] > 0 && !evt &&
+            atomic_load_explicit(&T->drop[e->job], memory_order_acquire) != v) {
+            const int64_t now = xw_os_now_ns(), t = now > base + r->start_ns ? now : base + r->start_ns;
+            why = t + r->rem_ns > base + r->dl_ns ? 1 : (!deferred && r->prot_ns != INT64_MAX && t + r->dur_ns > base + r->prot_ns ? 2 : 0);
+        }
+        if (e->root && H > 0 && !why && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
+            const int64_t gate = base + r->start_ns;
+            /* vq-integ2: team prewake (xw_exec.team_prewake_ns): open the session `lead` before the gate, team spins to it */
+            const int64_t lead = tm && g_ex->team_prewake_ns ? g_ex->team_prewake_ns(g_ex->ctx, r->model) : 0;
+            if (lead > 0 && xw_os_now_ns() < gate - margin) {
+                if (xw_os_now_ns() < gate - lead) sleep_until(gate - lead);
+                team_open(tm, tok, 0);
+                t_team = tm;
+                opened = 1;
+                if (g_ex->team_prewake) g_ex->team_prewake(g_ex->ctx, r->model);
+                xw_team_parallel(tm, tm->nw, 1, spin_to, (void *)&gate);
+            }
+            /* early device wakeup (Q351): the executor may send its accelerator a wakeup ahead of the release and
+             * return at about the gate (xw_exec.release_wait) */
+            if (g_ex->release_wait && g_pf->accel[r->kind] && xw_os_now_ns() < gate - margin)
+                g_ex->release_wait(g_ex->ctx, r->model, r->kind, gate);
+            if (xw_os_now_ns() < gate - margin) sleep_until(gate - margin);
+            while (xw_os_now_ns() < gate && !atomic_load_explicit(&g_stop, memory_order_relaxed)) xw_os_relax();
+        }
+        const int64_t st = xw_os_now_ns();
+        if (atomic_load_explicit(&g_stop, memory_order_relaxed)) status = 3;
+        else if (atomic_load_explicit(&T->drop[e->job], memory_order_acquire) == v) status = 1;
+        else if (G->shed && H > 0 && evt) {
+            /* events (DESIGN.md "Events"): never shed; a failed command fails its later event work; the per-command
+             * deadline (base + rel + event_deadline) expired, or a team event (not deferrable) would push a later
+             * lower-class entry of its list past its latest start: explicit failure (status 4) */
+            if (atomic_load_explicit(&T->evfail, memory_order_acquire) == v ||
+                st > base + r->rel_ns + G->event_deadline_ns ||
+                (tm && !deferred && r->prot_ns != INT64_MAX && st + r->dur_ns > base + r->prot_ns)) status = 4;
+        }
+        else if (G->shed && H > 0) {
+            /* Q566 priority shedding: a sheddable job (class >= 1) whose remaining work would miss its deadline, or
+             * whose entry would push a later lower-class entry of this list past its latest start (prot); a protected
+             * job (class 0) only once its deadline has passed (a stale output) */
+            const int cls = T->ncls[e->node];
+            if (!why) why = (cls > 0 ? st + r->rem_ns > base + r->dl_ns : st > base + r->dl_ns) ? 1
+                          : (cls > 0 && !deferred && r->prot_ns != INT64_MAX && st + r->dur_ns > base + r->prot_ns ? 2 : 0);
+            if (why) {
+                status = 2;
+                if (why == 2) atomic_fetch_add_explicit(&T->nprot[e->node], 1, memory_order_relaxed);
+                atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
+            }
+        }
+        if (status == 4) event_fail_mark(T, e, ep);
+        if (status) {
+            if (tm && opened) {
+                t_team = &me->solo;
+                team_close(tm, tok);
+            } else if (tm) team_open(tm, tok, 1);
+            const int64_t en = xw_os_now_ns();
+            publish(T, e->id, v);
+            record(T, me, e->id, ep, st, en, status);
+            return;
+        }
+        if (tm && !opened) {
+            team_open(tm, tok, 0);
+            t_team = tm;
+        }
+        const xw_call call = {r->model, r->kind, r->impl, e->u0, e->u1, e->id, e->node, e->inst, e->group,
+                              e->job, ep, tm ? tm : &me->solo};
+        g_ex->run(g_ex->ctx, &call);
+        if (tm) {
+            t_team = &me->solo;
+            team_close(tm, tok);
+        }
+        const int64_t en = xw_os_now_ns();
+        publish(T, e->id, v);
+        record(T, me, e->id, ep, st, en, 0);
+    }
+}
+
+/* deferral (cfg->defer, with shed): set aside a non-team entry instead of holding the list when it is sheddable
+ * (class >= 1) or event work and its same-epoch dependency is not done; event work also when running it now would push a
+ * later lower-class entry past its latest start (it waits for a slot instead of being shed) */
+static int defer_wanted(xw_table *T, int ep, int64_t base, const xw_item *it)
+{
+    const xw_entry_desc *e = &T->d->ent[it->entry];
+    const xw_entry_rt *r = &T->e[it->entry];
+    const int evt = T->evt[e->node];
+    if (!G->defer || !G->shed || T->H <= 0 || r->team >= 0 || (T->ncls[e->node] < 1 && !evt)) return 0;
+    if (evt && atomic_load_explicit(&T->evfail, memory_order_acquire) == (uint32_t)ep + 1) return 0;   /* fails now */
+    for (int p = 0; p < e->npred; p++)
+        if (e->eoff[p] == 0 && atomic_load_explicit(&T->done[e->pred[p]], memory_order_acquire) < (uint32_t)ep + 1) return 1;
+    return evt && r->prot_ns != INT64_MAX && xw_os_now_ns() + r->dur_ns > base + r->prot_ns;
+}
+
+static int deps_done(xw_table *T, int ep, int tix, int entry)
+{
+    const xw_entry_desc *e = &T->d->ent[entry];
+    for (int p = 0; p < e->npred; p++) {
+        const int ne = ep - e->eoff[p];
+        if (ne < 0 || (tix >= 0 && e->eoff[p] && atomic_load_explicit(&g_mode_of[ne], memory_order_acquire) != tix)) continue;
+        if (atomic_load_explicit(&T->done[e->pred[p]], memory_order_acquire) < (uint32_t)ne + 1) return 0;
+    }
+    return 1;
+}
+
+/* whisper-npu: event work whose same-epoch dependency on another list is not done waits for it here (holds the list, as
+ * without deferral) while it can still end before the next item of this lane is planned to start (the table end for the
+ * last item); then it is set aside as before. Set aside right away, such an entry runs only in a gap before a later
+ * non-team item's gate, and a lane whose later items are all team roles never offers one: the decode of the NPU-encoder
+ * ASR on A78C 3 (later items: split-MPC team roles) was carried until its event deadline (board l01). Returns 1 when the
+ * dependencies are done in time (run it now), 0 to set it aside. */
+static int defer_hold(xw_table *T, int ep, int64_t base, int tix, int h, int k)
+{
+    const xw_entry_desc *e = &T->d->ent[T->list[h][k].entry];
+    const xw_entry_rt *r = &T->e[T->list[h][k].entry];
+    if (!T->evt[e->node] || r->team >= 0) return 0;
+    int depwait = 0;
+    for (int p = 0; p < e->npred; p++)
+        if (e->eoff[p] == 0 && atomic_load_explicit(&T->done[e->pred[p]], memory_order_acquire) < (uint32_t)ep + 1) depwait = 1;
+    if (!depwait) return 0;                     /* the push case: set aside as before */
+    const int64_t nx = k + 1 < T->nlist[h] ? T->e[T->list[h][k + 1].entry].start_ns : T->H;
+    const int64_t latest = base + nx - r->dur_ns;
+    while (xw_os_now_ns() < latest) {
+        if (deps_done(T, ep, tix, T->list[h][k].entry)) return 1;
+        xw_os_sleep_ns(50000);
+    }
+    return deps_done(T, ep, tix, T->list[h][k].entry) && xw_os_now_ns() <= latest;
+}
+
+/* a set-aside entry that will not run: event work past its deadline fails (status 4), else it is shed (status 2);
+ * later entries of a dropped job are skipped (status 1). No dependency wait. */
+static void drop_item(xw_table *T, xw_walker *me, int ep, const xw_item *it, int fail)
+{
+    const xw_entry_desc *e = &T->d->ent[it->entry];
+    const uint32_t v = (uint32_t)ep + 1;
+    const int64_t st = xw_os_now_ns();
+    int status = atomic_load_explicit(&T->drop[e->job], memory_order_acquire) == v ? 1 : (fail ? 4 : 2);
+    if (status == 4) event_fail_mark(T, e, ep);
+    else if (status == 2) atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
+    publish(T, e->id, v);
+    record(T, me, e->id, ep, st, xw_os_now_ns(), status);
+}
+
+static int ev_expired(const xw_table *T, int ep, int64_t base, int entry)
+{
+    const xw_entry_desc *e = &T->d->ent[entry];
+    return T->evt[e->node] && (xw_os_now_ns() > base + T->e[entry].rel_ns + G->event_deadline_ns ||
+                                atomic_load_explicit(&((xw_table *)T)->evfail, memory_order_acquire) == (uint32_t)ep + 1);
+}
+
+/* is this set-aside entry the continuation of a job that already ran a group (its arena holds the job's state)? */
+static int in_progress(const xw_table *T, int ep, int entry)
+{
+    const xw_entry_desc *e = &T->d->ent[entry];
+    return e->group > 0 && e->npred > 0 && e->eoff[0] == 0 &&
+           atomic_load_explicit(&((xw_table *)T)->done[e->pred[0]], memory_order_acquire) >= (uint32_t)ep + 1;
+}
+
+/* run the set-aside entries (carried from earlier tables first, then this epoch's) that are ready and end before
+ * `until`; model >= 0: instead, run (blocking) every set-aside entry of that model whose job is in progress, so that
+ * another job of the model never starts inside it. Expired event work fails. */
+static void run_aside(xw_table *T, xw_walker *me, int ep, int64_t base, int tix, int *pend, int *np, int64_t until, int model)
+{
+    const int h = me->slot;
+    for (int again = 1; again;) {
+        again = 0;
+        for (int i = 0; i < g_ncarry[h] && !again; i++) {
+            xw_carry *c = &g_carry[h][i];
+            const xw_item *ci = &c->T->list[h][c->k];
+            const int ce = ci->entry;
+            int go = 0, fail = ev_expired(c->T, c->ep, c->base, ce);
+            if (!fail) go = model >= 0 ? c->T->e[ce].model == model && in_progress(c->T, c->ep, ce)
+                                       : deps_done(c->T, c->ep, c->tix, ce) && xw_os_now_ns() + c->T->e[ce].dur_ns <= until;
+            if (!fail && !go) continue;
+            const xw_carry cc = *c;
+            memmove(&g_carry[h][i], &g_carry[h][i + 1], sizeof(xw_carry) * (size_t)(--g_ncarry[h] - i));
+            if (fail) drop_item(cc.T, me, cc.ep, ci, 1);
+            else run_item(cc.T, me, cc.ep, cc.base, cc.tix, ci, 1);
+            again = 1;
+        }
+        for (int q = 0; q < *np && !again; q++) {
+            const xw_item *pi = &T->list[h][pend[q]];
+            const int pe = pi->entry;
+            int go = 0, fail = ev_expired(T, ep, base, pe);
+            if (!fail) go = model >= 0 ? T->e[pe].model == model && in_progress(T, ep, pe)
+                                       : deps_done(T, ep, tix, pe) && xw_os_now_ns() + T->e[pe].dur_ns <= until;
+            if (!fail && !go) continue;
+            memmove(&pend[q], &pend[q + 1], sizeof(int) * (size_t)(--*np - q));
+            if (fail) drop_item(T, me, ep, pi, 1);
+            else run_item(T, me, ep, base, tix, pi, 1);
+            again = 1;
+        }
+    }
+}
+
+static void walk_epoch(xw_table *T, xw_walker *me, int ep, int64_t base, int tix)
 {
     const xw_table_desc *D = T->d;
     const int h = me->slot, n = T->nlist[h];
-    const int64_t H = T->H;
-    const int64_t t0 = T->t0;
-    const int64_t margin = G->gate_margin_ns > xw_os_sleep_slack_ns() ? G->gate_margin_ns : xw_os_sleep_slack_ns();
-    for (int ep = 0; ep < D->epochs; ep++) {
-        const uint32_t v = (uint32_t)ep + 1;
-        for (int k = 0; k < n; k++) {
-            const xw_item *it = &T->list[h][k];
-            const xw_entry_desc *e = &D->ent[it->entry];
+    int pend[XW_MAXPEND], np = 0;               /* this epoch's set-aside list positions, in list order */
+    for (int k = 0; k < n; k++) {
+        const xw_item *it = &T->list[h][k];
+        const xw_entry_desc *e = &D->ent[it->entry];
+        if (it->role == 1) {
             const xw_entry_rt *r = &T->e[it->entry];
-            xw_team *tm = r->team >= 0 ? &T->teams[r->team] : NULL;
-            const uint32_t tok = (uint32_t)(ep + 1) * (uint32_t)D->nent + (uint32_t)e->id + 1u;
-            if (it->role == 1) {
-                team_serve(tm, it->wid, tok);
-                continue;
-            }
-            for (int p = 0; p < e->npred; p++) {
-                const int ne = ep - e->eoff[p];
-                if (ne >= 0) wait_done(T, me, e->pred[p], (uint32_t)ne + 1);
-            }
-            int status = 0;
-            const int64_t base = t0 + (int64_t)ep * H;
-            if (e->root && H > 0 && !atomic_load_explicit(&g_stop, memory_order_relaxed)) {
-                const int64_t gate = base + r->start_ns;
-                if (xw_os_now_ns() < gate - margin) sleep_until(gate - margin);
-                while (xw_os_now_ns() < gate && !atomic_load_explicit(&g_stop, memory_order_relaxed)) xw_os_relax();
-            }
-            const int64_t st = xw_os_now_ns();
-            if (atomic_load_explicit(&g_stop, memory_order_relaxed)) status = 3;
-            else if (atomic_load_explicit(&T->drop[e->job], memory_order_acquire) == v) status = 1;
-            else if (G->shed && H > 0 && st + r->rem_ns > base + r->dl_ns) {
-                atomic_store_explicit(&T->drop[e->job], v, memory_order_release);
-                status = 2;
-            }
-            if (status) {
-                if (tm) team_open(tm, tok, 1);
-                const int64_t en = xw_os_now_ns();
-                publish(T, e->id, v);
-                record(T, me, e->id, ep, st, en, status);
-                continue;
-            }
-            if (tm) {
-                team_open(tm, tok, 0);
-                t_team = tm;
-            }
-            const xw_call call = {r->model, r->kind, r->impl, e->u0, e->u1, e->id, e->node, e->inst, e->group,
-                                  e->job, ep, tm ? tm : &me->solo};
-            g_ex->run(g_ex->ctx, &call);
-            if (tm) {
-                t_team = &me->solo;
-                team_close(tm, tok);
-            }
-            const int64_t en = xw_os_now_ns();
-            publish(T, e->id, v);
-            record(T, me, e->id, ep, st, en, 0);
+            team_serve(&T->teams[r->team], it->wid, (uint32_t)(ep + 1) * (uint32_t)D->nent + (uint32_t)e->id + 1u);
+            continue;
         }
+        if (np || g_ncarry[h]) {
+            /* ready set-aside entries run in the idle time before this entry's gate, if they end before it; a job of
+             * this entry's model in progress among them completes first */
+            const int64_t gate = e->root && T->H > 0 ? base + T->e[it->entry].start_ns : 0;
+            run_aside(T, me, ep, base, tix, pend, &np, gate, -1);
+            run_aside(T, me, ep, base, tix, pend, &np, 0, T->e[it->entry].model);
+        }
+        if (np < XW_MAXPEND && defer_wanted(T, ep, base, it) && !defer_hold(T, ep, base, tix, h, k)) {
+            pend[np++] = k;
+            atomic_fetch_add_explicit(&T->ndefer, 1, memory_order_relaxed);
+            continue;
+        }
+        /* an entry that depends on a set-aside one: the set-aside entries before it run first (in order, blocking) */
+        for (int p = 0; p < e->npred && np; p++)
+            if (e->eoff[p] == 0)
+                for (int q = 0; q < np; q++)
+                    if (T->list[h][pend[q]].entry == e->pred[p]) {
+                        for (int x = 0; x <= q; x++) {
+                            const xw_item *xi = &T->list[h][pend[x]];
+                            if (ev_expired(T, ep, base, xi->entry)) drop_item(T, me, ep, xi, 1);
+                            else run_item(T, me, ep, base, tix, xi, 1);
+                        }
+                        memmove(&pend[0], &pend[q + 1], sizeof(int) * (size_t)(np - q - 1));
+                        np -= q + 1;
+                        break;
+                    }
+        run_item(T, me, ep, base, tix, it, 0);
     }
+    /* end of the list: set-aside entries that are ready and can end before the table does run now; event work carries
+     * over into the next tables (its own deadline decides: DESIGN.md "Events"); other set-aside entries are shed so
+     * that the next epoch's entries are never held behind them */
+    run_aside(T, me, ep, base, tix, pend, &np, base + T->H, -1);
+    for (int q = 0; q < np; q++) {
+        const xw_item *pi = &T->list[h][pend[q]];
+        if (T->evt[D->ent[pi->entry].node] && g_ncarry[h] < XW_MAXPEND) {
+            g_carry[h][g_ncarry[h]++] = (xw_carry){T, ep, tix, pend[q], base};
+            atomic_fetch_add_explicit(&T->ncarry, 1, memory_order_relaxed);
+        } else drop_item(T, me, ep, pi, 0);
+    }
+}
+
+/* end of the run: carried event work runs now (no periodic work is left) unless its deadline has expired */
+static void carry_flush(xw_walker *me)
+{
+    const int h = me->slot;
+    while (g_ncarry[h]) {
+        const xw_carry c = g_carry[h][0];
+        memmove(&g_carry[h][0], &g_carry[h][1], sizeof(xw_carry) * (size_t)(--g_ncarry[h]));
+        const xw_item *ci = &c.T->list[h][c.k];
+        if (ev_expired(c.T, c.ep, c.base, ci->entry)) drop_item(c.T, me, c.ep, ci, 1);
+        else run_item(c.T, me, c.ep, c.base, c.tix, ci, 1);
+    }
+}
+
+static void walk(xw_table *T, xw_walker *me)
+{
+    for (int ep = 0; ep < T->d->epochs; ep++) walk_epoch(T, me, ep, T->t0 + (int64_t)ep * T->H, -1);
+    carry_flush(me);
+}
+
+/* the mode of epoch g (mode run): latched once, by the first walker to get here, at base(g) - mode_latch_ns at the earliest */
+static int mode_latch(int g)
+{
+    int m = atomic_load_explicit(&g_mode_of[g], memory_order_acquire);
+    if (m >= 0) return m;
+    const int pm = g ? atomic_load_explicit(&g_mode_of[g - 1], memory_order_acquire) : G->mode0;
+    const int64_t base = g ? atomic_load_explicit(&g_mode_base[g - 1], memory_order_acquire) + g_tabs[pm]->H : g_t0_ns;
+    atomic_store_explicit(&g_mode_base[g], base, memory_order_release);   /* every latcher stores the same value */
+    const int64_t at = base - G->mode_latch_ns;
+    if (xw_os_now_ns() < at && !atomic_load_explicit(&g_stop, memory_order_relaxed)) sleep_until(at);
+    m = atomic_load_explicit(&g_mode_of[g], memory_order_acquire);
+    if (m >= 0) return m;
+    int want = G->mode_seq && G->mode_seq[g] >= 0 ? G->mode_seq[g] : atomic_load_explicit(&g_mode_req, memory_order_acquire);
+    if (want < 0 || want >= g_ntab) want = pm;
+    const int64_t rt = atomic_load_explicit(&g_mode_req_t, memory_order_acquire);
+    int exp = -1;
+    if (atomic_compare_exchange_strong_explicit(&g_mode_of[g], &exp, want, memory_order_acq_rel, memory_order_acquire)) {
+        g_mode_latch[g] = xw_os_now_ns();
+        g_mode_reqt[g] = want != pm ? rt : 0;
+        /* a switch: the executor may warm the new mode's devices now, mode_latch_ns before the boundary */
+        if (want != pm && g_ex->mode_prewarm) g_ex->mode_prewarm(g_ex->ctx, want);
+        atomic_store_explicit(&g_mode_last_latch, g + 1, memory_order_release);
+        return want;
+    }
+    return exp;
+}
+
+static void walk_modes(xw_walker *me)
+{
+    for (int g = 0; g < G->mode_epochs; g++) {
+        const int m = mode_latch(g);
+        walk_epoch(g_tabs[m], me, g, atomic_load_explicit(&g_mode_base[g], memory_order_acquire), m);
+    }
+    carry_flush(me);
 }
 
 /* ---- walker threads and the main (watchdog) loop ----------------------------------------------------------------- */
@@ -533,7 +968,8 @@ static void walker_body(xw_walker *me)
         const int rc = xw_os_set_rt_prio_self(prio);
         if (rc) fprintf(stderr, "%s: hart %d: SCHED_FIFO %d refused (%s)\n", G->tag, me->hart, prio, xw_os_strerror(rc));
     }
-    for (int t = 0; t < g_ntab; t++) {
+    const int rounds = G->mode_epochs > 0 ? 1 : g_ntab;   /* a mode run is one round over all mode tables */
+    for (int t = 0; t < rounds; t++) {
         barrier_wait(&g_bar);               /* main publishes t0 after this */
         while (atomic_load_explicit(&g_t0_word, memory_order_acquire) != (uint32_t)t + 1)
             xw_os_wait32(&g_t0_word, atomic_load(&g_t0_word), 1000000);
@@ -541,7 +977,8 @@ static void walker_body(xw_walker *me)
         t_last_block = xw_os_now_ns();
         t_breaths = 0;
         const int64_t c0 = xw_os_thread_cpu_ns();
-        walk(g_tabs[t], me);
+        if (G->mode_epochs > 0) walk_modes(me);
+        else walk(g_tabs[t], me);
         me->cnt.cpu_ms = (double)(xw_os_thread_cpu_ns() - c0) / 1e6;
         me->cnt.breaths = t_breaths;
         atomic_fetch_add_explicit(&g_fin, 1, memory_order_seq_cst);
@@ -567,6 +1004,33 @@ static void walker_entry(void *arg)
     }
     me->ok = 1;
     walker_body(me);
+}
+
+/* Q566: per-node shed classes and shed counts of a drained table (records of every epoch, warm-up included) */
+static void shed_report(const xw_table *T, const xw_config *cfg)
+{
+    if (!cfg->shed) return;
+    const xw_table_desc *D = T->d;
+    for (int i = 0; i < D->nnodes; i++) {
+        uint64_t n[5] = {0};
+        for (int h = 0; h < XW_MAXW; h++)
+            for (int r = 0; r < T->nrec[h]; r++) {
+                const xw_rec *x = &T->rec[h][r];
+                if (D->ent[x->entry].node == i && x->status >= 0 && x->status <= 4) n[x->status]++;
+            }
+        const uint64_t np = atomic_exchange_explicit(&((xw_table *)T)->nprot[i], 0, memory_order_relaxed);
+        printf("SHED table=%s node=%s class=%d shed_jobs=%llu shed_protect=%llu skipped_entries=%llu run_entries=%llu\n",
+               D->path, D->nodes[i].name, T->ncls[i], (unsigned long long)n[2], (unsigned long long)np,
+               (unsigned long long)n[1], (unsigned long long)n[0]);
+    }
+    if (cfg->defer)
+        printf("DEFER table=%s deferred_entries=%u carried_entries=%u\n", D->path,
+               atomic_exchange_explicit(&((xw_table *)T)->ndefer, 0, memory_order_relaxed),
+               atomic_exchange_explicit(&((xw_table *)T)->ncarry, 0, memory_order_relaxed));
+    for (int i = 0; i < D->nnodes; i++)
+        if (T->evt[i])
+            printf("EVENT table=%s node=%s failed_jobs=%u\n", D->path, D->nodes[i].name,
+                   atomic_exchange_explicit(&((xw_table *)T)->nfail[i], 0, memory_order_relaxed));
 }
 
 void xw_trace_print(const xw_table *T, int t)
@@ -646,6 +1110,111 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
         if (cfg->fifo > 0) xw_os_set_rt_prio_self(cfg->fifo + 10 > 99 ? 99 : cfg->fifo + 10);  /* watchdog above */
         if (ex->after_prepare && ex->after_prepare(ex->ctx)) xw_os_abort(2);
     }
+    if (cfg->mode_epochs > 0 && !cfg->inline_single) {   /* vq-integ: one mode run over all tables */
+        const int E = cfg->mode_epochs;
+        g_mode_of = xw_os_calloc((size_t)E + 1, sizeof(*g_mode_of));
+        g_mode_base = xw_os_calloc((size_t)E + 1, sizeof(*g_mode_base));
+        g_mode_latch = xw_os_calloc((size_t)E + 1, sizeof(int64_t));
+        g_mode_reqt = xw_os_calloc((size_t)E + 1, sizeof(int64_t));
+        for (int g = 0; g <= E; g++) atomic_store(&g_mode_of[g], -1);
+        atomic_store(&g_mode_req, cfg->mode0);
+        atomic_store(&g_mode_req_t, 0);
+        atomic_store(&g_mode_last_latch, 0);
+        for (int t = 0; t < ntab; t++) {
+            xw_table *T = tabs[t];
+            const xw_table_desc *D = T->d;
+            if (T->H <= 0) { fprintf(stderr, "%s: mode table %s has no hyper period\n", cfg->tag, D->path); xw_os_abort(2); }
+            for (int e = 0; e < D->nent; e++) {
+                const xw_entry_desc *x = &D->ent[e];
+                if (x->u0 > 0 && ex->cut_unsafe && ex->cut_unsafe(ex->ctx, T->e[e].model, x->u0)) {
+                    fprintf(stderr, "%s: table %s entry %d starts at unsafe cut %d\n", cfg->tag, D->path, e, x->u0);
+                    xw_os_abort(2);
+                }
+            }
+            for (int h = 0; h < XW_MAXW; h++) T->nrec[h] = 0;
+        }
+        atomic_store(&g_mode_run, 1);
+        barrier_wait(&g_bar);
+        g_t0_ns = xw_os_now_ns() + cfg->t0_lead_ns;
+        for (int t = 0; t < ntab; t++) tabs[t]->t0 = g_t0_ns;
+        atomic_store_explicit(&g_t0_word, 1u, memory_order_seq_cst);
+        xw_os_wake32(&g_t0_word);
+        /* measured window: base(mode_warm) .. base(E - 1) + H(mode(E - 1)), known once those epochs are latched */
+        const int wg = cfg->mode_warm < E ? cfg->mode_warm : E - 1;
+        int64_t wend = 0, stop_at = 0;
+        int wstate = 0;
+        for (;;) {
+            const uint32_t f = atomic_load_explicit(&g_fin, memory_order_seq_cst);
+            if (f == (uint32_t)g_nwalkers) break;
+            const int64_t now = xw_os_now_ns();
+            const int64_t nl = atomic_load_explicit(&g_mode_last_latch, memory_order_acquire);
+            if (wstate == 0 && nl > wg && now >= atomic_load(&g_mode_base[wg])) {
+                if (hooks && hooks->window) hooks->window(hooks->ctx, 0, 0);
+                wstate = 1;
+            }
+            if (wstate == 1 && nl >= E) {
+                const int lm = atomic_load(&g_mode_of[E - 1]);
+                wend = atomic_load(&g_mode_base[E - 1]) + tabs[lm]->H;
+                stop_at = wend + (int64_t)(cfg->grace_s * 1e9);
+                wstate = 2;
+            }
+            if (wstate == 2 && now >= wend) {
+                if (hooks && hooks->window) hooks->window(hooks->ctx, 0, 1);
+                wstate = 3;
+            }
+            if (stop_at && now >= stop_at && !atomic_load(&g_stop)) atomic_store(&g_stop, 1);
+            if (stop_at && now >= stop_at + cfg->kill_after_ns) {
+                fprintf(stderr, "%s: WATCHDOG: mode run not drained 10 s after stop (%u/%d walkers done)\n", cfg->tag, f, g_nwalkers);
+                fflush(stdout);
+                xw_os_abort(3);
+            }
+            xw_os_wait32(&g_fin, f, 1000000);   /* 1 ms: the window edges need the main loop awake */
+        }
+        if (wstate < 3 && hooks && hooks->window) { if (wstate == 0) hooks->window(hooks->ctx, 0, 0); hooks->window(hooks->ctx, 0, 1); }
+        atomic_store(&g_mode_run, 0);
+        const int stopped = atomic_load(&g_stop);
+        atomic_store(&g_stop, 0);
+        int nsw = 0;
+        for (int g = 0; g < E; g++) {
+            const int m = atomic_load(&g_mode_of[g]);
+            const int pm = g ? atomic_load(&g_mode_of[g - 1]) : cfg->mode0;
+            if (m != pm) nsw++;
+            printf("MODEEP %d mode=%d base_ns=%lld latch_ns=%lld req_ns=%lld\n", g, m, (long long)atomic_load(&g_mode_base[g]),
+                   (long long)g_mode_latch[g], (long long)g_mode_reqt[g]);
+        }
+        printf("RESULT modes tables=%d epochs=%d warm=%d switches=%d t0_ns=%lld end_ns=%lld stop_raised=%d\n", ntab, E, cfg->mode_warm, nsw,
+               (long long)g_t0_ns, (long long)wend, stopped);
+        for (int t = 0; t < ntab; t++) {
+            xw_table *T = tabs[t];
+            const xw_table_desc *D = T->d;
+            if (hooks && hooks->table_done) hooks->table_done(hooks->ctx, t, T);
+            uint64_t nrun = 0, nskip = 0, ndrop = 0, nstop = 0;
+            for (int h = 0; h < XW_MAXW; h++)
+                for (int r = 0; r < T->nrec[h]; r++) {
+                    const int st = T->rec[h][r].status;
+                    nrun += st == 0; nskip += st == 1; ndrop += st == 2; nstop += st == 3;
+                }
+            printf("RESULT mm table=%s entries=%d epochs=%d hyper_ms=%.3f records_run=%llu skipped=%llu dropped_jobs=%llu "
+                   "stopped=%llu stop_raised=%d shed=%d fifo=%d\n", D->path, D->nent, E, D->hyper_ms,
+                   (unsigned long long)nrun, (unsigned long long)nskip, (unsigned long long)ndrop,
+                   (unsigned long long)nstop, stopped, cfg->shed, cfg->fifo);
+            shed_report(T, cfg);
+        }
+        if (ex->table_report) ex->table_report(ex->ctx);
+        for (int h = 0; h < XW_MAXW; h++) {
+            if (!g_used[h]) continue;
+            const xw_cnt *c = &g_w[h].cnt;
+            printf("MMSTAT hart=%d lane=%d spins_ok=%llu futex_waits=%llu wakes=%llu safety_timeouts=%llu "
+                   "lost_wake_suspects=%llu forks=%llu fork_sleeps=%llu breaths=%llu cpu_ms=%.1f\n", g_w[h].hart,
+                   g_w[h].lane, (unsigned long long)c->spins_ok, (unsigned long long)c->futex_waits,
+                   (unsigned long long)c->wakes, (unsigned long long)c->safety_to, (unsigned long long)c->lost_suspect,
+                   (unsigned long long)c->forks, (unsigned long long)c->fork_sleeps, (unsigned long long)c->breaths,
+                   c->cpu_ms);
+        }
+        for (int c = 0; c < XW_MAXW; c++)
+            if (g_used[c]) xw_os_thread_join(&g_w[c].th);
+        return 0;
+    }
     for (int t = 0; t < ntab; t++) {
         xw_table *T = tabs[t];
         const xw_table_desc *D = T->d;
@@ -678,10 +1247,10 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
             atomic_store_explicit(&g_t0_word, (uint32_t)t + 1, memory_order_seq_cst);
             xw_os_wake32(&g_t0_word);
             const int64_t wstart = g_t0_ns + (int64_t)D->warm * H, wend = g_t0_ns + (int64_t)D->epochs * H;
-            if (H > 0) {
-                sleep_until(wstart);
+            if (H > 0) {               /* vq-integ: the window sleeps end early when a stop was requested (xw_stop_request) */
+                sleep_until_or_stop(wstart);
                 if (hooks && hooks->window) hooks->window(hooks->ctx, t, 0);
-                sleep_until(wend);
+                sleep_until_or_stop(wend);
                 if (hooks && hooks->window) hooks->window(hooks->ctx, t, 1);
             }
             /* watchdog: raise stop at the duration (corun tables) or at the end + grace; abort if the drain does not
@@ -717,6 +1286,7 @@ int xw_run(xw_table **tabs, int ntab, const xw_exec *ex, const xw_platform *pf, 
                "stopped=%llu stop_raised=%d shed=%d fifo=%d\n", D->path, D->nent, D->epochs, D->hyper_ms,
                (unsigned long long)nrun, (unsigned long long)nskip, (unsigned long long)ndrop,
                (unsigned long long)nstop, stopped, cfg->shed, cfg->fifo);
+        shed_report(T, cfg);
         if (ex->table_report) ex->table_report(ex->ctx);
         for (int h = 0; h < XW_MAXW; h++) {
             if (!g_used[h]) continue;

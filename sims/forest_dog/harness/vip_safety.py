@@ -88,6 +88,7 @@ class Gate:
             d = self.spec[i]["det"]
             if d not in self.dets:
                 self.dets[d] = Detector(d, device)
+        self._halted = {}
         self.r = {i: np.inf for i in idx}      # nearest in-corridor person range in force
         self.t_r = {i: -1e9 for i in idx}      # time of the frame it came from
         self.log = {i: dict(spec=self.spec[i], frames=0, frames_person=0, frames_corridor=0, min_r=None, halt_s=0.0,
@@ -135,7 +136,12 @@ class Gate:
         f = self.factor(i, t)
         if f <= 0.0:
             self.log[i]["halt_s"] += dt
+            if not self._halted.get(i, False):      # forest-dynamic: count safety stops (halt onsets) and their times
+                self.log[i]["halts"] = self.log[i].get("halts", 0) + 1
+                if len(self.log[i].setdefault("halt_t", [])) < 200: self.log[i]["halt_t"].append(round(t, 2))
+            self._halted[i] = True
             return 0.0, wz
+        self._halted[i] = False
         if f < 1.0:
             self.log[i]["slow_s"] += dt
         return f * vx, wz

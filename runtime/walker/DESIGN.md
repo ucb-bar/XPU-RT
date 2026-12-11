@@ -138,6 +138,7 @@ typedef struct xw_exec {
     int  (*cut_unsafe)(void *ctx, int model, int u);
     void (*run)(void *ctx, const xw_call *c);
     void (*table_report)(void *ctx);
+    void (*release_wait)(void *ctx, int model, int kind, int64_t gate_ns);  /* optional: accelerator wakeup before a gated release */
 } xw_exec;
 int  xw_team_size(const xw_team *T);
 void xw_team_parallel(xw_team *T, int64_t n, int64_t grain, xw_range_fn fn, void *ctx);  /* fork-join over the team */
@@ -158,12 +159,84 @@ Back ends:
   vsros-a9-k3-dc16, k3-kern-m5); the Makefile detects the layout. No ModelBlaster source change is needed. The dc symbols (`k3_dc`,
   `k3_dc_ops`, `k3_dc_span`) are weak references, so one source builds against the pin (no direct conv; a dc line
   on a real model is refused) and against vsros-a9-k3-dc16 / k3-dconv.
+- **exec/interp, VENTUNO devices (vq-devices, 2026-12-01)**: `model NAME hddpm PLAN WIN SCHED TEMB` runs a DDPM
+  denoiser (the DiffuseLoco student) on the htp kind with the ddpm glue around STEPS x the htp graph (one unit per op,
+  so the job can be cut at any op boundary of any step; same arithmetic as `htp ddpm`); `env K=V ...` lines in the models
+  file set per-plan htp flags for the model lines after them. The NPU is one device: htp ranges of different H lanes are
+  serialised by a process mutex (the htp host runtime keeps one in-flight range). Time-gated root entries on an H lane
+  call `release_wait`, which sends the Q351 early wakeup (`htp_wait_release(gate)`: packet `HTP_EWAKE_US` = 1000 us
+  before the gate, return at the gate; `--htp-ewake 0` disables it). `HTPBUSY` reports the NPU busy time over the
+  measured window (DSP-side range spans and host mutex time) and the early wakeups sent / late. Host tests on an htp mock:
+  `make host_htpmock`, `tests/host/test_vq_devices.py` (in `tests/run_tests.sh` with `MODELS=`).
 - **exec/codegen** (FireSim / Chipyard, K1 codegen): a model is a table of ModelBlaster's generated dispatch
   functions per impl (`MODEL_<M>_DISPATCH_FNS_<BS>[]`, `void fn(model_<m>_state_t *)`), a state pointer and a small
   bind hook (`st->pool = team; st->buf_set = inst % n_buf_sets`). The kernels' `modelblaster_pool_parallelize_1d`
   reaches the entry's team through `xw_mbpool_shim.c`, linked instead of `modelblaster_pool.c`: a pool handle is an
   `xw_team`. Optional `fence rw,rw` per dispatch (K1 ST did this).
 - **exec/synth**: the legacy interpreter walker's synthetic units (64 LCG items per unit, split over the team, checked).
+
+### 2.3a Shedding (Q566, 2026-12-02)
+
+Plans for the VENTUNO Q are capped at a modelled per-device utilisation of 0.91 (xpu-rt/util_cap.py; above it the
+solver degrades fidelity along the workload's ladder or reports the table infeasible). Shedding covers what the model
+misses at run time; the plan interpreter turns it on by default for `--platform vq` (`--shed 0` opts out; other
+platforms keep the old default, off).
+
+- Classes, per node: `--shed-class NODE:CLASS,...`, else the executor (plan interpreter: a models-file line
+  `shed NAME CLASS`, else class 0 for diffusion students and MPC: `ddpm` / `hddpm` / `gddpm` / `qddpm` / `gmpc`
+  models), else a rate-monotonic rank among the remaining nodes (shortest deadline = class 1). Class 0 is protected,
+  higher classes are shed first.
+- At each entry's start (master walker, time `st`, epoch base `base`): a job of class >= 1 is dropped when its
+  remaining planned work would miss its deadline (`st + rem > base + dl`, the old rule), or when running the entry
+  would make a later entry of a lower class on the same list start after its latest start (`st + dur > base + prot`,
+  with `prot` = min over those entries, up to one hyperperiod ahead, of `dl - rem` minus the planned durations of the
+  lower-class entries in between; a mode run assumes the same table in the next epoch). A protected job is dropped
+  only once its deadline has passed before it starts (a stale output). A sheddable root entry that these rules would
+  drop at its gate is dropped as soon as the walker reaches it, without waiting for the gate (an infeasible table's
+  gates past the deadline must not hold the list; the rules can only give the same answer later).
+- A dropped job's later entries are skipped (status 1), as before. Every shed record has status 2 in the trace; a
+  `SHED table=... node=... class=... shed_jobs=... shed_protect=...` line per node follows each RESULT line
+  (`shed_protect`: the jobs shed to protect a lower-class entry).
+- A table planned within the cap runs exactly as before unless reality falls behind the plan: the rules only fire on
+  lateness.
+
+### 2.3b Deferral (vq-rt-gantt-hs, 2026-12-03; with shedding; on by default for `--platform vq` (Q576), `--defer 0` opts out)
+
+A fixed-order list blocks on every entry's dependencies. When a sheddable entry (class >= 1, not a team entry) depends
+in the same epoch on an entry of another list that has not finished (the VENTUNO command table: the parser's first call
+waits on the ASR on the A78C; the ASR ran 778 ms against 529 ms planned and the NPU list stalled, shedding 11 protected
+students as stale), the walker sets it aside instead of waiting. Before each later entry of the list, a set-aside entry
+whose dependencies are done runs if its planned duration ends before that entry's gate (an idle gap); an entry that
+depends on a set-aside one first runs the set-aside entries before it, in order. At the end of the list a set-aside
+entry runs only if it can end before the table does (base + hyperperiod); otherwise it is shed (status 2, its job's
+later entries skipped), so the next epoch's entries are never held behind it (board stress s2_late: a chain flushed
+past the table end made 7 students stale).
+The protect rule (latest start of a later lower-class entry, computed for the planned list position) does not apply to
+a set-aside entry, which only runs in a gap that ends before the next gate; the deadline rule still does. A table whose
+dependencies are on time runs exactly as before. `DEFER table=... deferred_entries=N` follows the SHED lines.
+Host test: tests/host/test_defer.py.
+
+### 2.3c Events (2026-12-03; with shedding)
+
+Event work is one-shot work that is not released periodically: the ASR, the parser calls and the grounding pass of a
+voice command. Nodes are event nodes by `--event NODE,...`, a models-file line `event NAME ...` (a table node name or
+a model name), or by model kind (every `asr` model). Event work is never shed: periodic work keeps the shedding rules
+of 2.3a.
+- A non-team event entry is set aside (2.3b) when its dependency is not done or when running it now would push a later
+  lower-class entry past its latest start; it runs in idle gaps that end before the next gate.
+- At the end of its table, set-aside event work is carried over into the next tables of the run (FIFO per walker, ahead
+  of the next table's set-aside entries) and runs in their gaps; a carried job in progress completes before another job
+  of the same model starts (one arena per model); a carried entry does not hold the next table's switch wait; whatever
+  is still carried at the end of the run runs then.
+- Each event entry has a per-command deadline, `--event-deadline-ms` (default 5000) after its table epoch's base + its
+  release (for a command table that starts at the end-of-utterance detection: 5 s from it). Event work not started by
+  then fails explicitly: trace status 4 (distinct from a shed, 2), the table's later event work of that epoch fails too
+  (one command per event-table epoch), the executor's `event_failed` hook hears of the command's first failure (the plan
+  interpreter counts: `EVENTFAIL commands_failed=N`), and `EVENT table=... node=... failed_jobs=N` follows the SHED lines.
+- A team event entry (e.g. the ASR on the A78C team) cannot be set aside; it is never shed, and fails explicitly when
+  running it would push a later lower-class entry of its list past its latest start.
+Host test: tests/host/test_events.py (a 7x late ASR: the parser chain carried into later tables completes, 0 students
+shed or late; an ASR past a 50 ms deadline: the chain fails with status 4, nothing shed).
 
 ### 2.4 Tables
 
@@ -220,6 +293,7 @@ in MIGRATION.md.
 | target | test | result |
 | --- | --- | --- |
 | host x86, pin e108f141 | the interpreter's tests_mm/test_walker_host.py (random list-scheduled tables, overload + shed, S8 lanes, A16a 16 + h lists) on canonical and on the legacy interpreter walker built from the same sources | both FAILS: none; same records, same shed counts (156/78/33 dropped); MMSTAT counters within noise |
+| host x86, Q566 priority shedding (2026-12-02) | tests/host/test_shed.py (xwsynth spin models: protected student, navigation, support; perception planned at 1/1.6 of its cost, real U 1.22); test_walker_host overload with the new rules | student 0 shed / 0 misses vs 144/144 misses without shedding; support 100 % shed, navigation 50 %, no late completions; test_walker_host FAILS: none, the lowest-class node is now shed instead of finishing late (nc 39 dropped / 0 late vs 33 / 6) |
 | host x86, dc16 | test_walker_host, test_dc_table_host, test_args_host (dronet plan), test_dc_mix_host (canonical vs the legacy interpreter walker as REF: every hand-off at 5 safe cuts byte-equal, flag-off refusals and model lines equal) | all OK on canonical and the legacy interpreter walker |
 | host x86, pin | tests/host/test_parity_legacy.py: loco (ddpm, 926 units), dronet, mlp, synth; gated 6-epoch table with X team of 2 -> A team of 4 -> X solo job, X team of 4, A solo, S8 lane node, synth team; plus one-shot | 2 rounds: --dump outputs byte-identical, per-walker dispatch order identical, 0 order violations, 0 early releases, all status 0; MMMODEL / UNIT / ROWINV lines identical; gate lag median 0.0-0.1 us both, outliers (up to 1.3 ms) in both on the loaded unpinned host |
 | riscv64 Spike build (no IME), Spike 1.1.1-dev + pk, zvl256b | one-walker gated table (dronet 3 groups, mlp, synth), `--walker-inline 1` | dumps byte-identical to `run` of the same binary; 0 order violations, 0 early releases (gate lag 0.2-0.4 us); the legacy interpreter walker under pk fails (futex / no clone), as before |
@@ -229,6 +303,10 @@ in MIGRATION.md.
 | VENTUNO Q board smoke (arbiter 987f35) | board-native build of both walkers (NEON B/L + own-kernel htp + aocl + QNN); 3net A9 table with the HTP lane (hart 16, proxy CPU 7), 1 warm + 2 measured epochs, FIFO 20, 2 + 2 interleaved | all 4 runs: 306/306 records, 0 order violations, 0 early releases, 0 misses; 6 dumps (CPU and @H copies) byte-identical; per-master-hart order identical; makespan median 661.07 / 661.01 ms legacy, 660.98 / 661.00 ms canonical |
 | K1 route (a) probe (arbiter 3ee54f) | K3 build of the interpreter + canonical walker on K1's X60 cores, X100 kernels, `run --check` | not correct as is: SIGBUS (misaligned) in im2col on both clusters, SIGILL in the IME linear on cores 4-7; only mlp_control_sf on cores 0-3 passes (0 mismatches) |
 | K1 route (b), qemu-riscv64 user | codegen executor + the k1a27 3net static-walker build's objects (tools/xw_codegen_main.py), table from its schedule + program (tools/xw_codegen_ingest.py), vs that build's static walker binary | outputs identical (all 3 models), the same golden errors (dronet / yolov8 exact, mlp fp32 2.9e-6 in both), 0 order violations, per-master-hart order identical |
+| K3 board full A/B (2026-12-01, 18 runs) | 3net, control_mix, tight_loop_hot cell tables (1 warm + 10 measured epochs), legacy vs canonical 3 + 3 interleaved, same sources and kernels, FIFO 20 via k3_rt_run.sh | every run complete (99 / 132 / 462 records); dumps byte-identical in all 18 runs; per-master-hart order identical; 0 order violations, 0 early releases, 0 misses in both; makespan 10.051-10.053 / 11.960-11.961 / 16.783-16.784 ms legacy vs 10.053 / 11.960-11.961 / 16.784 ms canonical |
+| VENTUNO Q board full A/B (18 runs) | the same three cells' A9 tables (CPU harts 0/1/3 + HTP lane 16), 1 warm + 2 (3net, control_mix) or 10 (tight_loop_hot) measured epochs, 3 + 3 interleaved | every run complete; dumps byte-identical (6 / 6 / 10 files incl. the HTP-lane copies); per-master-hart order identical; 0 order violations, 0 early releases; makespan 660.96-661.01 / 426.82-426.90 / 17.02-17.05 ms legacy vs 660.98-661.03 / 426.84-426.91 / 17.02-17.05 ms canonical; misses 0 / 0 / 5-9 legacy vs 0 / 0 / 4-7 canonical |
+| K1 board A/B, route (b), fixed (2026-12-01, 18 runs, warm epoch) | as below, with the drivers linked against the static walker build's own pool-enabled objects (the k1a27sh candidates' objects; the earlier drivers had linked the ROS 2 arm's serial yolov8 objects) | outputs and golden checks identical in all runs; 0 order violations (the static walker shows 6 on control_mix); measured-epoch order identical except hart 5 on control_mix (the static walker's run-ahead skips); makespan 110.14-110.15 / 74.02-74.03 / 16.88-16.90 ms legacy vs 110.15-110.16 / 74.03 / 16.90 ms canonical; misses 0 / 2-3 / 6 legacy vs 0 / 2 / 7-8 canonical |
+| K1 board A/B, route (b), first rounds (superseded) | k1a27 3net / control_mix / tight_loop_hot static-walker builds: the static walker binary (warm-up pass, one cycle, SCHED_OTHER) vs the codegen-executor driver on the same objects and table | outputs identical in all runs (the same golden errors: dronet / yolov8 / s-variants exact, mlp fp32 4.8e-7); 0 order violations (the static walker shows 2-7 on control_mix); measured-epoch per-master-hart order identical on 3net and tight_loop_hot, one hart differs on control_mix (static walker run-ahead); makespan within 0.02-0.05 ms; but more misses with the canonical walker (3net 7 vs 0, control_mix 15 vs 2-3, tight_loop_hot 7-8 vs 6): single-hart dispatches cost the same in both, gang (multi-hart) dispatches take 2.2-2.3x longer in total: about two thirds of them run single-threaded under the canonical walker (18 forks per epoch for 57 pool-parallel gang dispatches on hart 0); open, see MIGRATION.md, K1 |
 | riscv64 K3 build (SpacemiT gcc 14.3) | builds against the pin, vsros-a9-k3-dc16, k3-kern-m5 and plan-interp-rename (dc symbols resolve strongly on the k3_dconv-derived trees); no vector instructions in walker entry / walk / team code | builds; not run (no board time this round) |
 | Zephyr 4.2.99 (FireSim's tree), qemu_riscv64/qemu_virt_riscv64/smp, 4 harts, SDK 1.0.0-beta1, qemu-system-riscv64 10.0.2 | tests/zephyr_app: synth static-cyclic (6 epochs), S8 lanes (MMTABLE 2), one-shot, codegen table (MMTABLE 3 impl alternating, toy generated models through the modelblaster_pool shim, teams of 2 and 4), refused bad-impl table; tables compiled in by `xw_table.py to-c` | XW_ZEPHYR_TEST PASS: 0 missing, 0 order violations, 0 early releases on all four tables (also re-checked host-side from XWREC lines), synth bad_items 0, codegen outputs equal to the serial recomputation, pool width = team width on every bind |
 

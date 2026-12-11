@@ -1,0 +1,41 @@
+{
+ "kinds": [
+  "pcross",
+  "pcross",
+  "bcross",
+  "bstop"
+ ],
+ "s_min": 8.0,
+ "end_margin": 5.0,
+ "ped_speeds": [
+  1.0,
+  1.4,
+  1.8
+ ],
+ "ball_speeds": [
+  1.5,
+  2.5
+ ],
+ "stop_speed": 1.5,
+ "rb": 0.2,
+ "tau": [
+  0.0,
+  2.0
+ ],
+ "stop_d": [
+  2.0,
+  4.0
+ ],
+ "stop_lat": [
+  -0.3,
+  0.3
+ ],
+ "ped_half": 3.0,
+ "ball_half": 4.0,
+ "dec_len": 1.0,
+ "ball_color": [
+  0.85,
+  0.32,
+  0.06
+ ]
+}

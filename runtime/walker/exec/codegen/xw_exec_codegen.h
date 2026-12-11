@@ -32,8 +32,11 @@ typedef struct {
     void (*bind)(void *state, void *pool, const xw_call *c);
     /* optional: called once per job before its first unit (input staging; FireSim: nothing) */
     void (*job_begin)(void *state, const xw_call *c);
-    /* optional: called after the job's last unit ran (u1 == n_units): output checks (instance 0 vs the golden) */
+    /* optional: called after the entry that runs unit job_units - 1 (a job whose last dispatch is its only output
+     * writer); a job with several output heads on parallel branches uses entry_end and counts its units instead */
     void (*job_end)(void *state, const xw_call *c);
+    /* optional: called after every entry of the model (e.g. count a job's completed units) */
+    void (*entry_end)(void *state, const xw_call *c);
     uint32_t kinds;                     /* bit k: hart kind k may run it (0 = every non-accelerator kind) */
     int fence;                          /* 1: fence rw,rw around every dispatch (K1 static walker) */
 } xw_cg_model;
