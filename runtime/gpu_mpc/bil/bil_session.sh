@@ -3,7 +3,7 @@
 # (mode 666) to the walker on the board (bil_remote.sh); ends when the client disconnects, then fetches the walker log
 # and trace. Env (written into the job file): BIL_SOCK BIL_TABLE BIL_MODEL BIL_KW BIL_P BIL_TAG.
 set -u
-W=/scratch2/dima/vq_integ; D=/home/arduino/dima_vq_integ
+W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_integ; D=/home/arduino/xpurt_vq_integ
 rm -f $BIL_SOCK
 echo "SERVING on $BIL_SOCK $(date -Is) table=$BIL_TABLE model=$BIL_MODEL keepwarm_ms=$BIL_KW"
 socat UNIX-LISTEN:$BIL_SOCK,mode=666 EXEC:$W/scripts/bil_remote.sh

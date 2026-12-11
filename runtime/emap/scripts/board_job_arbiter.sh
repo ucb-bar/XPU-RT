@@ -2,18 +2,19 @@
 # ARBITER JOB (qcom, vq-newcomp): runtime/emap on the VENTUNO (A78C NEON + OpenMP, Adreno 623 OpenCL).
 # usage: emap.sh data|val|b2b|rel
 #  data: upload the recorded frames (once)
-#  val:  build; dumps of every config for gpu (write / mapped input) and cpu 4T -> garden emap_out/board/
+#  val:  build; dumps of every config for gpu (write / mapped input) and cpu 4T -> host emap_out/board/
 #  b2b IMG: back-to-back latency sweep (5 passes of 105 frames), every map config x {gpu, cpu 1T A78C, cpu 4T A78C, cpu 1T A55}
 # cores: 0-3 Cortex-A78C (CPU part 0xd4b), 4-7 Cortex-A55 (0xd05)
 #  rel2: released at 10 Hz, diagnosis: GPU device times while released (EMAP_PROF), GPU prewarm 2 / 5 ms,
 #        CPU 2 threads, CPU 4 threads with spinning workers (OMP_WAIT_POLICY=active)
 #  rel:  released at 10 Hz (period 100 ms) for 3 configs x {gpu, gpu perf high, cpu 4T, cpu 1T}
+XR=${XPURT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}   # XPU-RT checkout (default: this one)
 set -uo pipefail
-S="$ARBITER_SSH"; W=/scratch2/dima/vq_newcomp; D=/home/arduino/dima_vq_newcomp/emap; MODE=$1; IMG=${2:-}
+S="$ARBITER_SSH"; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_newcomp; D=/home/arduino/xpurt_vq_newcomp/emap; MODE=$1; IMG=${2:-}
 if [ $MODE = data ]; then
   tar -C $W -chf - emap_data/frames_106x60.bin emap_data/frames_212x120.bin emap_data/frames_424x240.bin | $S "mkdir -p $D && tar -C $D -xf - && md5sum $D/emap_data/*.bin"; exit $?
 fi
-rm -rf $W/stage/emap && mkdir -p $W/stage/emap && cp -r $W/XPU-RT/runtime/emap/src $W/XPU-RT/runtime/emap/tools $W/XPU-RT/runtime/emap/Makefile $W/stage/emap/
+rm -rf $W/stage/emap && mkdir -p $W/stage/emap && cp -r $XR/runtime/emap/src $XR/runtime/emap/tools $XR/runtime/emap/Makefile $W/stage/emap/
 tar -C $W/stage -chf - emap | $S "mkdir -p $D && rm -rf $D/emap && tar -C $D -xf -" || exit 1
 $S "bash -s" <<X
 set -u

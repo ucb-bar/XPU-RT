@@ -1,0 +1,144 @@
+{
+ "caps": {
+  "htp": 0.91,
+  "gpu": 0.91,
+  "cpu_p": 0.91,
+  "cpu_e": 0.91
+ },
+ "cap_notes": {
+  "htp": "hard-smoke Smoke 1 (2026-12-02): board NPU busy saturates at ~0.92; the model matches the board within 0.5 ms where it leaves >= 2.8 % slack",
+  "gpu": "no GPU saturation data yet: the NPU value",
+  "cpu_p": "no A78C saturation data yet: the NPU value",
+  "cpu_e": "no A55 saturation data yet: the NPU value"
+ },
+ "util": {
+  "CPU_E#0": 0.937,
+  "CPU_E#1": 0.937,
+  "CPU_E#2": 0.937,
+  "CPU_E#3": 0.937,
+  "CPU_E#4": 0.937,
+  "CPU_E#5": 0.937,
+  "CPU_E#6": 0.937,
+  "CPU_E#7": 0.937,
+  "CPU_P#0": 0.6155,
+  "CPU_P#1": 0.6155,
+  "CPU_P#2": 0.6155,
+  "CPU_P#3": 0.6155,
+  "CPU_P#4": 0.6155,
+  "CPU_P#5": 0.6155,
+  "CPU_P#6": 0.6155,
+  "CPU_P#7": 0.6155
+ },
+ "over_cap": [
+  [
+   "CPU_E#0",
+   0.937,
+   0.91
+  ],
+  [
+   "CPU_E#1",
+   0.937,
+   0.91
+  ],
+  [
+   "CPU_E#2",
+   0.937,
+   0.91
+  ],
+  [
+   "CPU_E#3",
+   0.937,
+   0.91
+  ],
+  [
+   "CPU_E#4",
+   0.937,
+   0.91
+  ],
+  [
+   "CPU_E#5",
+   0.937,
+   0.91
+  ],
+  [
+   "CPU_E#6",
+   0.937,
+   0.91
+  ],
+  [
+   "CPU_E#7",
+   0.937,
+   0.91
+  ]
+ ],
+ "status": "infeasible",
+ "degradation": null,
+ "degraded_spec": null,
+ "nodes": {},
+ "lower_bound_util": {},
+ "tried": [
+  {
+   "step": "as written",
+   "util": {
+    "CPU_E#0": 0.937,
+    "CPU_E#1": 0.937,
+    "CPU_E#2": 0.937,
+    "CPU_E#3": 0.937,
+    "CPU_E#4": 0.937,
+    "CPU_E#5": 0.937,
+    "CPU_E#6": 0.937,
+    "CPU_E#7": 0.937,
+    "CPU_P#0": 0.6155,
+    "CPU_P#1": 0.6155,
+    "CPU_P#2": 0.6155,
+    "CPU_P#3": 0.6155,
+    "CPU_P#4": 0.6155,
+    "CPU_P#5": 0.6155,
+    "CPU_P#6": 0.6155,
+    "CPU_P#7": 0.6155
+   },
+   "over_cap": [
+    [
+     "CPU_E#0",
+     0.937,
+     0.91
+    ],
+    [
+     "CPU_E#1",
+     0.937,
+     0.91
+    ],
+    [
+     "CPU_E#2",
+     0.937,
+     0.91
+    ],
+    [
+     "CPU_E#3",
+     0.937,
+     0.91
+    ],
+    [
+     "CPU_E#4",
+     0.937,
+     0.91
+    ],
+    [
+     "CPU_E#5",
+     0.937,
+     0.91
+    ],
+    [
+     "CPU_E#6",
+     0.937,
+     0.91
+    ],
+    [
+     "CPU_E#7",
+     0.937,
+     0.91
+    ]
+   ]
+  }
+ ]
+}

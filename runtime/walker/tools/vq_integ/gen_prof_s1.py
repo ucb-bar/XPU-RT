@@ -2,11 +2,13 @@
 """vq-integ scenario-1 in-walker profiles: gmpc m1 / m2 / m3 on the GPU (hart 18) and on the A78C x4 team (NEON), each
 released at its mode rate (m1 100 ms, m2 20 ms, m3 40 ms) and back to back; emap (212x120 frames, 101^2 @ 4 cm) on one
 A78C (hart 3) at 100 / 200 ms and on the GPU at 100 ms. One single-node table each."""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import sys
-W = "/scratch2/dima/vq_integ"
-sys.path.insert(0, f"{W}/XPU-RT/runtime/walker/tools")
+W = f"{STUDY_ROOT}/vq_integ"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))                  # runtime/walker/tools
 import xw_table as xt  # noqa: E402
-D = "/home/arduino/dima_vq_integ"
+D = "/home/arduino/xpurt_vq_integ"
 
 
 def tab(name, node, harts, H, epochs, warm=3):

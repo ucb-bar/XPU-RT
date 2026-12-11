@@ -135,5 +135,32 @@ class ShardKinds(unittest.TestCase):
                                           shard_kinds=["CPU_E"])
         self.assertTrue(all(len(c) == 1 for c in a))
 
+class ShardExtraWidths(unittest.TestCase):
+    """XPURT_SHARD_EXTRA_WIDTHS (opt-in): contiguous windows of non-power-of-two widths join the aligned blocks"""
+
+    def _combos(self, val):
+        old = os.environ.pop("XPURT_SHARD_EXTRA_WIDTHS", None)
+        try:
+            if val is not None:
+                os.environ["XPURT_SHARD_EXTRA_WIDTHS"] = val
+            return build_machine_combinations({"CPU_P": 4, "CPU_E": 4}, mode="shard")[1]
+        finally:
+            os.environ.pop("XPURT_SHARD_EXTRA_WIDTHS", None)
+            if old is not None:
+                os.environ["XPURT_SHARD_EXTRA_WIDTHS"] = old
+
+    def test_unset_is_unchanged(self):
+        self.assertEqual(self._combos(None), self._combos(""))
+        self.assertFalse(any(len(c) == 3 for c in self._combos(None)))
+
+    def test_width_three_windows(self):
+        base, extra = self._combos(None), self._combos("3")
+        self.assertEqual([c for c in extra if c in base], base)
+        w3 = [c for c in extra if len(c) == 3]
+        self.assertEqual(w3, [["CPU_P#0", "CPU_P#1", "CPU_P#2"], ["CPU_P#1", "CPU_P#2", "CPU_P#3"],
+                              ["CPU_E#0", "CPU_E#1", "CPU_E#2"], ["CPU_E#1", "CPU_E#2", "CPU_E#3"]])
+        self.assertEqual(self._combos("2,4"), base)          # powers of two (and the full width) add nothing
+
+
 if __name__ == "__main__":
     unittest.main()

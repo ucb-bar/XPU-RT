@@ -10,11 +10,11 @@ Tables (tabs/b/):
   student_cpu.table      the fp16 NEON student at 50 Hz on the 4 A78C (vq-neon16 walker, 2500 epochs = 50 s)
 Models: tabs/b/<cfg>.models = R0ns.models + the gmpc line; tabs/b/R0.models (student on the NPU, MPC on NEON elsewhere).
 """
-import json
 import os
+import json
 import sys
 
-sys.path.insert(0, "/scratch2/dima/vq_concurrent/code")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # gen_conc / analyze_conc
 import gen_conc as gc  # noqa: E402
 xt = gc.xt
 W = gc.W

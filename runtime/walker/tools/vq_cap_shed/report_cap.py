@@ -5,14 +5,15 @@ metrics and counted separately (a shed job is a lost output, not a late one), as
   report_cap.py [PREFIX=r2_] -> $W/results/runs/<run>.json, $W/results/board_table_<PREFIX>.md
 (runs PREFIX<cap|over>_<CFG>: cap = the capped plan of CFG (tabs/), over = CFG's over-cap table planned with the cap
 off (tabs_nocap/); each run's trace and log are unpacked from $W/xfer/<run>.tar first)"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import csv
 import glob
 import json
-import os
 import re
 import sys
 
-W = "/scratch2/dima/xpurt_cap_shed_board"
+W = f"{STUDY_ROOT}/xpurt_cap_shed_board"
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "sims", "forest_dog", "walker", "vq_concurrent"))
 import analyze_conc as ac  # noqa: E402

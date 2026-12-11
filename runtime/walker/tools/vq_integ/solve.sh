@@ -1,8 +1,9 @@
 #!/bin/bash
-# garden: solve.sh NAME PROFILE.json WORKLOAD.json [SOLVERS] : xw_vq_devices gen + spec, then XPU-RT CP-SAT warm-best (A9
+# host: solve.sh NAME PROFILE.json WORKLOAD.json [SOLVERS] : xw_vq_devices gen + spec, then XPU-RT CP-SAT warm-best (A9
 # settings, Q478: CPSAT limit 3600 s, outer wall 3 h covering the warm-best pickers) and/or auto; tables + planned metrics.
+XR=${XPURT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}   # XPU-RT checkout (default: this one)
 set -uo pipefail
-V=/scratch2/dima/vq_integ; X=$V/XPU-RT; T=$X/runtime/walker/tools/xw_vq_devices.py; P=/scratch2/dima/k3_rt/venv/bin/python
+V=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_integ; X=$XR; T=$X/runtime/walker/tools/xw_vq_devices.py; P=${PY:-python3}
 N=$1; PROF=$2; WL=$3; SOLVERS=${4:-cpsat auto}; O=$V/solve/$N; mkdir -p $O
 export PATH=/usr/local/bin:/usr/bin:/bin OMP_NUM_THREADS=1 XPURT_CODEGEN_CONTRACT=$X/data/k3_mmkopt/contract_k3ir_mm.json XPURT_UNSUPPORTED_PENALTY_MS=100000
 python3 $T gen $PROF --out $O/gen > $O/offered.json && python3 $T spec $WL --gen $O/gen --out $O/spec_$N.json || exit 1

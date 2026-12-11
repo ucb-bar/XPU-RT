@@ -1,12 +1,14 @@
 """Compare one round-1 (GP_COSTV1) plan from this build's CPU backend with the controller's CPU copy
 (loco_hybrid ctrl/third_party/gmpc/build/libgmpc_lh.so, gmpc_patch commit 047b6e1), same input and noise.
 Usage: cmp_lh.py IN.bin (check_plan.py input, full model) [--lh LIB]"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import argparse, ctypes, json, os
 import numpy as np
 import gmpc_py as G
 
 ap = argparse.ArgumentParser(); ap.add_argument("inp")
-ap.add_argument("--lh", default="/scratch2/dima/loco_hybrid/ctrl/third_party/gmpc/build/libgmpc_lh.so")
+ap.add_argument("--lh", default=f"{STUDY_ROOT}/loco_hybrid/ctrl/third_party/gmpc/build/libgmpc_lh.so")
 ap.add_argument("--penmax", type=float, default=None); ap.add_argument("--slopemax", type=float, default=None)
 a = ap.parse_args()
 meta = json.load(open(a.inp + ".json")); inp = np.fromfile(a.inp, np.float32)

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """vq-integ: SmolVLA chunk response per release phase (chunk 0 at 7 ms = just after a frame release, chunk 1 at 253 ms =
 53 ms into a frame) in the language-event runs. ev_phase.py ARM ... (out/ev/ev_<ARM>_r*.0.csv, tabs/ev/<ARM>_single.table)"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import glob
 import statistics as st
 import sys
-sys.path.insert(0, "/scratch2/dima/vq_integ/XPU-RT/runtime/walker/tools")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))                  # runtime/walker/tools
 import xw_table as xt  # noqa: E402
-W = "/scratch2/dima/vq_integ"
+W = f"{STUDY_ROOT}/vq_integ"
 for arm in sys.argv[1:]:
     T = xt.read_table(f"{W}/tabs/ev/{arm}_single.table")
     H = T["hyper_ms"]; warm = T["warm"]

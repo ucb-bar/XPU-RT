@@ -8,9 +8,11 @@ Mode table (ctrl/rbtrain/studies/loco_hybrid/modes.py MODES_V2; student = adopte
   M3 (M3_mpc_hi) student 50 Hz; map 10 Hz; gmpc m3 N1024 H25 D4 at 25 Hz (40 ms plan latency)   H 200 ms
 Deadlines = periods. Devices offered: student NPU; gmpc GPU or A78C x4 (NEON); map one A78C (hart 3) or GPU.
   mk_s1.py PROF.json    -> solve/s1_<mode>.json workloads + solve/prof_s1.json + solve/groups_s1.json"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import json
 import sys
-W = "/scratch2/dima/vq_integ/solve"
+W = f"{STUDY_ROOT}/vq_integ/solve"
 P = json.load(open(sys.argv[1]))
 MODES = {"M0": (200.0, None, None, 200.0), "M1": (100.0, "m1", 100.0, 100.0), "M2": (100.0, "m2", 20.0, 100.0),
          "M3": (200.0, "m3", 50.0, 100.0)}

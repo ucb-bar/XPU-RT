@@ -5,9 +5,11 @@ after device idle, with / without warm entries (model `warm`: GPU spin kernel, N
   pn0 / pn2:       SmolVLA chunk on the NPU every 500 ms, nothing else on the NPU: none (run with --htp-ewake 0 and 1) /
                    2 ms early-wakeup packet 5 ms ahead
   pc0 / pc1:       gmpc m2 on the A78C x4 team every 100 ms: none / team spin 0.5 ms 2 ms ahead"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import sys
-W = "/scratch2/dima/vq_integ"
-sys.path.insert(0, f"{W}/XPU-RT/runtime/walker/tools")
+W = f"{STUDY_ROOT}/vq_integ"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))                  # runtime/walker/tools
 import xw_table as xt  # noqa: E402
 
 
@@ -31,7 +33,6 @@ def tab(name, H, epochs, jobs):
     xt.write_table(f"{W}/tabs/pw/{name}.table", H, epochs, 3, 0.0, nodes, len(ents), ents, comment=f"vq-integ warm primitive {name}")
 
 
-import os
 os.makedirs(f"{W}/tabs/pw", exist_ok=True)
 tab("pg0", 100.0, 60, [("m1", 1, [18], 5.0)])
 tab("pg1", 100.0, 60, [("wg", 1, [18], 2.0), ("m1", 1, [18], 5.0)])

@@ -62,6 +62,17 @@ def test_schedule_util_and_over_cap():
     assert uc.over_cap({"FOO#0": 2.0}, caps) == []                        # kinds without a cap are not checked
 
 
+def test_planned_misses_reads_job_release():
+    """only a job's first dispatch carries release_us; interior groups (None) and jobs without one (released by a frame
+    edge) take the job's earliest release_us, else instance x period, never 0"""
+    spec = {"networks": {"a": {"period": 10.0, "window_duration": 10.0}, "b": {"period": 20.0, "window_duration": 20.0}}}
+    D = [{"job_name": "a1", "start_time": 10.0, "duration": 4.0, "release_us": 10000},
+         {"job_name": "a1", "start_time": 14.0, "duration": 4.0, "release_us": None},     # interior group, in window
+         {"job_name": "b1", "start_time": 30.0, "duration": 5.0},                          # no release: 1 x 20
+         {"job_name": "a2", "start_time": 25.0, "duration": 6.0, "release_us": 20000}]     # ends 31 > 30: late
+    assert uc.planned_misses(D, spec) == 1
+
+
 def test_apply_step_rate_drop_rename():
     S = {"hyperperiod_ms": 200.0,
          "networks": {"da2": {"id": 0, "dispatch_deps_path": "/g/vmfb/da2/qcs8275/xrt/da2.int8/da2.int8_dispatch_graph.json"},

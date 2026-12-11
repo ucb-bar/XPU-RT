@@ -1,9 +1,9 @@
 #!/bin/bash
-# garden: brun.sh TAG <<'X' ... X : one board batch (stdin) as ONE arbiter job, run via $ARBITER_SSH 'bash -s' in
-# /home/arduino/dima_vq_conc ($D) with /home/arduino/vq/env.sh sourced. Optional garden-side tar steps:
+# host: brun.sh TAG <<'X' ... X : one board batch (stdin) as ONE arbiter job, run via $ARBITER_SSH 'bash -s' in
+# /home/arduino/xpurt_vq_conc ($D) with /home/arduino/vq/env.sh sourced. Optional host-side tar steps:
 #   PUT="localdir1 ..." (tar'd into $D before the batch), GET="relpath ..." (tar'd back from $D into $W/xfer/TAG.tar)
 export PATH=/usr/bin:/bin
-W=/scratch2/dima/vq_concurrent; TAG=$1; B=$W/batch/$TAG.batch; J=$W/batch/$TAG.sh; D=/home/arduino/dima_vq_conc
+W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_concurrent; TAG=$1; B=$W/batch/$TAG.batch; J=$W/batch/$TAG.sh; D=/home/arduino/xpurt_vq_conc
 { echo 'A=$(df --output=avail -k / | tail -1); [ "$A" -lt 2097152 ] && { echo "BOARD_DISK_LOW avail_kB=$A (< 2 GB): job refused"; exit 98; }'
   echo "mkdir -p $D; cd $D && source /home/arduino/vq/env.sh >/dev/null 2>&1; echo START \$(date -Is) load=\$(cut -d' ' -f1-3 /proc/loadavg)"
   echo "D=$D; export PATH=/usr/local/bin:/usr/bin:/bin OCL_ICD_VENDORS=/etc/OpenCL/vendors/adrenocl.icd"; cat; } > $B

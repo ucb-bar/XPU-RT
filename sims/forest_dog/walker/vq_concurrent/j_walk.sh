@@ -3,7 +3,7 @@
 # usage: j_walk.sh NAME MODELS TABLES PROXY [EXTRA_ENV] [SKEL def|ut] [EXTRA_ARGS]
 #   NAME out/<NAME>.* on the board and in $W/out/runs; TABLES comma list relative to the board dir.
 set -uo pipefail
-S="$ARBITER_SSH"; W=/scratch2/dima/vq_concurrent; D=/home/arduino/dima_vq_conc; N=$1; MO=$2; TB=$3; PX=$4; EV=${5:-}; K=${6:-def}; XA=${7:-}
+S="$ARBITER_SSH"; W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_concurrent; D=/home/arduino/xpurt_vq_conc; N=$1; MO=$2; TB=$3; PX=$4; EV=${5:-}; K=${6:-def}; XA=${7:-}
 O=$W/out/runs; mkdir -p $O
 ( cd $W && tar czf - tabs ) | $S "cd $D && rm -rf tabs && tar xzf -"
 $S "source /home/arduino/vq/env.sh; export OCL_ICD_VENDORS=/etc/OpenCL/vendors/adrenocl.icd ADSP_LIBRARY_PATH=\"$D/skel_$K;\$ADSP_LIBRARY_PATH\"; cd $D; mkdir -p out; rm -f out/$N.*

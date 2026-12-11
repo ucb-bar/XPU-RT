@@ -1,0 +1,73 @@
+{
+ "_comment": "Solver example (examples/solvers/README.md): a 16-core SpacemiT K3 device model (8 X100 = cpu_p, 8 A100 = cpu_e), three periodic networks chained by frame edges (segmentation 2 Hz -> path planner 5 Hz -> locomotion policy 50 Hz), one dispatch per network instance on 1/2/4/8 aligned cores of one kind, board-measured profiles from data/k3_stacks_gen. Same workload as data/toplevel/k3_stacks/stack_A.json with a per-core utilisation cap of 0.91 and the codegen contract off (every node may take any width).",
+ "hyperperiod_ms": 1000.0,
+ "hardware": {
+  "machines": {
+   "cpu_p": 8,
+   "cpu_e": 8
+  },
+  "profile_hw": {
+   "cpu_p": "ime_k3_x100",
+   "cpu_e": "ime_k3_a100"
+  },
+  "profile": {
+   "target": "spacemit_k3",
+   "topo_tag_override": false,
+   "gen_root": "gen"
+  },
+  "p_core_speedup": 1.0,
+  "util_cap": {
+   "cpu_p": 0.91,
+   "cpu_e": 0.91
+  }
+ },
+ "scheduler": {
+  "random_seed": 42,
+  "solver_verbosity": 1,
+  "time_limit": 60,
+  "cpsat_time_limit": 60.0,
+  "use_profiled": true,
+  "prune_periodic": true,
+  "restrict_makespan_to_nonperiodic": false,
+  "machine_combination_mode": "shard",
+  "enable_impls": false,
+  "enforce_same_processor_combinations": true,
+  "codegen_contract": false
+ },
+ "networks": {
+  "clipseg": {
+   "id": 0,
+   "identifier": "clipseg",
+   "dispatch_deps_path": "gen/vmfb/clipseg/spacemit_k3/rvv_k3/clipseg.int8/clipseg.int8_dispatch_graph.json",
+   "period": 500.0,
+   "window_duration": 500.0,
+   "num_instances": 2
+  },
+  "viplanner": {
+   "id": 1,
+   "identifier": "viplanner",
+   "dispatch_deps_path": "gen/vmfb/viplanner/spacemit_k3/rvv_k3/viplanner.int8/viplanner.int8_dispatch_graph.json",
+   "period": 200.0,
+   "window_duration": 200.0,
+   "num_instances": 5
+  },
+  "loco": {
+   "id": 2,
+   "identifier": "loco",
+   "dispatch_deps_path": "gen/vmfb/loco/spacemit_k3/rvv_k3/loco.int8/loco.int8_dispatch_graph.json",
+   "period": 20.0,
+   "window_duration": 20.0,
+   "num_instances": 50
+  }
+ },
+ "edges": [
+  {
+   "from": "clipseg",
+   "to": "viplanner"
+  },
+  {
+   "from": "viplanner",
+   "to": "loco"
+  }
+ ]
+}

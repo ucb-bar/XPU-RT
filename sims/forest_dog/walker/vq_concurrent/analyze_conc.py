@@ -8,15 +8,16 @@ response > DL - REL. SmolVLA (svla): per chunk instance (event order). Path age 
 the frame whose path is the newest finished one; reported as time mean and max over the measured window.
 Student (loco): release jitter = first group start - release.
 """
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import csv
 import json
-import os
 import re
 import statistics as st
 import sys
 
-W = "/scratch2/dima/vq_concurrent"
-sys.path.insert(0, f"{W}/xpurt/runtime/walker/tools")
+W = f"{STUDY_ROOT}/vq_concurrent"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "runtime", "walker", "tools"))
 import xw_table as xt  # noqa: E402
 
 

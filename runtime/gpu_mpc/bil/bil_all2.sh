@@ -1,6 +1,6 @@
 #!/bin/bash
-# garden: remaining scored board-in-the-loop sessions (sequential, one arbiter job each); skips sessions with results
-W=/scratch2/dima/vq_integ
+# host: remaining scored board-in-the-loop sessions (sequential, one arbiter job each); skips sessions with results
+W=${XPURT_STUDY_ROOT:-$HOME/xpurt_studies}/vq_integ
 GP="17=0.10,18=0.27,63=1,64=40,65=0.02,66=1.0"
 GW="$GP,31=-0.7,32=0.7,33=-0.3,34=2.4,35=-2.75,36=-0.95"
 for CELL in rubble:0.5 stairs:0.3 rough:1.0; do

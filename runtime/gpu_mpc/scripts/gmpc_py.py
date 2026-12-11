@@ -1,12 +1,14 @@
 """Python side of runtime/gpu_mpc: parameter vector, maps, the scalar reference library (ctypes), and the Go1 planner
 model in CPU MuJoCo built as the loco-hybrid controller builds it (dial_go1.Go1Dial: feet-only, pyramidal cone, condim 3,
 solver iterations 4 / 6, implicitfast). Env: LOCO_STUDY (dir with plant.py), GMPC_BUILD (dir with libgmpc_ref64.so)."""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import ctypes, math, os, sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.environ.get("GMPC_BUILD", os.path.join(HERE, "..", "build"))
-LOCO_STUDY = os.environ.get("LOCO_STUDY", "/scratch2/dima/loco_hybrid/ctrl/rbtrain/studies/loco_hybrid")
+LOCO_STUDY = os.environ.get("LOCO_STUDY", f"{STUDY_ROOT}/loco_hybrid/ctrl/rbtrain/studies/loco_hybrid")
 
 GP = dict(DT=0, NSUB=1, H=2, HN=3, N=4, TEMP=5, MAPN=6, MAPRES=7, CX=8, CY=9, KN=10, BN=11, MU=12, VEPS=13, MEFF=14,
           GFREQ=15, DUTY=16, AMP=17, HBODY=18, VX=19, WZ=20, HC=21, HS=22, T0=23, WGAIT=24, WUP=25, WYAW=26, WVEL=27,

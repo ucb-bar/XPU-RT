@@ -9,10 +9,12 @@ are released at R1, R2, ... ms: each chunk's groups are placed in order into the
 release (a group only where it fits whole before the next planned NPU group: the periodic plan never moves, the chunk
 only uses NPU slack). With --burst K, K chunks are released together at each R and run back to back. Group 0 of every
 chunk is time-gated at its release; the walker runs the rest work-conserving in list order."""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import json
 import sys
-W = "/scratch2/dima/vq_integ"
-sys.path.insert(0, f"{W}/XPU-RT/runtime/walker/tools")
+W = f"{STUDY_ROOT}/vq_integ"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))                  # runtime/walker/tools
 import xw_table as xt  # noqa: E402
 
 base, out, F = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -47,8 +49,8 @@ for f in range(F):
 nodes = [(n, m, p * 0 + (F * H if p else 0.0), d) if False else (n, m, p, d) for n, m, p, d in nodes]
 # NPU busy intervals of the plan (hart 16)
 busy = sorted((e.start, e.start + e.dur) for e in ents if 16 in e.cpus)
-GC = json.load(open("/scratch2/dima/vq_concurrent/tabs/groups.json"))
-PC = json.load(open("/scratch2/dima/vq_concurrent/tabs/prof_all.json"))
+GC = json.load(open(f"{STUDY_ROOT}/vq_concurrent/tabs/groups.json"))
+PC = json.load(open(f"{STUDY_ROOT}/vq_concurrent/tabs/prof_all.json"))
 sg = GC["svla"]["groups"] if isinstance(GC["svla"], dict) else GC["svla"]
 sd = PC["svla"]
 assert len(sg) == len(sd)

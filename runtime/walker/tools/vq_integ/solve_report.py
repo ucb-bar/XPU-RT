@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """vq-integ: summary of the perception-makespan solves: CP-SAT status, makespan, placement per network / group, student
 instances, and the resource-critical path (the chain of back-to-back ops on one device that ends at the makespan)."""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import json
 import re
 import sys
-W = "/scratch2/dima/vq_integ/solve"
+W = f"{STUDY_ROOT}/vq_integ/solve"
 
 
 def load(v, s):

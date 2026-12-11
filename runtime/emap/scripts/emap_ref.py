@@ -9,8 +9,10 @@ file adds the post-fusion stages exactly as the C / OpenCL port defines them:
 Window ops clamp at the border (= dial_go1._pool SAME padding with +-inf init).
 Also: Mini's own EDT fill (emap.fill_invalid) for the accuracy comparison against ground truth.
   python emap_ref.py FRAMES.bin N RES OUT.npz [--every 5]"""
+import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
 import sys, os, struct, argparse
-sys.path.insert(0, os.environ.get("LH_STUDY", "/scratch2/dima/loco_hybrid/ctrl/rbtrain/studies/loco_hybrid"))
+sys.path.insert(0, os.environ.get("LH_STUDY", f"{STUDY_ROOT}/loco_hybrid/ctrl/rbtrain/studies/loco_hybrid"))
 import numpy as np, torch
 import emap as EM
 

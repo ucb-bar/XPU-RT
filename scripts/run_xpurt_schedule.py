@@ -921,7 +921,7 @@ def schedule_iree_networks(
                             except Exception as _x:
                                 print(f"  cpsat warm-best picker {f.__name__}: failed ({_x})", flush=True)
                                 continue
-                        # k1-gran (Dima 2026-12-04), opt-in: XPURT_CPSAT_HINTS=a.json,b.json -- external schedules in
+                        # k1-gran (2026-12-04), opt-in: XPURT_CPSAT_HINTS=a.json,b.json -- external schedules in
                         # the XPU-RT output format (e.g. hand-built tables re-expressed on this workload's op groups)
                         # join the seed set; ops a hint does not cover take the best constructive picker's placement
                         for _hp in [x for x in os.environ.get("XPURT_CPSAT_HINTS", "").split(",") if x]:
@@ -1412,6 +1412,9 @@ def schedule_iree_networks(
     elif solver == "decomposed":
         solver_tag = "_decomposed"
         title_solver = "Decomposed-EDF "
+    elif solver in ("agent", "agent+cpsat", "heur", "heur+cpsat"):
+        solver_tag = "_" + solver.replace("+", "_")
+        title_solver = f"{solver} "
     else:
         solver_tag = ""           # MILP keeps no infix for back-compat
         title_solver = ""
@@ -1671,7 +1674,8 @@ if __name__ == "__main__":
     parser.add_argument("--agent-patience", type=int, default=None,
                         help="(agent / agent+cpsat) stop a step after K rounds without improvement; default 2.")
     parser.add_argument("--agent-prompt", default=None,
-                        help="(agent / agent+cpsat) prompt template file, kept outside the repo (XPURT_AGENT_PROMPT).")
+                        help="(agent / agent+cpsat) prompt template file, e.g. "
+                             "examples/solvers/agent_prompt_generic.md (XPURT_AGENT_PROMPT).")
     parser.add_argument("--agent-runs", default=None,
                         help="(agent / agent+cpsat) directory for transcripts / cache / records (XPURT_AGENT_RUNS).")
     parser.add_argument(

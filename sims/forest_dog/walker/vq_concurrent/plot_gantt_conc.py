@@ -8,11 +8,12 @@ extended from forest_dog_vq_dlm/results/gantt/plot_vq_core_gantt.py with GPU, CP
 Rows: one lane per CPU core / walker NPU or GPU lane (a multi-core dispatch = one bar over the cores it held), then the
 NPU's HMX unit and HVX threads (from the htp unit trace) coloured by network. Time 0 = the walker's t0 + T0_MS.
 """
-import csv
 import os
+STUDY_ROOT = os.environ.get("XPURT_STUDY_ROOT", os.path.expanduser("~/xpurt_studies"))  # study work folders, outside the repo
+import csv
 import sys
 
-XPU = "/scratch2/dima/xpurt_clean/XPU-RT"
+XPU = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))   # this checkout
 sys.path.insert(0, f"{XPU}/scripts"); sys.path.insert(0, f"{XPU}/xpu-rt")
 import plot_k1_trace_gantt as G, figstyle  # noqa: E402
 import matplotlib  # noqa: E402
@@ -20,7 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
-W = "/scratch2/dima/vq_concurrent"
+W = f"{STUDY_ROOT}/vq_concurrent"
 sys.path.insert(0, f"{W}/xpurt/runtime/walker/tools")
 import xw_table as xt  # noqa: E402
 
@@ -78,7 +79,7 @@ def gmpc_rows(path, base_ns, w0, w1):
 
 
 def ut_rows(prefix, table, w0, w1):
-    sys.path.insert(0, "/scratch2/dima/vq_dlm_resident/mb/harness_hexagon/tools")
+    sys.path.insert(0, os.environ.get("MB_HEXAGON_TOOLS", f"{STUDY_ROOT}/vq_dlm_resident/mb/harness_hexagon/tools"))
     import unittrace_walk as uw
     for t, n in (("clip@H", "clip"), ("da2@H", "da2"), ("vipl@H", "vipl"), ("yolo@H", "yolo"), ("loco@H", "loco"),
                  ("svla@H.vision", "svla"), ("svla@H.prefix", "svla"), ("svla@H.step", "svla")):

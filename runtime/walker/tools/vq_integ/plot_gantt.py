@@ -2,9 +2,10 @@
 """vq-integ per-core Gantt (plot_vq_core_gantt.py style: XPU-RT's plot_k1_trace_gantt renderer, one lane per CPU core,
 the NPU and the GPU as one lane each; a team dispatch is one bar over its cores).
 usage: plot_gantt.py OUT_PREFIX EPOCH0 NFRAMES TITLE::TABLE::TRACE.csv [...]"""
+import os
 import csv
 import sys
-XPU = "/scratch2/dima/xpurt_clean/XPU-RT"
+XPU = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))   # this checkout
 sys.path.insert(0, f"{XPU}/scripts"); sys.path.insert(0, f"{XPU}/xpu-rt")
 import plot_k1_trace_gantt as G  # noqa: E402
 import figstyle  # noqa: E402
